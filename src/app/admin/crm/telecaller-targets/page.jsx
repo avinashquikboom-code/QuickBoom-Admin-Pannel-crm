@@ -230,6 +230,20 @@ export default function TelecallerTargetsPage() {
     }
   };
 
+  const handleDeleteAssignment = async (row) => {
+    const label = row.employee
+      ? `${row.employee.firstName} ${row.employee.lastName} (${row.metricLabel})`
+      : `Department #${row.departmentId} (${row.metricLabel})`;
+    if (!window.confirm(`Delete target assignment for ${label}?`)) return;
+    try {
+      await api.delete(`/telecaller-targets/assignments/${row.id}`);
+      toast.success('Target assignment deleted');
+      loadAll();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Delete failed');
+    }
+  };
+
   const handleSavePolicy = async (e) => {
     e.preventDefault();
     setPolicySaving(true);
@@ -653,16 +667,27 @@ export default function TelecallerTargetsPage() {
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {(row.isActive || !isRetiredTarget(row)) && (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {(row.isActive || !isRetiredTarget(row)) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => handleDeactivate(row)}
+                              >
+                                {row.isActive ? 'Deactivate' : 'Activate'}
+                              </Button>
+                            )}
                             <Button
                               variant="outline"
                               size="sm"
-                              className="h-7 text-xs"
-                              onClick={() => handleDeactivate(row)}
+                              title="Delete assignment"
+                              className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                              onClick={() => handleDeleteAssignment(row)}
                             >
-                              {row.isActive ? 'Deactivate' : 'Activate'}
+                              <Trash2 className="size-3.5" />
                             </Button>
-                          )}
+                          </div>
                         </td>
                       </tr>
                     );
