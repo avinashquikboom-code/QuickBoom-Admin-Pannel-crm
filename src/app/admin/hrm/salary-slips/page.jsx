@@ -203,10 +203,28 @@ export default function SalarySlipsPage() {
                     <span>Allowances:</span>
                     <span>{formatCurrency(activeSlip.allowances)}</span>
                   </div>
-                  {Number(activeSlip.telecallerIncentive || 0) > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-medium">
-                      <span>Telecaller Target Incentive:</span>
-                      <span>{formatCurrency(activeSlip.telecallerIncentive)}</span>
+                  {(Number(activeSlip.telecallerIncentive || 0) > 0 || activeSlip.telecallerIncentiveDetails) && (
+                    <div className="space-y-1 pt-1 border-t border-emerald-100">
+                      <div className="flex justify-between text-emerald-700 font-medium">
+                        <span>Telecaller Target Incentive:</span>
+                        <span>{formatCurrency(activeSlip.telecallerIncentive || 0)}</span>
+                      </div>
+                      {activeSlip.telecallerIncentiveDetails && (
+                        <div className="text-[11px] text-slate-500 space-y-0.5 pl-2">
+                          <div className="flex justify-between">
+                            <span>Total Earned Incentives:</span>
+                            <span>{formatCurrency(activeSlip.telecallerIncentiveDetails.totalEarnedIncentives ?? activeSlip.telecallerIncentive ?? 0)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Withdrawn Amount:</span>
+                            <span>-{formatCurrency(activeSlip.telecallerIncentiveDetails.withdrawnAmount ?? 0)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Pending Withdrawals:</span>
+                            <span>-{formatCurrency(activeSlip.telecallerIncentiveDetails.pendingWithdrawals ?? 0)}</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                   <div className="flex justify-between font-bold pt-1 border-t">
