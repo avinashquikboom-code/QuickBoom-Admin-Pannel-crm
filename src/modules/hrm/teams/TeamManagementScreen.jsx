@@ -1927,7 +1927,7 @@ export function TeamManagementScreen() {
         open={Boolean(deletingTeam)}
         onOpenChange={(open) => !open && setDeletingTeam(null)}
         title="Delete Team Pod"
-        description={`Are you sure you want to permanently delete the team pod "${deletingTeam?.name || ''}"? This action requires that all assigned staff members have been removed or transferred.`}
+        description={`Are you sure you want to permanently delete the team pod "${deletingTeam?.name || ''}"? Its team lead, members and assigned customers will be unassigned; no employee or customer is deleted. Teams with work records cannot be deleted, only deactivated. This cannot be undone.`}
         confirmLabel="Delete Pod"
         variant="destructive"
         loading={deleteBusy}
