@@ -76,7 +76,6 @@ export default function TelecallerTargetsPage() {
     weightage: '',
     effectiveDate: new Date().toISOString().slice(0, 10),
     expiryDate: '',
-    recurrence: 'RECURRING',
     isOverride: false,
     notes: '',
   });
@@ -165,12 +164,11 @@ export default function TelecallerTargetsPage() {
       const payload = {
         metricKey,
         metricLabel: form.metricKey === 'CUSTOM' ? form.customMetricLabel.trim() || metricKey : undefined,
-        periodType: form.periodType,
+        periodType: 'DAILY',
         targetValue: Number(form.targetValue),
         weightage: form.weightage !== '' ? Number(form.weightage) : undefined,
         effectiveDate: form.effectiveDate,
         expiryDate: form.expiryDate || undefined,
-        recurrence: form.recurrence,
         isOverride: form.isOverride,
         notes: form.notes || undefined,
       };
@@ -861,7 +859,7 @@ export default function TelecallerTargetsPage() {
                       {row.isOverride && <Badge className="ml-2 bg-amber-100 text-amber-800 text-[10px]">Override</Badge>}
                     </td>
                     <td className="px-4 py-3">{row.metricLabel}</td>
-                    <td className="px-4 py-3">{row.periodType} ({row.recurrence})</td>
+                    <td className="px-4 py-3">Daily</td>
                     <td className="px-4 py-3 font-bold">{row.targetValue}</td>
                     <td className="px-4 py-3">{row.weightage != null ? `${row.weightage}%` : 'Equal'}</td>
                     <td className="px-4 py-3">
@@ -1002,27 +1000,11 @@ export default function TelecallerTargetsPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <DrawerFormField label="Period" required>
-            <Select value={form.periodType} onValueChange={(v) => setForm((f) => ({ ...f, periodType: v }))}>
-              <SelectTrigger className="h-9 text-xs w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="DAILY" className="text-xs">Daily</SelectItem>
-                <SelectItem value="WEEKLY" className="text-xs">Weekly</SelectItem>
-                <SelectItem value="MONTHLY" className="text-xs">Monthly</SelectItem>
-              </SelectContent>
-            </Select>
-          </DrawerFormField>
-          <DrawerFormField label="Recurrence" required>
-            <Select value={form.recurrence} onValueChange={(v) => setForm((f) => ({ ...f, recurrence: v }))}>
-              <SelectTrigger className="h-9 text-xs w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="RECURRING" className="text-xs">Recurring</SelectItem>
-                <SelectItem value="ONE_TIME" className="text-xs">One-Time</SelectItem>
-              </SelectContent>
-            </Select>
-          </DrawerFormField>
-        </div>
+        <DrawerFormField label="Period">
+          <div className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
+            Daily (Applies automatically every working day until changed or deactivated)
+          </div>
+        </DrawerFormField>
 
         <div className="grid grid-cols-2 gap-3">
           <DrawerFormField label="Target Quantity" required>

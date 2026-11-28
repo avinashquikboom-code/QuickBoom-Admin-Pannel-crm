@@ -417,7 +417,7 @@ export default function TelecallerPerformancePage() {
                   <th className="px-4 py-3 text-right">Assigned</th>
                   <th className="px-4 py-3 text-right">Achieved</th>
                   <th className="px-4 py-3 text-right">Pending</th>
-                  <th className="px-4 py-3 text-right">Calls / Connected / Inquiries / Visits</th>
+                  <th className="px-4 py-3 text-right" title="Daily Target · Connected / Not Connected / Lost · Completed · New Stage">DT · C / NC / L · Done · N</th>
                   <th className="px-4 py-3">Performance Score</th>
                   <th className="px-4 py-3 text-right">Rewards</th>
                   <th className="px-4 py-3">Report Delivery</th>
@@ -465,7 +465,17 @@ export default function TelecallerPerformancePage() {
                         <td className="px-4 py-3 text-right font-bold text-emerald-700">{r.actualAchievements}</td>
                         <td className="px-4 py-3 text-right font-medium text-amber-700">{r.pendingTargets}</td>
                         <td className="whitespace-nowrap px-4 py-3 text-right text-slate-700">
-                          {r.totalCalls ?? 0} / {r.connectedCalls ?? 0} / {r.inquiries ?? 0} / {r.visits ?? 0}
+                          <span className="text-slate-500">{r.dailyTarget ?? 0}</span>
+                          {' · '}
+                          <span className="text-emerald-700">{r.connected ?? r.connectedCalls ?? 0}</span>
+                          {' / '}
+                          <span className="text-amber-700">{r.notConnected ?? 0}</span>
+                          {' / '}
+                          <span className="text-rose-700">{r.lost ?? 0}</span>
+                          {' · '}
+                          <span className="font-bold">{r.completed ?? r.totalCalls ?? 0}</span>
+                          {' · '}
+                          <span className="text-sky-700">{r.newStage ?? 0}</span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2 min-w-[120px]">
