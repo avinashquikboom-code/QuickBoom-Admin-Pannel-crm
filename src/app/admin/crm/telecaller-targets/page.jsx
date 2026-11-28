@@ -22,6 +22,12 @@ const METRICS = [
   { key: 'LEADS_WON', label: 'Leads Converted / Won' },
 ];
 
+// Targets are daily only; older weekly/monthly rows are kept as history and cannot be reactivated.
+// Stored in UTC; show the Asia/Kolkata calendar day the target starts/ends on.
+const istDate = (value) =>
+  value ? new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) : '';
+const isRetiredTarget = (row) => String(row.periodType || 'DAILY').toUpperCase() !== 'DAILY';
+
 export default function TelecallerTargetsPage() {
   const [assignments, setAssignments] = React.useState([]);
   const [metricCatalog, setMetricCatalog] = React.useState(METRICS);
@@ -232,7 +238,7 @@ export default function TelecallerTargetsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Telecaller Target Management"
-        description="Assign daily, weekly, and monthly targets individually, in bulk, or department-wise with weightage and shift/leave rules."
+        description="Assign daily targets individually, in bulk, or department-wise. Each target applies every working day until you change or deactivate it."
         actions={
           <Button size="sm" onClick={() => setDrawerOpen(true)} className="bg-brand hover:bg-primary-hover text-primary-foreground text-xs h-9">
             Assign Target
@@ -859,12 +865,16 @@ export default function TelecallerTargetsPage() {
                       {row.isOverride && <Badge className="ml-2 bg-amber-100 text-amber-800 text-[10px]">Override</Badge>}
                     </td>
                     <td className="px-4 py-3">{row.metricLabel}</td>
-                    <td className="px-4 py-3">Daily</td>
+                    <td className="px-4 py-3">
+                      {isRetiredTarget(row)
+                        ? <span className="text-slate-500">{String(row.periodType).charAt(0) + String(row.periodType).slice(1).toLowerCase()} (retired)</span>
+                        : 'Daily'}
+                    </td>
                     <td className="px-4 py-3 font-bold">{row.targetValue}</td>
                     <td className="px-4 py-3">{row.weightage != null ? `${row.weightage}%` : 'Equal'}</td>
                     <td className="px-4 py-3">
-                      {String(row.effectiveDate).slice(0, 10)}
-                      {row.expiryDate ? ` → ${String(row.expiryDate).slice(0, 10)}` : ''}
+                      {istDate(row.effectiveDate)}
+                      {row.expiryDate ? ` → ${istDate(row.expiryDate)}` : ' → until changed'}
                     </td>
                     <td className="px-4 py-3">
                       <Badge className={row.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}>
@@ -872,9 +882,11 @@ export default function TelecallerTargetsPage() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleDeactivate(row)}>
-                        {row.isActive ? 'Deactivate' : 'Activate'}
-                      </Button>
+                      {(row.isActive || !isRetiredTarget(row)) && (
+                        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleDeactivate(row)}>
+                          {row.isActive ? 'Deactivate' : 'Activate'}
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))
