@@ -43,8 +43,9 @@ export default function TelecallerTargetsPage() {
     whatsappTemplateName: '',
     whatsappLanguageCode: 'en_US',
     maxRetryAttempts: 3,
-    minConnectedCalls: 60,
-    maxConnectedCalls: 70,
+    connectedStageId: null,
+    inquiryStageId: null,
+    visitStageId: null,
     rewardsEnabled: true,
     rewardPointsPerDay: 100,
     pointsPerRupee: 10,
@@ -56,6 +57,8 @@ export default function TelecallerTargetsPage() {
   const [rewardPolicies, setRewardPolicies] = React.useState([]);
   const [bulkEmployeeIds, setBulkEmployeeIds] = React.useState([]);
   const [slabs, setSlabs] = React.useState([]);
+  const [legacySlabCount, setLegacySlabCount] = React.useState(0);
+  const [leadStages, setLeadStages] = React.useState([]);
   const [slabsSaving, setSlabsSaving] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -78,6 +81,22 @@ export default function TelecallerTargetsPage() {
     notes: '',
   });
 
+  const applySlabs = React.useCallback((res) => {
+    const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+    setSlabs(list.filter((s) => Number(s.thresholdPct) > 0));
+    setLegacySlabCount(list.filter((s) => !(Number(s.thresholdPct) > 0)).length);
+  }, []);
+
+  React.useEffect(() => {
+    api
+      .get('/leads/stages')
+      .then((res) => {
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setLeadStages(list.filter((st) => st && st.isActive !== false));
+      })
+      .catch(() => setLeadStages([]));
+  }, []);
+
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -97,8 +116,7 @@ export default function TelecallerTargetsPage() {
       if (polRes && typeof polRes === 'object') {
         setPolicy((prev) => ({ ...prev, ...polRes }));
       }
-      const slabList = Array.isArray(slabRes?.data) ? slabRes.data : Array.isArray(slabRes) ? slabRes : [];
-      setSlabs(slabList);
+      applySlabs(slabRes);
       const wdList = Array.isArray(wdRes?.data) ? wdRes.data : Array.isArray(wdRes) ? wdRes : [];
       setWithdrawals(wdList);
       setRewardPolicies(Array.isArray(rewardPolicyRes?.data) ? rewardPolicyRes.data : Array.isArray(rewardPolicyRes) ? rewardPolicyRes : []);
@@ -122,9 +140,7 @@ export default function TelecallerTargetsPage() {
         ? { departmentId: Number(policyScope.id) }
         : {};
     if (policyScope.type !== 'DEFAULT' && !policyScope.id) { setSlabs([]); return; }
-    api.get('/telecaller-targets/rewards/slabs', { params }).then((res) => {
-      setSlabs(Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []);
-    }).catch(() => setSlabs([]));
+    api.get('/telecaller-targets/rewards/slabs', { params }).then(applySlabs).catch(() => applySlabs([]));
     if (policyScope.type === 'DEFAULT') {
       const row = rewardPolicies.find((p) => p.employeeId == null && p.departmentId == null);
       if (row) setPolicy((v) => ({ ...v, ...row }));
@@ -191,11 +207,21 @@ export default function TelecallerTargetsPage() {
     e.preventDefault();
     setPolicySaving(true);
     try {
-      await api.put('/telecaller-targets/reward-policies', {
-        ...policy,
-        employeeId: policyScope.type === 'EMPLOYEE' ? Number(policyScope.id) : undefined,
-        departmentId: policyScope.type === 'DEPARTMENT' ? Number(policyScope.id) : undefined,
-      });
+      const { id, customerId, createdAt, updatedAt, employee, department, employeeId, departmentId, ...fields } = policy;
+      const body = Object.fromEntries(
+        Object.entries(fields).map(([key, value]) => [key, value === '' ? null : value]),
+      );
+      if (policyScope.type === 'DEFAULT') {
+        await api.put('/telecaller-targets/policy', body);
+      } else {
+        // Overrides change rewards only; report and stage settings stay company-wide.
+        const { connectedStageId, inquiryStageId, visitStageId, ...rewardFields } = body;
+        await api.put('/telecaller-targets/reward-policies', {
+          ...rewardFields,
+          employeeId: policyScope.type === 'EMPLOYEE' ? Number(policyScope.id) : undefined,
+          departmentId: policyScope.type === 'DEPARTMENT' ? Number(policyScope.id) : undefined,
+        });
+      }
       toast.success('Target & report automation policy saved');
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Failed to save policy');
@@ -519,23 +545,52 @@ export default function TelecallerTargetsPage() {
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Connected Calls (Min / Max)</Label>
-            <div className="flex gap-1.5">
-              <Input
-                type="number"
-                min={0}
-                value={policy.minConnectedCalls ?? 60}
-                onChange={(e) => setPolicy((p) => ({ ...p, minConnectedCalls: Number(e.target.value) }))}
-                className="h-9 text-xs"
-              />
-              <Input
-                type="number"
-                min={0}
-                value={policy.maxConnectedCalls ?? 70}
-                onChange={(e) => setPolicy((p) => ({ ...p, maxConnectedCalls: Number(e.target.value) }))}
-                className="h-9 text-xs"
-              />
-            </div>
+            <Label className="text-xs text-slate-600">Connected Calls stage</Label>
+            <select
+              value={policy.connectedStageId ?? ''}
+              disabled={policyScope.type !== 'DEFAULT'}
+              onChange={(e) => setPolicy((p) => ({ ...p, connectedStageId: e.target.value ? Number(e.target.value) : null }))}
+              className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs disabled:opacity-60"
+            >
+              <option value="">Not counted</option>
+              {leadStages.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs text-slate-600">Today's Inquiries stage</Label>
+            <select
+              value={policy.inquiryStageId ?? ''}
+              disabled={policyScope.type !== 'DEFAULT'}
+              onChange={(e) => setPolicy((p) => ({ ...p, inquiryStageId: e.target.value ? Number(e.target.value) : null }))}
+              className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs disabled:opacity-60"
+            >
+              <option value="">Not counted</option>
+              {leadStages.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs text-slate-600">Today's Visits stage</Label>
+            <select
+              value={policy.visitStageId ?? ''}
+              disabled={policyScope.type !== 'DEFAULT'}
+              onChange={(e) => setPolicy((p) => ({ ...p, visitStageId: e.target.value ? Number(e.target.value) : null }))}
+              className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs disabled:opacity-60"
+            >
+              <option value="">Not counted</option>
+              {leadStages.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="space-y-1">
             <Label className="text-xs text-slate-600">Max Auto-Retries</Label>
@@ -730,7 +785,14 @@ export default function TelecallerTargetsPage() {
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold text-slate-900">Daily Call Reward Points Slabs</h3>
-            <p className="text-xs text-slate-500">Configure daily call count slabs and reward points shown in the Employee Mobile App.</p>
+            <p className="text-xs text-slate-500">
+              Each slab is a percentage of the employee's own daily call target (100% = target reached). No points are given until a slab is saved.
+            </p>
+            {legacySlabCount > 0 && (
+              <p className="mt-1 text-xs text-amber-700">
+                {legacySlabCount} older call-count slab(s) are no longer used. Saving here replaces them.
+              </p>
+            )}
           </div>
           <div className="flex gap-2">
             <Button
@@ -738,7 +800,7 @@ export default function TelecallerTargetsPage() {
               variant="outline"
               size="sm"
               className="text-xs h-8"
-              onClick={() => setSlabs((prev) => [...prev, { label: '', minCalls: '', maxCalls: '', rewardPoints: '' }])}
+              onClick={() => setSlabs((prev) => [...prev, { label: '', thresholdPct: '', rewardPoints: '' }])}
             >
               Add Slab
             </Button>
@@ -754,9 +816,8 @@ export default function TelecallerTargetsPage() {
                     employeeId: policyScope.type === 'EMPLOYEE' ? Number(policyScope.id) : undefined,
                     departmentId: policyScope.type === 'DEPARTMENT' ? Number(policyScope.id) : undefined,
                     slabs: slabs.map((s, idx) => ({
-                      label: s.label,
-                      minCalls: Number(s.minCalls),
-                      maxCalls: s.maxCalls === '' || s.maxCalls == null ? null : Number(s.maxCalls),
+                      label: s.label || undefined,
+                      thresholdPct: Number(s.thresholdPct),
                       rewardPoints: Number(s.rewardPoints) || 0,
                       sortOrder: idx + 1,
                     })),
@@ -778,24 +839,18 @@ export default function TelecallerTargetsPage() {
           {slabs.map((slab, idx) => (
             <div key={idx} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center rounded-lg border border-slate-200 p-2.5 bg-slate-50/50">
               <Input
-                placeholder="Label (e.g. 120 Calls (Target))"
+                placeholder="Label (optional)"
                 value={slab.label || ''}
                 onChange={(e) => setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))}
                 className="h-8 text-xs bg-white sm:col-span-2"
               />
               <Input
                 type="number"
-                placeholder="Min Calls"
-                value={slab.minCalls ?? ''}
-                onChange={(e) => setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, minCalls: e.target.value } : x)))}
-                className="h-8 text-xs bg-white"
-              />
-              <Input
-                type="number"
-                placeholder="Max Calls (blank = +)"
-                value={slab.maxCalls ?? ''}
-                onChange={(e) => setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, maxCalls: e.target.value } : x)))}
-                className="h-8 text-xs bg-white"
+                min={1}
+                placeholder="% of target (e.g. 100)"
+                value={slab.thresholdPct ?? ''}
+                onChange={(e) => setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, thresholdPct: e.target.value } : x)))}
+                className="h-8 text-xs bg-white sm:col-span-2"
               />
               <div className="flex gap-1.5">
                 <Input

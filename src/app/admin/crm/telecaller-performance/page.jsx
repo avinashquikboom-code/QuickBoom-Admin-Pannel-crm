@@ -417,6 +417,7 @@ export default function TelecallerPerformancePage() {
                   <th className="px-4 py-3 text-right">Assigned</th>
                   <th className="px-4 py-3 text-right">Achieved</th>
                   <th className="px-4 py-3 text-right">Pending</th>
+                  <th className="px-4 py-3 text-right">Calls / Connected / Inquiries / Visits</th>
                   <th className="px-4 py-3">Performance Score</th>
                   <th className="px-4 py-3 text-right">Rewards</th>
                   <th className="px-4 py-3">Report Delivery</th>
@@ -426,13 +427,13 @@ export default function TelecallerPerformancePage() {
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-12 text-center text-slate-500">
+                    <td colSpan={10} className="px-4 py-12 text-center text-slate-500">
                       Loading telecaller performance...
                     </td>
                   </tr>
                 ) : filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-12 text-center text-slate-500">
+                    <td colSpan={10} className="px-4 py-12 text-center text-slate-500">
                       No employee target performance found for this filter.
                     </td>
                   </tr>
@@ -463,6 +464,9 @@ export default function TelecallerPerformancePage() {
                         <td className="px-4 py-3 text-right font-semibold text-slate-700">{r.assignedTargets}</td>
                         <td className="px-4 py-3 text-right font-bold text-emerald-700">{r.actualAchievements}</td>
                         <td className="px-4 py-3 text-right font-medium text-amber-700">{r.pendingTargets}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-slate-700">
+                          {r.totalCalls ?? 0} / {r.connectedCalls ?? 0} / {r.inquiries ?? 0} / {r.visits ?? 0}
+                        </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2 min-w-[120px]">
                             <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
