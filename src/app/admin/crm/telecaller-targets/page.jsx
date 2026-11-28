@@ -58,6 +58,10 @@ export default function TelecallerTargetsPage() {
   const [assignmentSearch, setAssignmentSearch] = React.useState('');
   const [assignmentStatusFilter, setAssignmentStatusFilter] = React.useState('ALL');
   const [assignmentScopeFilter, setAssignmentScopeFilter] = React.useState('ALL');
+  const [walletSummaries, setWalletSummaries] = React.useState([]);
+  const [walletTransactions, setWalletTransactions] = React.useState([]);
+  const [notificationHistory, setNotificationHistory] = React.useState([]);
+  const [historySubTab, setHistorySubTab] = React.useState('audit');
   const [withdrawals, setWithdrawals] = React.useState([]);
   const [withdrawalStatusFilter, setWithdrawalStatusFilter] = React.useState('ALL');
   const [withdrawalAction, setWithdrawalAction] = React.useState(null);
@@ -128,7 +132,7 @@ export default function TelecallerTargetsPage() {
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [assignRes, histRes, polRes, empRes, deptRes, slabRes, wdRes, rewardPolicyRes, metricRes] = await Promise.all([
+      const [assignRes, histRes, polRes, empRes, deptRes, slabRes, wdRes, rewardPolicyRes, metricRes, walletRes, notifRes] = await Promise.all([
         api.get('/telecaller-targets/assignments', { params: { activeOnly: 'false' } }),
         api.get('/telecaller-targets/history'),
         api.get('/telecaller-targets/policy'),
@@ -138,6 +142,8 @@ export default function TelecallerTargetsPage() {
         api.get('/telecaller-targets/withdrawals').catch(() => ({ data: [] })),
         api.get('/telecaller-targets/reward-policies').catch(() => ({ data: [] })),
         api.get('/telecaller-targets/metrics').catch(() => ({ data: [] })),
+        api.get('/telecaller-targets/wallets/summary').catch(() => ({ data: {} })),
+        api.get('/telecaller-targets/notifications/history').catch(() => ({ data: [] })),
       ]);
       setAssignments(assignRes?.data || assignRes || []);
       setHistory(histRes?.data || histRes || []);
@@ -147,6 +153,10 @@ export default function TelecallerTargetsPage() {
       applySlabs(slabRes);
       const wdList = Array.isArray(wdRes?.data) ? wdRes.data : Array.isArray(wdRes) ? wdRes : [];
       setWithdrawals(wdList);
+      const walletData = walletRes?.data || walletRes || {};
+      setWalletSummaries(Array.isArray(walletData.wallets) ? walletData.wallets : []);
+      setWalletTransactions(Array.isArray(walletData.recentTransactions) ? walletData.recentTransactions : []);
+      setNotificationHistory(Array.isArray(notifRes?.data) ? notifRes.data : Array.isArray(notifRes) ? notifRes : []);
       setRewardPolicies(Array.isArray(rewardPolicyRes?.data) ? rewardPolicyRes.data : Array.isArray(rewardPolicyRes) ? rewardPolicyRes : []);
       const metricList = Array.isArray(metricRes?.data) ? metricRes.data : Array.isArray(metricRes) ? metricRes : [];
       if (metricList.length) setMetricCatalog(metricList);
@@ -313,6 +323,7 @@ export default function TelecallerTargetsPage() {
     { id: 'assignments', label: 'Target Assignments', icon: Target, count: assignments.length },
     { id: 'policy', label: 'Reward Policy & Slabs', icon: Award, count: slabs.length },
     { id: 'automation', label: '10 PM Automation & Templates', icon: Bell },
+    { id: 'wallets', label: 'Employee Wallets & Credits', icon: Coins, count: walletSummaries.length },
     {
       id: 'withdrawals',
       label: 'Reward Withdrawals',
@@ -320,7 +331,7 @@ export default function TelecallerTargetsPage() {
       count: withdrawals.length,
       highlight: pendingWithdrawals.length > 0 ? pendingWithdrawals.length : 0,
     },
-    { id: 'history', label: 'Audit History', icon: History, count: history.length },
+    { id: 'history', label: 'Audit & Notifications', icon: History, count: history.length + notificationHistory.length },
   ];
 
   const renderPolicyScopeBar = () => (
@@ -1403,41 +1414,187 @@ export default function TelecallerTargetsPage() {
         </div>
       )}
 
-      {/* TAB 5: Audit History */}
+      {/* TAB 4B: Employee Wallets & Daily Credits */}
+      {activeTab === 'wallets' && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Employee-Wise Daily Wallet Credits &amp; Balances</h3>
+                <p className="text-xs text-slate-500">
+                  Live breakdown of today&apos;s credited rewards, available balance, reserved withdrawal amounts, paid withdrawals, and payroll-settled incentives.
+                </p>
+              </div>
+              <Badge className="bg-emerald-50 text-[#107569] border border-emerald-200 text-[11px]">
+                {walletSummaries.length} employees
+              </Badge>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3">Employee</th>
+                    <th className="px-4 py-3">Department</th>
+                    <th className="px-4 py-3 text-right">Today Pts</th>
+                    <th className="px-4 py-3 text-right">Today Credited</th>
+                    <th className="px-4 py-3 text-right">Available</th>
+                    <th className="px-4 py-3 text-right">Reserved</th>
+                    <th className="px-4 py-3 text-right">Withdrawn</th>
+                    <th className="px-4 py-3 text-right">Payroll Settled</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {walletSummaries.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                        No employee wallet records found.
+                      </td>
+                    </tr>
+                  ) : (
+                    walletSummaries.map((w) => (
+                      <tr key={w.employeeId} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900">{w.employeeName}</div>
+                          <div className="text-[11px] text-slate-500">{w.employeeCode}</div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">{w.department}</td>
+                        <td className="px-4 py-3 text-right font-medium text-slate-700">+{w.todayPoints} pts</td>
+                        <td className="px-4 py-3 text-right font-semibold text-emerald-700">
+                          ₹{Number(w.todayCreditedAmount || 0).toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold text-slate-900">
+                          ₹{Number(w.availableBalance || 0).toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-amber-700">
+                          ₹{Number(w.reservedAmount || 0).toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-indigo-700">
+                          ₹{Number(w.withdrawnAmount || 0).toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-slate-600">
+                          ₹{Number(w.payrollSettledAmount || 0).toFixed(2)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">Recent Wallet Credit &amp; Withdrawal Ledger</h3>
+              <Badge className="bg-slate-100 text-slate-700 text-[11px]">{walletTransactions.length} entries</Badge>
+            </div>
+            <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+              {walletTransactions.length === 0 ? (
+                <div className="p-8 text-xs text-slate-500 text-center">No wallet transactions recorded yet.</div>
+              ) : (
+                walletTransactions.map((tx) => (
+                  <div key={tx.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-slate-50/70">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-slate-900">{tx.employeeName}</span>
+                        <Badge className="bg-slate-100 text-slate-700 text-[10px]">{tx.type}</Badge>
+                      </div>
+                      <p className="text-slate-600">{tx.description}</p>
+                    </div>
+                    <div className="text-right">
+                      <div className={`font-bold ${Number(tx.amount) >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {Number(tx.amount) >= 0 ? '+' : ''}₹{Number(tx.amount || 0).toFixed(2)}
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono">
+                        {String(tx.createdAt).slice(0, 19).replace('T', ' ')}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: Audit & Notification History */}
       {activeTab === 'history' && (
         <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Target Modification Audit History</h3>
-              <p className="text-xs text-slate-500">Chronological log of target assignments, updates, and deactivations.</p>
+              <h3 className="text-sm font-bold text-slate-900">
+                {historySubTab === 'audit' ? 'Target Modification Audit History' : 'Reward & Withdrawal Notification Delivery History'}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {historySubTab === 'audit'
+                  ? 'Chronological log of target assignments, updates, and deactivations.'
+                  : 'Push notifications dispatched for daily wallet credits, withdrawal status updates, and 10 PM reports.'}
+              </p>
             </div>
-            <Badge className="bg-slate-100 text-slate-700 text-[11px]">{history.length} events</Badge>
+            <div className="flex items-center gap-1.5 rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setHistorySubTab('audit')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                  historySubTab === 'audit' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Target Audit ({history.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistorySubTab('notifications')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                  historySubTab === 'notifications' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Notifications ({notificationHistory.length})
+              </button>
+            </div>
           </div>
           <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
-            {history.length === 0 ? (
-              <div className="p-8 text-xs text-slate-500 text-center">No history recorded yet.</div>
-            ) : (
-              history.slice(0, 50).map((h) => {
-                const action = String(h.action || '').toUpperCase();
-                const actionBadge =
-                  action === 'CREATED'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : action === 'DEACTIVATED'
-                      ? 'bg-rose-100 text-rose-800'
-                      : 'bg-sky-100 text-sky-800';
-                return (
-                  <div key={h.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-slate-50/70">
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-mono font-semibold text-slate-800">Assignment #{h.assignmentId}</span>
-                      <Badge className={`${actionBadge} text-[10px]`}>{h.action}</Badge>
-                      <span className="text-slate-600">{h.reason}</span>
+            {historySubTab === 'audit' ? (
+              history.length === 0 ? (
+                <div className="p-8 text-xs text-slate-500 text-center">No history recorded yet.</div>
+              ) : (
+                history.slice(0, 50).map((h) => {
+                  const action = String(h.action || '').toUpperCase();
+                  const actionBadge =
+                    action === 'CREATED'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : action === 'DEACTIVATED'
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-sky-100 text-sky-800';
+                  return (
+                    <div key={h.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-slate-50/70">
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono font-semibold text-slate-800">Assignment #{h.assignmentId}</span>
+                        <Badge className={`${actionBadge} text-[10px]`}>{h.action}</Badge>
+                        <span className="text-slate-600">{h.reason}</span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 font-mono">
+                        {String(h.createdAt).slice(0, 19).replace('T', ' ')}
+                      </span>
                     </div>
-                    <span className="text-[11px] text-slate-400 font-mono">
-                      {String(h.createdAt).slice(0, 19).replace('T', ' ')}
-                    </span>
+                  );
+                })
+              )
+            ) : notificationHistory.length === 0 ? (
+              <div className="p-8 text-xs text-slate-500 text-center">No reward or withdrawal notifications dispatched yet.</div>
+            ) : (
+              notificationHistory.map((n) => (
+                <div key={n.id} className="px-5 py-3 flex flex-wrap items-start justify-between gap-3 text-xs hover:bg-slate-50/70">
+                  <div className="space-y-1 max-w-2xl">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-900">{n.title}</span>
+                      <Badge className="bg-indigo-50 text-indigo-700 text-[10px]">{n.type}</Badge>
+                    </div>
+                    <p className="text-slate-600">{n.message || n.body}</p>
                   </div>
-                );
-              })
+                  <span className="text-[11px] text-slate-400 font-mono whitespace-nowrap">
+                    {String(n.createdAt).slice(0, 19).replace('T', ' ')}
+                  </span>
+                </div>
+              ))
             )}
           </div>
         </div>
