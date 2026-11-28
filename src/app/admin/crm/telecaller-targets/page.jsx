@@ -545,54 +545,6 @@ export default function TelecallerTargetsPage() {
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Connected Calls stage</Label>
-            <select
-              value={policy.connectedStageId ?? ''}
-              disabled={policyScope.type !== 'DEFAULT'}
-              onChange={(e) => setPolicy((p) => ({ ...p, connectedStageId: e.target.value ? Number(e.target.value) : null }))}
-              className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs disabled:opacity-60"
-            >
-              <option value="">Not counted</option>
-              {leadStages.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Today's Inquiries stage</Label>
-            <select
-              value={policy.inquiryStageId ?? ''}
-              disabled={policyScope.type !== 'DEFAULT'}
-              onChange={(e) => setPolicy((p) => ({ ...p, inquiryStageId: e.target.value ? Number(e.target.value) : null }))}
-              className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs disabled:opacity-60"
-            >
-              <option value="">Not counted</option>
-              {leadStages.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Today's Visits stage</Label>
-            <select
-              value={policy.visitStageId ?? ''}
-              disabled={policyScope.type !== 'DEFAULT'}
-              onChange={(e) => setPolicy((p) => ({ ...p, visitStageId: e.target.value ? Number(e.target.value) : null }))}
-              className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs disabled:opacity-60"
-            >
-              <option value="">Not counted</option>
-              {leadStages.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
             <Label className="text-xs text-slate-600">Max Auto-Retries</Label>
             <Input
               type="number"
