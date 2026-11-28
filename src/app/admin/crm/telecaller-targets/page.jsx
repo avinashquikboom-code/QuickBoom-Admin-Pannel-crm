@@ -1,6 +1,26 @@
 'use client';
 
 import * as React from 'react';
+import {
+  Award,
+  Bell,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Coins,
+  History,
+  Mail,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Target,
+  Trash2,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import api from '../../../../../lib/api';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/common/Button';
@@ -22,13 +42,22 @@ const METRICS = [
   { key: 'LEADS_WON', label: 'Leads Converted / Won' },
 ];
 
+// Targets are daily only; older weekly/monthly rows are kept as history and cannot be reactivated.
+// Stored in UTC; show the Asia/Kolkata calendar day the target starts/ends on.
+const istDate = (value) =>
+  value ? new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) : '';
+const isRetiredTarget = (row) => String(row.periodType || 'DAILY').toUpperCase() !== 'DAILY';
+
 export default function TelecallerTargetsPage() {
   const [assignments, setAssignments] = React.useState([]);
   const [metricCatalog, setMetricCatalog] = React.useState(METRICS);
   const [history, setHistory] = React.useState([]);
   const [employees, setEmployees] = React.useState([]);
   const [departments, setDepartments] = React.useState([]);
-  const [activeTab, setActiveTab] = React.useState('targets');
+  const [activeTab, setActiveTab] = React.useState('assignments');
+  const [assignmentSearch, setAssignmentSearch] = React.useState('');
+  const [assignmentStatusFilter, setAssignmentStatusFilter] = React.useState('ALL');
+  const [assignmentScopeFilter, setAssignmentScopeFilter] = React.useState('ALL');
   const [withdrawals, setWithdrawals] = React.useState([]);
   const [withdrawalStatusFilter, setWithdrawalStatusFilter] = React.useState('ALL');
   const [withdrawalAction, setWithdrawalAction] = React.useState(null);
@@ -76,7 +105,6 @@ export default function TelecallerTargetsPage() {
     weightage: '',
     effectiveDate: new Date().toISOString().slice(0, 10),
     expiryDate: '',
-    recurrence: 'RECURRING',
     isOverride: false,
     notes: '',
   });
@@ -165,12 +193,11 @@ export default function TelecallerTargetsPage() {
       const payload = {
         metricKey,
         metricLabel: form.metricKey === 'CUSTOM' ? form.customMetricLabel.trim() || metricKey : undefined,
-        periodType: form.periodType,
+        periodType: 'DAILY',
         targetValue: Number(form.targetValue),
         weightage: form.weightage !== '' ? Number(form.weightage) : undefined,
         effectiveDate: form.effectiveDate,
         expiryDate: form.expiryDate || undefined,
-        recurrence: form.recurrence,
         isOverride: form.isOverride,
         notes: form.notes || undefined,
       };
@@ -230,46 +257,919 @@ export default function TelecallerTargetsPage() {
     }
   };
 
+  const activeDailyCount = React.useMemo(
+    () => assignments.filter((a) => a.isActive && !isRetiredTarget(a)).length,
+    [assignments]
+  );
+
+  const pendingWithdrawals = React.useMemo(
+    () => withdrawals.filter((w) => ['PENDING', 'APPROVED', 'PROCESSING'].includes(w.status)),
+    [withdrawals]
+  );
+
+  const pendingWithdrawalAmount = React.useMemo(
+    () => pendingWithdrawals.reduce((sum, w) => sum + Number(w.amount || 0), 0),
+    [pendingWithdrawals]
+  );
+
+  const filteredAssignments = React.useMemo(() => {
+    const q = assignmentSearch.trim().toLowerCase();
+    return assignments.filter((row) => {
+      if (assignmentStatusFilter === 'ACTIVE' && !row.isActive) return false;
+      if (assignmentStatusFilter === 'INACTIVE' && row.isActive) return false;
+      if (assignmentScopeFilter === 'EMPLOYEE' && !row.employee) return false;
+      if (assignmentScopeFilter === 'DEPARTMENT' && row.employee) return false;
+      if (!q) return true;
+      const scopeName = row.employee
+        ? `${row.employee.firstName || ''} ${row.employee.lastName || ''} ${row.employee.employeeCode || ''}`
+        : `Department #${row.departmentId || ''}`;
+      return (
+        scopeName.toLowerCase().includes(q) ||
+        String(row.metricLabel || '').toLowerCase().includes(q)
+      );
+    });
+  }, [assignments, assignmentSearch, assignmentStatusFilter, assignmentScopeFilter]);
+
+  const maxSlabPoints = React.useMemo(
+    () => slabs.reduce((m, s) => Math.max(m, Number(s.rewardPoints) || 0), 0),
+    [slabs]
+  );
+
+  const tabs = [
+    { id: 'assignments', label: 'Target Assignments', icon: Target, count: assignments.length },
+    { id: 'policy', label: 'Reward Policy & Slabs', icon: Award, count: slabs.length },
+    { id: 'automation', label: '10 PM Automation & Templates', icon: Bell },
+    {
+      id: 'withdrawals',
+      label: 'Reward Withdrawals',
+      icon: Wallet,
+      count: withdrawals.length,
+      highlight: pendingWithdrawals.length > 0 ? pendingWithdrawals.length : 0,
+    },
+    { id: 'history', label: 'Audit History', icon: History, count: history.length },
+  ];
+
+  const renderPolicyScopeBar = () => (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-xs font-semibold text-slate-700">Policy Scope:</span>
+          <Select value={policyScope.type} onValueChange={(type) => setPolicyScope({ type, id: '' })}>
+            <SelectTrigger className="h-9 w-44 bg-white text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="DEFAULT" className="text-xs">Default Policy</SelectItem>
+              <SelectItem value="DEPARTMENT" className="text-xs">Department Policy</SelectItem>
+              <SelectItem value="EMPLOYEE" className="text-xs">Employee Policy</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {policyScope.type !== 'DEFAULT' && (
+            <Select
+              value={policyScope.id}
+              onValueChange={(id) => {
+                setPolicyScope((s) => ({ ...s, id }));
+                const p = rewardPolicies.find(
+                  (x) => String(policyScope.type === 'EMPLOYEE' ? x.employeeId : x.departmentId) === id
+                );
+                if (p) setPolicy((v) => ({ ...v, ...p }));
+              }}
+            >
+              <SelectTrigger className="h-9 w-60 bg-white text-xs">
+                <SelectValue placeholder={policyScope.type === 'EMPLOYEE' ? 'Choose employee' : 'Choose department'} />
+              </SelectTrigger>
+              <SelectContent>
+                {(policyScope.type === 'EMPLOYEE' ? employees : departments).map((x) => (
+                  <SelectItem key={x.id} value={String(x.id)} className="text-xs">
+                    {x.name || `${x.firstName || ''} ${x.lastName || ''}`.trim()}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+
+        <span className="text-[11px] font-medium text-slate-500">
+          Priority: Employee → Department → Default
+        </span>
+      </div>
+
+      {policyScope.type === 'EMPLOYEE' && (
+        <div className="pt-2 border-t border-slate-200/80 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label className="text-xs font-medium text-slate-700">
+              Bulk Employee Policy (Ctrl/Cmd + Click to select multiple)
+            </Label>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 bg-white text-xs"
+              onClick={async () => {
+                if (!bulkEmployeeIds.length) return toast.error('Choose employees for the bulk policy');
+                try {
+                  await api.post('/telecaller-targets/reward-policies/bulk', {
+                    ...policy,
+                    employeeIds: bulkEmployeeIds.map(Number),
+                    effectiveDate: policy.rewardEffectiveDate || new Date().toISOString().slice(0, 10),
+                  });
+                  toast.success('Bulk employee reward policies saved');
+                  loadAll();
+                } catch (err) {
+                  toast.error(err?.response?.data?.message || 'Bulk policy save failed');
+                }
+              }}
+            >
+              Apply Policy to Selected ({bulkEmployeeIds.length})
+            </Button>
+          </div>
+          <select
+            multiple
+            value={bulkEmployeeIds}
+            onChange={(e) => setBulkEmployeeIds(Array.from(e.target.selectedOptions).map((o) => o.value))}
+            className="w-full min-h-20 rounded-lg border border-slate-300 bg-white p-2 text-xs"
+          >
+            {employees.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.employeeCode} · {x.firstName} {x.lastName}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Telecaller Target Management"
-        description="Assign daily, weekly, and monthly targets individually, in bulk, or department-wise with weightage and shift/leave rules."
+        description="Assign daily targets individually, in bulk, or department-wise. Each target applies automatically every working day until changed or deactivated."
         actions={
-          <Button size="sm" onClick={() => setDrawerOpen(true)} className="bg-brand hover:bg-primary-hover text-primary-foreground text-xs h-9">
-            Assign Target
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={loadAll}
+              disabled={loading}
+              className="h-9 text-xs gap-1.5"
+            >
+              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setDrawerOpen(true)}
+              className="bg-brand hover:bg-primary-hover text-primary-foreground text-xs h-9 gap-1.5"
+            >
+              <Plus className="size-3.5" />
+              Assign Target
+            </Button>
+          </div>
         }
       />
 
-      {/* Section Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setActiveTab('targets')}
-          className={`border-b-2 px-4 py-2 text-xs font-semibold transition ${
-            activeTab === 'targets' ? 'border-[#107569] text-[#107569]' : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Targets &amp; Policy
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('withdrawals')}
-          className={`border-b-2 px-4 py-2 text-xs font-semibold transition ${
-            activeTab === 'withdrawals' ? 'border-[#107569] text-[#107569]' : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Reward Withdrawals ({withdrawals.length})
-        </button>
+      {/* Executive KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex items-start justify-between">
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Active Daily Targets</p>
+            <p className="text-2xl font-bold text-slate-900">{activeDailyCount}</p>
+            <p className="text-xs text-slate-500">{assignments.length} total assignments</p>
+          </div>
+          <div className="rounded-lg bg-emerald-50 p-2.5 text-[#107569]">
+            <Target className="size-5" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex items-start justify-between">
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Daily Reward Slabs</p>
+            <p className="text-2xl font-bold text-slate-900">{slabs.length}</p>
+            <p className="text-xs text-slate-500">
+              {slabs.length > 0 ? `Up to ${maxSlabPoints} pts / day` : 'No slabs saved yet'}
+            </p>
+          </div>
+          <div className="rounded-lg bg-amber-50 p-2.5 text-amber-600">
+            <Award className="size-5" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex items-start justify-between">
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Conversion &amp; Limits</p>
+            <p className="text-2xl font-bold text-slate-900">
+              {policy.pointsPerRupee ?? 10} pts = ₹{policy.conversionInrAmount ?? 1}
+            </p>
+            <p className="text-xs text-slate-500">
+              Min ₹{policy.minWithdrawalAmount ?? 100} · Max ₹{policy.maxWithdrawalAmount ?? 50000}
+            </p>
+          </div>
+          <div className="rounded-lg bg-sky-50 p-2.5 text-sky-600">
+            <Coins className="size-5" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex items-start justify-between">
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Pending Withdrawals</p>
+            <p className="text-2xl font-bold text-slate-900">{pendingWithdrawals.length}</p>
+            <p className="text-xs text-slate-500">₹{pendingWithdrawalAmount.toFixed(0)} awaiting payout</p>
+          </div>
+          <div className="rounded-lg bg-indigo-50 p-2.5 text-indigo-600">
+            <Wallet className="size-5" />
+          </div>
+        </div>
       </div>
 
-      {activeTab === 'withdrawals' ? (
+      {/* Section Navigation Tabs */}
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+                isActive
+                  ? 'border-[#107569] text-[#107569]'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon className="size-3.5" />
+              <span>{tab.label}</span>
+              {typeof tab.count === 'number' && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    isActive ? 'bg-[#107569]/10 text-[#107569]' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              )}
+              {tab.highlight > 0 && (
+                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                  {tab.highlight} pending
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: Target Assignments */}
+      {activeTab === 'assignments' && (
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Daily Target Assignments ({filteredAssignments.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Active daily targets repeat automatically every working day and reset counters at midnight IST.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="size-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input
+                  value={assignmentSearch}
+                  onChange={(e) => setAssignmentSearch(e.target.value)}
+                  placeholder="Search employee or metric..."
+                  className="h-8 pl-8 w-52 text-xs"
+                />
+              </div>
+              <select
+                value={assignmentScopeFilter}
+                onChange={(e) => setAssignmentScopeFilter(e.target.value)}
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+              >
+                <option value="ALL">All Scopes</option>
+                <option value="EMPLOYEE">Employee</option>
+                <option value="DEPARTMENT">Department</option>
+              </select>
+              <select
+                value={assignmentStatusFilter}
+                onChange={(e) => setAssignmentStatusFilter(e.target.value)}
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active Only</option>
+                <option value="INACTIVE">Inactive Only</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Assignee</th>
+                  <th className="px-4 py-3">Metric</th>
+                  <th className="px-4 py-3">Period</th>
+                  <th className="px-4 py-3 text-right">Daily Target</th>
+                  <th className="px-4 py-3">Weightage</th>
+                  <th className="px-4 py-3">Effective Range (IST)</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                      Loading targets...
+                    </td>
+                  </tr>
+                ) : filteredAssignments.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                      No matching target assignments found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAssignments.map((row) => {
+                    const empName = row.employee
+                      ? `${row.employee.firstName} ${row.employee.lastName}`
+                      : `Department #${row.departmentId}`;
+                    const initials = row.employee
+                      ? `${row.employee.firstName?.[0] || ''}${row.employee.lastName?.[0] || ''}`.toUpperCase()
+                      : 'DP';
+                    return (
+                      <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className="size-8 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px] flex items-center justify-center shrink-0">
+                              {initials}
+                            </div>
+                            <div>
+                              <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                <span>{empName}</span>
+                                {row.isOverride && (
+                                  <Badge className="bg-amber-100 text-amber-800 text-[10px]">Override</Badge>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {row.employee ? row.employee.employeeCode : 'Department-wide'}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700 font-medium">{row.metricLabel}</td>
+                        <td className="px-4 py-3">
+                          {isRetiredTarget(row) ? (
+                            <Badge className="bg-slate-100 text-slate-600 text-[10px]">
+                              {String(row.periodType).charAt(0) + String(row.periodType).slice(1).toLowerCase()} (retired)
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-emerald-50 text-[#107569] border border-emerald-200 text-[10px]">
+                              Daily
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold text-slate-900 text-sm">
+                          {row.targetValue}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {row.weightage != null ? `${row.weightage}%` : 'Equal'}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {istDate(row.effectiveDate)}
+                          {row.expiryDate ? ` → ${istDate(row.expiryDate)}` : ' → until changed'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge
+                            className={
+                              row.isActive
+                                ? 'bg-emerald-100 text-emerald-800 text-[10px]'
+                                : 'bg-slate-200 text-slate-600 text-[10px]'
+                            }
+                          >
+                            {row.isActive ? 'Active' : 'Inactive'}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {(row.isActive || !isRetiredTarget(row)) && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-xs"
+                              onClick={() => handleDeactivate(row)}
+                            >
+                              {row.isActive ? 'Deactivate' : 'Activate'}
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Reward Policy & Slabs */}
+      {activeTab === 'policy' && (
+        <div className="space-y-6">
+          <form onSubmit={handleSavePolicy} className="rounded-xl border border-slate-200 bg-white p-5 space-y-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-lg bg-emerald-50 p-2 text-[#107569]">
+                  <Settings2 className="size-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Shift, Leave &amp; Reward Policy</h3>
+                  <p className="text-xs text-slate-500">
+                    Configure leave/holiday exclusions, reward points conversion, and wallet withdrawal limits.
+                  </p>
+                </div>
+              </div>
+              <Button type="submit" size="sm" disabled={policySaving} className="bg-brand text-white text-xs h-9 px-4">
+                {policySaving ? 'Saving...' : 'Save Policy'}
+              </Button>
+            </div>
+
+            {renderPolicyScopeBar()}
+
+            {/* Attendance & Leave Exclusions */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Attendance &amp; Leave Rules</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                {[
+                  ['adjustForHalfDayLeave', 'Adjust for Half-Day Leave'],
+                  ['excludeFullDayLeave', 'Exclude Full-Day Leave'],
+                  ['excludeHolidays', 'Exclude Public Holidays'],
+                  ['excludeWeeklyOff', 'Exclude Weekly Offs'],
+                  ['autoSendOnFinalPunchOut', 'Auto-Send on Punch-Out'],
+                ].map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex items-center gap-2.5 rounded-lg border border-slate-200 p-3 cursor-pointer bg-slate-50/50 hover:bg-slate-50 transition"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(policy[key])}
+                      onChange={(e) => setPolicy((p) => ({ ...p, [key]: e.target.checked }))}
+                      className="size-4 accent-[#107569]"
+                    />
+                    <span className="font-medium text-slate-700">{label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Reward Points & Conversion */}
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Reward Points &amp; Wallet Conversion
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+                <label className="flex items-center gap-2 rounded-lg border border-emerald-200 p-2.5 cursor-pointer bg-emerald-50/60 text-xs h-9">
+                  <input
+                    type="checkbox"
+                    checked={policy.rewardsEnabled !== false}
+                    onChange={(e) => setPolicy((p) => ({ ...p, rewardsEnabled: e.target.checked }))}
+                    className="size-4 accent-[#107569]"
+                  />
+                  <span className="font-semibold text-slate-800">Enable Rewards</span>
+                </label>
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Points for 100% Target</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={policy.rewardPointsPerDay ?? 100}
+                    onChange={(e) => setPolicy((p) => ({ ...p, rewardPointsPerDay: Number(e.target.value) }))}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Conversion Points</Label>
+                  <Input
+                    type="number"
+                    step="0.5"
+                    min={0.0001}
+                    value={policy.pointsPerRupee ?? 10}
+                    onChange={(e) => setPolicy((p) => ({ ...p, pointsPerRupee: Number(e.target.value) }))}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Conversion INR (₹)</Label>
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={policy.conversionInrAmount ?? 1}
+                    onChange={(e) => setPolicy((p) => ({ ...p, conversionInrAmount: Number(e.target.value) }))}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Eligibility Criteria</Label>
+                  <Select
+                    value={policy.rewardEligibilityMode || 'ALL_MANDATORY'}
+                    onValueChange={(v) => setPolicy((p) => ({ ...p, rewardEligibilityMode: v }))}
+                  >
+                    <SelectTrigger className="h-9 text-xs w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL_MANDATORY" className="text-xs">100% All Mandatory</SelectItem>
+                      <SelectItem value="CALL_TARGET_ONLY" className="text-xs">100% Call Target Only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Effective Date</Label>
+                  <Input
+                    type="date"
+                    value={policy.rewardEffectiveDate ? String(policy.rewardEffectiveDate).slice(0, 10) : ''}
+                    onChange={(e) => setPolicy((p) => ({ ...p, rewardEffectiveDate: e.target.value }))}
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Withdrawal Limits */}
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Withdrawal Limits &amp; Settlement Terms
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Min Withdrawal (₹)</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={policy.minWithdrawalAmount ?? 100}
+                    onChange={(e) => setPolicy((p) => ({ ...p, minWithdrawalAmount: Number(e.target.value) }))}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-slate-600">Max Withdrawal (₹)</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={policy.maxWithdrawalAmount ?? 50000}
+                    onChange={(e) => setPolicy((p) => ({ ...p, maxWithdrawalAmount: Number(e.target.value) }))}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <Label className="text-xs text-slate-600">Withdrawal Terms</Label>
+                  <Input
+                    value={policy.withdrawalTerms || ''}
+                    onChange={(e) => setPolicy((p) => ({ ...p, withdrawalTerms: e.target.value }))}
+                    placeholder="Withdrawal settlement terms shown to employees"
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          </form>
+
+          {/* Daily Call Reward Points Slabs */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-lg bg-amber-50 p-2 text-amber-600">
+                  <Award className="size-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Daily Call Reward Points Slabs</h3>
+                  <p className="text-xs text-slate-500">
+                    Each slab is a percentage of the employee&apos;s own daily call target (100% = target reached). No points are given until a slab is saved.
+                  </p>
+                  {legacySlabCount > 0 && (
+                    <p className="mt-1 text-xs text-amber-700">
+                      {legacySlabCount} older call-count slab(s) are no longer used. Saving here replaces them.
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-xs h-8 gap-1"
+                  onClick={() => setSlabs((prev) => [...prev, { label: '', thresholdPct: '', rewardPoints: '' }])}
+                >
+                  <Plus className="size-3.5" />
+                  Add Slab
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={slabsSaving || (policyScope.type !== 'DEFAULT' && !policyScope.id)}
+                  className="bg-brand text-white text-xs h-8 px-4"
+                  onClick={async () => {
+                    setSlabsSaving(true);
+                    try {
+                      await api.put('/telecaller-targets/rewards/slabs', {
+                        employeeId: policyScope.type === 'EMPLOYEE' ? Number(policyScope.id) : undefined,
+                        departmentId: policyScope.type === 'DEPARTMENT' ? Number(policyScope.id) : undefined,
+                        slabs: slabs.map((s, idx) => ({
+                          label: s.label || undefined,
+                          thresholdPct: Number(s.thresholdPct),
+                          rewardPoints: Number(s.rewardPoints) || 0,
+                          sortOrder: idx + 1,
+                        })),
+                      });
+                      toast.success('Reward slabs saved');
+                      loadAll();
+                    } catch (err) {
+                      toast.error(err?.response?.data?.message || 'Failed to save reward slabs');
+                    } finally {
+                      setSlabsSaving(false);
+                    }
+                  }}
+                >
+                  {slabsSaving ? 'Saving...' : 'Save Slabs'}
+                </Button>
+              </div>
+            </div>
+
+            {slabs.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/50 py-8 text-center text-xs text-slate-500">
+                No reward slabs configured for this scope. Click <strong>Add Slab</strong> to define % milestones.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <div className="col-span-5">Slab Label (Optional)</div>
+                  <div className="col-span-3">% of Daily Target</div>
+                  <div className="col-span-3">Reward Points</div>
+                  <div className="col-span-1 text-right">Remove</div>
+                </div>
+                {slabs.map((slab, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center rounded-lg border border-slate-200 p-2.5 bg-slate-50/50"
+                  >
+                    <div className="sm:col-span-5">
+                      <Input
+                        placeholder="e.g. Target Achieved (100%)"
+                        value={slab.label || ''}
+                        onChange={(e) =>
+                          setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))
+                        }
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <Input
+                        type="number"
+                        min={1}
+                        placeholder="e.g. 100"
+                        value={slab.thresholdPct ?? ''}
+                        onChange={(e) =>
+                          setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, thresholdPct: e.target.value } : x)))
+                        }
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <Input
+                        type="number"
+                        placeholder="Points"
+                        value={slab.rewardPoints ?? ''}
+                        onChange={(e) =>
+                          setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, rewardPoints: e.target.value } : x)))
+                        }
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-1 flex justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 w-9 p-0 text-rose-600 hover:bg-rose-50"
+                        onClick={() => setSlabs((prev) => prev.filter((_, i) => i !== idx))}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: 10 PM Automation & Templates */}
+      {activeTab === 'automation' && (
+        <form onSubmit={handleSavePolicy} className="rounded-xl border border-slate-200 bg-white p-5 space-y-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600">
+                <CalendarClock className="size-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">10:00 PM Scheduled Report &amp; Notification Channels</h3>
+                <p className="text-xs text-slate-500">
+                  Configure daily Asia/Kolkata dispatch time, Poor/Average/Good thresholds, channels, and full-width templates.
+                </p>
+              </div>
+            </div>
+            <Button type="submit" size="sm" disabled={policySaving} className="bg-brand text-white text-xs h-9 px-4">
+              {policySaving ? 'Saving...' : 'Save Automation'}
+            </Button>
+          </div>
+
+          {/* Schedule & Channels */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Delivery Time (IST)</Label>
+              <Input
+                type="time"
+                value={policy.reportDeliveryTime || '22:00'}
+                onChange={(e) => setPolicy((p) => ({ ...p, reportDeliveryTime: e.target.value }))}
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Poor Below (%)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={99}
+                value={policy.poorThresholdPct ?? 70}
+                onChange={(e) => setPolicy((p) => ({ ...p, poorThresholdPct: Number(e.target.value) }))}
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Good At/Above (%)</Label>
+              <Input
+                type="number"
+                min={1}
+                value={policy.goodThresholdPct ?? 100}
+                onChange={(e) => setPolicy((p) => ({ ...p, goodThresholdPct: Number(e.target.value) }))}
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Max Auto-Retries</Label>
+              <Input
+                type="number"
+                min={1}
+                max={10}
+                value={policy.maxRetryAttempts ?? 3}
+                onChange={(e) => setPolicy((p) => ({ ...p, maxRetryAttempts: Number(e.target.value) }))}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            {[
+              ['emailEnabled', 'Email Channel (with PDF Report)', Mail],
+              ['whatsappEnabled', 'WhatsApp Channel', MessageSquare],
+              ['pushEnabled', 'Mobile Push Notification', Bell],
+            ].map(([key, label, Icon]) => (
+              <label
+                key={key}
+                className="flex items-center justify-between rounded-lg border border-slate-200 p-3 cursor-pointer bg-slate-50/60 hover:bg-slate-50"
+              >
+                <span className="flex items-center gap-2 font-semibold text-slate-700">
+                  <Icon className="size-4 text-[#107569]" />
+                  {label}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={policy[key] !== false}
+                  onChange={(e) => setPolicy((p) => ({ ...p, [key]: e.target.checked }))}
+                  className="size-4 accent-[#107569]"
+                />
+              </label>
+            ))}
+          </div>
+
+          {/* General Email Subject & Fallback WhatsApp Template */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Email Subject Template</Label>
+              <Input
+                value={policy.emailSubjectTemplate || ''}
+                onChange={(e) => setPolicy((p) => ({ ...p, emailSubjectTemplate: e.target.value }))}
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Default WhatsApp Template</Label>
+              <Input
+                placeholder="e.g. daily_telecaller_report"
+                value={policy.whatsappTemplateName || ''}
+                onChange={(e) => setPolicy((p) => ({ ...p, whatsappTemplateName: e.target.value }))}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+
+          {/* Full-width Tiered Templates (Poor / Average / Good) — zero truncation */}
+          <div className="space-y-3 pt-2 border-t border-slate-200">
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Performance Tier Templates (Poor / Average / Good)
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Each performance tier has its own Email template, WhatsApp template, and Push Notification title.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3">
+              {[
+                {
+                  tier: 'Poor Performance',
+                  badgeClass: 'bg-rose-100 text-rose-800',
+                  hint: `< ${policy.poorThresholdPct ?? 70}%`,
+                  emailKey: 'emailTemplatePoor',
+                  emailFallback: 'daily_performance_poor',
+                  waKey: 'whatsappTemplatePoor',
+                  waFallback: 'daily_performance_poor',
+                  pushKey: 'pushTitlePoor',
+                  pushFallback: '🚨 Poor Performance',
+                },
+                {
+                  tier: 'Average Performance',
+                  badgeClass: 'bg-amber-100 text-amber-800',
+                  hint: `${policy.poorThresholdPct ?? 70}% – ${(policy.goodThresholdPct ?? 100) - 1}%`,
+                  emailKey: 'emailTemplateAverage',
+                  emailFallback: 'daily_performance_average',
+                  waKey: 'whatsappTemplateAverage',
+                  waFallback: 'daily_performance_average',
+                  pushKey: 'pushTitleAverage',
+                  pushFallback: '⭐ Average Performance',
+                },
+                {
+                  tier: 'Good / Target Achieved',
+                  badgeClass: 'bg-emerald-100 text-emerald-800',
+                  hint: `≥ ${policy.goodThresholdPct ?? 100}%`,
+                  emailKey: 'emailTemplateGood',
+                  emailFallback: 'daily_performance_good',
+                  waKey: 'whatsappTemplateGood',
+                  waFallback: 'daily_performance_good',
+                  pushKey: 'pushTitleGood',
+                  pushFallback: '🏆 Target Achieved!',
+                },
+              ].map((row) => (
+                <div key={row.tier} className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <Badge className={`${row.badgeClass} text-[10px]`}>{row.tier}</Badge>
+                    <span className="text-[11px] font-medium text-slate-500">{row.hint}</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-slate-600">Email Template</Label>
+                      <Input
+                        value={policy[row.emailKey] || row.emailFallback}
+                        onChange={(e) => setPolicy((p) => ({ ...p, [row.emailKey]: e.target.value }))}
+                        className="h-9 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-slate-600">WhatsApp Template</Label>
+                      <Input
+                        value={policy[row.waKey] || row.waFallback}
+                        onChange={(e) => setPolicy((p) => ({ ...p, [row.waKey]: e.target.value }))}
+                        className="h-9 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-slate-600">Push Notification Title</Label>
+                      <Input
+                        value={policy[row.pushKey] || row.pushFallback}
+                        onChange={(e) => setPolicy((p) => ({ ...p, [row.pushKey]: e.target.value }))}
+                        className="h-9 bg-white text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 4: Reward Withdrawals */}
+      {activeTab === 'withdrawals' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Employee Reward Withdrawal Requests</h3>
-              <p className="text-xs text-slate-500">Approve, reject (with reason), or mark paid (with payment reference). Reserved amounts are excluded from payroll.</p>
+              <p className="text-xs text-slate-500">
+                Approve, reject (with reason), or mark paid (with payment reference). Reserved amounts are excluded from payroll.
+              </p>
             </div>
             <select
               value={withdrawalStatusFilter}
@@ -286,7 +1186,7 @@ export default function TelecallerTargetsPage() {
             </select>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                 <tr>
@@ -355,7 +1255,9 @@ export default function TelecallerTargetsPage() {
                           <Button
                             size="sm"
                             className="h-7 bg-emerald-700 text-white text-[11px]"
-                            onClick={() => setWithdrawalAction({ type: 'MARK_PAID', row: w, paymentReference: '', adminRemarks: '' })}
+                            onClick={() =>
+                              setWithdrawalAction({ type: 'MARK_PAID', row: w, paymentReference: '', adminRemarks: '' })
+                            }
                           >
                             Mark Paid
                           </Button>
@@ -365,7 +1267,9 @@ export default function TelecallerTargetsPage() {
                             size="sm"
                             variant="outline"
                             className="h-7 text-[11px] text-rose-600"
-                            onClick={() => setWithdrawalAction({ type: 'REJECT', row: w, rejectionReason: '', adminRemarks: '' })}
+                            onClick={() =>
+                              setWithdrawalAction({ type: 'REJECT', row: w, rejectionReason: '', adminRemarks: '' })
+                            }
                           >
                             Reject
                           </Button>
@@ -472,442 +1376,47 @@ export default function TelecallerTargetsPage() {
             </div>
           )}
         </div>
-      ) : (
-        <>
+      )}
 
-      {/* Policy & Automation Settings */}
-      <form onSubmit={handleSavePolicy} className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Shift, Leave & Daily Report Automation Policy</h3>
-            <p className="text-xs text-slate-500">Configure half-day proportional adjustment, holiday exclusions, and Email/WhatsApp report templates.</p>
-          </div>
-          <Button type="submit" size="sm" disabled={policySaving} className="bg-brand text-white text-xs h-8">
-            {policySaving ? 'Saving...' : 'Save Policy'}
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg bg-slate-50 p-3">
-          <Select value={policyScope.type} onValueChange={(type) => { setPolicyScope({ type, id: '' }); }}>
-            <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="DEFAULT">Default policy</SelectItem><SelectItem value="DEPARTMENT">Department policy</SelectItem><SelectItem value="EMPLOYEE">Employee policy</SelectItem></SelectContent>
-          </Select>
-          {policyScope.type !== 'DEFAULT' && <Select value={policyScope.id} onValueChange={(id) => { setPolicyScope((s) => ({ ...s, id })); const p = rewardPolicies.find((x) => String(s.type === 'EMPLOYEE' ? x.employeeId : x.departmentId) === id); if (p) setPolicy((v) => ({ ...v, ...p })); }}>
-            <SelectTrigger className="h-9 text-xs"><SelectValue placeholder={policyScope.type === 'EMPLOYEE' ? 'Choose employee' : 'Choose department'} /></SelectTrigger>
-            <SelectContent>{(policyScope.type === 'EMPLOYEE' ? employees : departments).map((x) => <SelectItem key={x.id} value={String(x.id)}>{x.name || `${x.firstName || ''} ${x.lastName || ''}`.trim()}</SelectItem>)}</SelectContent>
-          </Select>}
-          {policyScope.type === 'EMPLOYEE' && <div className="sm:col-span-3 space-y-2">
-            <Label className="text-xs">Bulk employee policy (select multiple)</Label>
-            <select multiple value={bulkEmployeeIds} onChange={(e) => setBulkEmployeeIds(Array.from(e.target.selectedOptions).map((o) => o.value))} className="w-full min-h-20 rounded border border-slate-300 bg-white p-2 text-xs">
-              {employees.map((x) => <option key={x.id} value={x.id}>{x.employeeCode} · {x.firstName} {x.lastName}</option>)}
-            </select>
-            <Button type="button" size="sm" variant="outline" onClick={async () => { if (!bulkEmployeeIds.length) return toast.error('Choose employees for the bulk policy'); try { await api.post('/telecaller-targets/reward-policies/bulk', { ...policy, employeeIds: bulkEmployeeIds.map(Number), effectiveDate: policy.rewardEffectiveDate || new Date().toISOString().slice(0, 10) }); toast.success('Bulk employee reward policies saved'); loadAll(); } catch (err) { toast.error(err?.response?.data?.message || 'Bulk policy save failed'); } }}>Apply policy to selected employees</Button>
-          </div>}
-          <div className="text-[11px] text-slate-500 self-center">Employee policy → department → default.</div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-          {[
-            ['adjustForHalfDayLeave', 'Adjust for Half-Day Leave'],
-            ['excludeFullDayLeave', 'Exclude Full-Day Leave'],
-            ['excludeHolidays', 'Exclude Public Holidays'],
-            ['excludeWeeklyOff', 'Exclude Weekly Offs'],
-            ['autoSendOnFinalPunchOut', 'Auto-Send on Final Punch-Out'],
-          ].map(([key, label]) => (
-            <label key={key} className="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5 cursor-pointer bg-slate-50/50">
-              <input
-                type="checkbox"
-                checked={Boolean(policy[key])}
-                onChange={(e) => setPolicy((p) => ({ ...p, [key]: e.target.checked }))}
-                className="size-4 accent-[#107569]"
-              />
-              <span className="font-medium text-slate-700">{label}</span>
-            </label>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-          <div className="space-y-1 md:col-span-2">
-            <Label className="text-xs text-slate-600">Email Subject Template</Label>
-            <Input
-              value={policy.emailSubjectTemplate || ''}
-              onChange={(e) => setPolicy((p) => ({ ...p, emailSubjectTemplate: e.target.value }))}
-              className="h-9 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">WhatsApp Template</Label>
-            <Input
-              placeholder="e.g. daily_telecaller_report"
-              value={policy.whatsappTemplateName || ''}
-              onChange={(e) => setPolicy((p) => ({ ...p, whatsappTemplateName: e.target.value }))}
-              className="h-9 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Max Auto-Retries</Label>
-            <Input
-              type="number"
-              min={1}
-              max={10}
-              value={policy.maxRetryAttempts ?? 3}
-              onChange={(e) => setPolicy((p) => ({ ...p, maxRetryAttempts: Number(e.target.value) }))}
-              className="h-9 text-xs"
-            />
-          </div>
-        </div>
-
-        {/* Reward Points & Salary Incentive Configuration */}
-        <div className="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5 cursor-pointer bg-emerald-50/50 text-xs h-9">
-            <input
-              type="checkbox"
-              checked={policy.rewardsEnabled !== false}
-              onChange={(e) => setPolicy((p) => ({ ...p, rewardsEnabled: e.target.checked }))}
-              className="size-4 accent-[#107569]"
-            />
-            <span className="font-semibold text-slate-800">Enable Reward System</span>
-          </label>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Points for 100% Target</Label>
-            <Input
-              type="number"
-              min={0}
-              value={policy.rewardPointsPerDay ?? 100}
-              onChange={(e) => setPolicy((p) => ({ ...p, rewardPointsPerDay: Number(e.target.value) }))}
-              className="h-9 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Conversion Points</Label>
-            <Input
-              type="number"
-              step="0.5"
-              min={0.0001}
-              value={policy.pointsPerRupee ?? 10}
-              onChange={(e) => setPolicy((p) => ({ ...p, pointsPerRupee: Number(e.target.value) }))}
-              className="h-9 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Conversion INR Amount</Label>
-            <Input type="number" min="0.01" step="0.01" value={policy.conversionInrAmount ?? 1} onChange={(e) => setPolicy((p) => ({ ...p, conversionInrAmount: Number(e.target.value) }))} className="h-9 text-xs" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Eligibility Criteria</Label>
-            <Select
-              value={policy.rewardEligibilityMode || 'ALL_MANDATORY'}
-              onValueChange={(v) => setPolicy((p) => ({ ...p, rewardEligibilityMode: v }))}
-            >
-              <SelectTrigger className="h-9 text-xs w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL_MANDATORY" className="text-xs">100% All Mandatory Targets</SelectItem>
-                <SelectItem value="CALL_TARGET_ONLY" className="text-xs">100% Call Target Only</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-slate-600">Reward Effective Date</Label>
-            <Input
-              type="date"
-              value={policy.rewardEffectiveDate ? String(policy.rewardEffectiveDate).slice(0, 10) : ''}
-              onChange={(e) => setPolicy((p) => ({ ...p, rewardEffectiveDate: e.target.value }))}
-              className="h-9 text-xs"
-            />
-          </div>
-        </div>
-
-        {/* 10:00 PM Scheduled Performance Report & Multi-Channel Notification Config */}
-        <div className="pt-3 border-t border-slate-200 space-y-3">
-          <div>
-            <h4 className="text-xs font-bold text-slate-900">10:00 PM Scheduled Report, Classification & Notification Channels</h4>
-            <p className="text-[11px] text-slate-500">Configure daily Asia/Kolkata delivery time, Poor/Average/Good thresholds, channel toggles, and templates.</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end text-xs">
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Delivery Time (IST)</Label>
-              <Input
-                type="time"
-                value={policy.reportDeliveryTime || '22:00'}
-                onChange={(e) => setPolicy((p) => ({ ...p, reportDeliveryTime: e.target.value }))}
-                className="h-9 text-xs"
-              />
+      {/* TAB 5: Audit History */}
+      {activeTab === 'history' && (
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Target Modification Audit History</h3>
+              <p className="text-xs text-slate-500">Chronological log of target assignments, updates, and deactivations.</p>
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Poor Below (%)</Label>
-              <Input
-                type="number"
-                min={0}
-                max={99}
-                value={policy.poorThresholdPct ?? 70}
-                onChange={(e) => setPolicy((p) => ({ ...p, poorThresholdPct: Number(e.target.value) }))}
-                className="h-9 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Good At/Above (%)</Label>
-              <Input
-                type="number"
-                min={1}
-                value={policy.goodThresholdPct ?? 100}
-                onChange={(e) => setPolicy((p) => ({ ...p, goodThresholdPct: Number(e.target.value) }))}
-                className="h-9 text-xs"
-              />
-            </div>
-            {[
-              ['emailEnabled', 'Email Channel'],
-              ['whatsappEnabled', 'WhatsApp Channel'],
-              ['pushEnabled', 'Push Channel'],
-            ].map(([key, label]) => (
-              <label key={key} className="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5 cursor-pointer bg-slate-50/50 h-9">
-                <input
-                  type="checkbox"
-                  checked={policy[key] !== false}
-                  onChange={(e) => setPolicy((p) => ({ ...p, [key]: e.target.checked }))}
-                  className="size-4 accent-[#107569]"
-                />
-                <span className="font-medium text-slate-700">{label}</span>
-              </label>
-            ))}
+            <Badge className="bg-slate-100 text-slate-700 text-[11px]">{history.length} events</Badge>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Email Template (Poor / Avg / Good)</Label>
-              <div className="grid grid-cols-3 gap-1.5">
-                <Input value={policy.emailTemplatePoor || 'daily_performance_poor'} onChange={(e) => setPolicy((p) => ({ ...p, emailTemplatePoor: e.target.value }))} className="h-8 text-[11px]" placeholder="Poor" />
-                <Input value={policy.emailTemplateAverage || 'daily_performance_average'} onChange={(e) => setPolicy((p) => ({ ...p, emailTemplateAverage: e.target.value }))} className="h-8 text-[11px]" placeholder="Average" />
-                <Input value={policy.emailTemplateGood || 'daily_performance_good'} onChange={(e) => setPolicy((p) => ({ ...p, emailTemplateGood: e.target.value }))} className="h-8 text-[11px]" placeholder="Good" />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">WhatsApp Template (Poor / Avg / Good)</Label>
-              <div className="grid grid-cols-3 gap-1.5">
-                <Input value={policy.whatsappTemplatePoor || 'daily_performance_poor'} onChange={(e) => setPolicy((p) => ({ ...p, whatsappTemplatePoor: e.target.value }))} className="h-8 text-[11px]" placeholder="Poor" />
-                <Input value={policy.whatsappTemplateAverage || 'daily_performance_average'} onChange={(e) => setPolicy((p) => ({ ...p, whatsappTemplateAverage: e.target.value }))} className="h-8 text-[11px]" placeholder="Average" />
-                <Input value={policy.whatsappTemplateGood || 'daily_performance_good'} onChange={(e) => setPolicy((p) => ({ ...p, whatsappTemplateGood: e.target.value }))} className="h-8 text-[11px]" placeholder="Good" />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Push Titles (Poor / Avg / Good)</Label>
-              <div className="grid grid-cols-3 gap-1.5">
-                <Input value={policy.pushTitlePoor || '🚨 Poor Performance'} onChange={(e) => setPolicy((p) => ({ ...p, pushTitlePoor: e.target.value }))} className="h-8 text-[11px]" />
-                <Input value={policy.pushTitleAverage || '⭐ Average Performance'} onChange={(e) => setPolicy((p) => ({ ...p, pushTitleAverage: e.target.value }))} className="h-8 text-[11px]" />
-                <Input value={policy.pushTitleGood || '🏆 Target Achieved!'} onChange={(e) => setPolicy((p) => ({ ...p, pushTitleGood: e.target.value }))} className="h-8 text-[11px]" />
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200 text-xs">
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Min Withdrawal (₹)</Label>
-              <Input
-                type="number"
-                min={1}
-                value={policy.minWithdrawalAmount ?? 100}
-                onChange={(e) => setPolicy((p) => ({ ...p, minWithdrawalAmount: Number(e.target.value) }))}
-                className="h-8 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-slate-600">Max Withdrawal (₹)</Label>
-              <Input
-                type="number"
-                min={1}
-                value={policy.maxWithdrawalAmount ?? 50000}
-                onChange={(e) => setPolicy((p) => ({ ...p, maxWithdrawalAmount: Number(e.target.value) }))}
-                className="h-8 text-xs"
-              />
-            </div>
-            <div className="space-y-1 sm:col-span-2">
-              <Label className="text-xs text-slate-600">Withdrawal Terms</Label>
-              <Input
-                value={policy.withdrawalTerms || ''}
-                onChange={(e) => setPolicy((p) => ({ ...p, withdrawalTerms: e.target.value }))}
-                placeholder="Withdrawal settlement terms shown to employees"
-                className="h-8 text-xs"
-              />
-            </div>
-          </div>
-        </div>
-      </form>
-
-      {/* Daily Call Reward Slabs */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Daily Call Reward Points Slabs</h3>
-            <p className="text-xs text-slate-500">
-              Each slab is a percentage of the employee's own daily call target (100% = target reached). No points are given until a slab is saved.
-            </p>
-            {legacySlabCount > 0 && (
-              <p className="mt-1 text-xs text-amber-700">
-                {legacySlabCount} older call-count slab(s) are no longer used. Saving here replaces them.
-              </p>
+          <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
+            {history.length === 0 ? (
+              <div className="p-8 text-xs text-slate-500 text-center">No history recorded yet.</div>
+            ) : (
+              history.slice(0, 50).map((h) => {
+                const action = String(h.action || '').toUpperCase();
+                const actionBadge =
+                  action === 'CREATED'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : action === 'DEACTIVATED'
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-sky-100 text-sky-800';
+                return (
+                  <div key={h.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-slate-50/70">
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono font-semibold text-slate-800">Assignment #{h.assignmentId}</span>
+                      <Badge className={`${actionBadge} text-[10px]`}>{h.action}</Badge>
+                      <span className="text-slate-600">{h.reason}</span>
+                    </div>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      {String(h.createdAt).slice(0, 19).replace('T', ' ')}
+                    </span>
+                  </div>
+                );
+              })
             )}
           </div>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="text-xs h-8"
-              onClick={() => setSlabs((prev) => [...prev, { label: '', thresholdPct: '', rewardPoints: '' }])}
-            >
-              Add Slab
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={slabsSaving || (policyScope.type !== 'DEFAULT' && !policyScope.id)}
-              className="bg-brand text-white text-xs h-8"
-              onClick={async () => {
-                setSlabsSaving(true);
-                try {
-                  await api.put('/telecaller-targets/rewards/slabs', {
-                    employeeId: policyScope.type === 'EMPLOYEE' ? Number(policyScope.id) : undefined,
-                    departmentId: policyScope.type === 'DEPARTMENT' ? Number(policyScope.id) : undefined,
-                    slabs: slabs.map((s, idx) => ({
-                      label: s.label || undefined,
-                      thresholdPct: Number(s.thresholdPct),
-                      rewardPoints: Number(s.rewardPoints) || 0,
-                      sortOrder: idx + 1,
-                    })),
-                  });
-                  toast.success('Reward slabs saved');
-                  loadAll();
-                } catch (err) {
-                  toast.error(err?.response?.data?.message || 'Failed to save reward slabs');
-                } finally {
-                  setSlabsSaving(false);
-                }
-              }}
-            >
-              {slabsSaving ? 'Saving...' : 'Save Slabs'}
-            </Button>
-          </div>
         </div>
-        <div className="space-y-2">
-          {slabs.map((slab, idx) => (
-            <div key={idx} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center rounded-lg border border-slate-200 p-2.5 bg-slate-50/50">
-              <Input
-                placeholder="Label (optional)"
-                value={slab.label || ''}
-                onChange={(e) => setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))}
-                className="h-8 text-xs bg-white sm:col-span-2"
-              />
-              <Input
-                type="number"
-                min={1}
-                placeholder="% of target (e.g. 100)"
-                value={slab.thresholdPct ?? ''}
-                onChange={(e) => setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, thresholdPct: e.target.value } : x)))}
-                className="h-8 text-xs bg-white sm:col-span-2"
-              />
-              <div className="flex gap-1.5">
-                <Input
-                  type="number"
-                  placeholder="Points"
-                  value={slab.rewardPoints ?? ''}
-                  onChange={(e) => setSlabs((prev) => prev.map((x, i) => (i === idx ? { ...x, rewardPoints: e.target.value } : x)))}
-                  className="h-8 text-xs bg-white"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs text-rose-600"
-                  onClick={() => setSlabs((prev) => prev.filter((_, i) => i !== idx))}
-                >
-                  ×
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Active & Historical Target Assignments */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">Target Assignments ({assignments.length})</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-              <tr>
-                <th className="px-4 py-3">Scope</th>
-                <th className="px-4 py-3">Metric</th>
-                <th className="px-4 py-3">Period</th>
-                <th className="px-4 py-3">Target</th>
-                <th className="px-4 py-3">Weightage</th>
-                <th className="px-4 py-3">Effective</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">Loading targets...</td></tr>
-              ) : assignments.length === 0 ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500">No targets configured yet.</td></tr>
-              ) : (
-                assignments.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-medium text-slate-800">
-                      {row.employee
-                        ? `${row.employee.firstName} ${row.employee.lastName} (${row.employee.employeeCode})`
-                        : `Department #${row.departmentId}`}
-                      {row.isOverride && <Badge className="ml-2 bg-amber-100 text-amber-800 text-[10px]">Override</Badge>}
-                    </td>
-                    <td className="px-4 py-3">{row.metricLabel}</td>
-                    <td className="px-4 py-3">{row.periodType} ({row.recurrence})</td>
-                    <td className="px-4 py-3 font-bold">{row.targetValue}</td>
-                    <td className="px-4 py-3">{row.weightage != null ? `${row.weightage}%` : 'Equal'}</td>
-                    <td className="px-4 py-3">
-                      {String(row.effectiveDate).slice(0, 10)}
-                      {row.expiryDate ? ` → ${String(row.expiryDate).slice(0, 10)}` : ''}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge className={row.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}>
-                        {row.isActive ? 'Active' : 'Inactive'}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleDeactivate(row)}>
-                        {row.isActive ? 'Deactivate' : 'Activate'}
-                      </Button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Modification History */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200">
-          <h3 className="text-sm font-bold text-slate-900">Target Modification Audit History</h3>
-        </div>
-        <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
-          {history.length === 0 ? (
-            <div className="p-4 text-xs text-slate-500 text-center">No history recorded yet.</div>
-          ) : (
-            history.slice(0, 20).map((h) => (
-              <div key={h.id} className="px-4 py-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <span className="font-semibold text-slate-800">Assignment #{h.assignmentId}</span>{' '}
-                  <Badge className="ml-1 bg-slate-100 text-slate-700 text-[10px]">{h.action}</Badge>
-                  <span className="ml-2 text-slate-500">{h.reason}</span>
-                </div>
-                <span className="text-slate-400">{String(h.createdAt).slice(0, 19).replace('T', ' ')}</span>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      )}
 
       <FormDrawer
         open={drawerOpen}
@@ -1002,27 +1511,11 @@ export default function TelecallerTargetsPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <DrawerFormField label="Period" required>
-            <Select value={form.periodType} onValueChange={(v) => setForm((f) => ({ ...f, periodType: v }))}>
-              <SelectTrigger className="h-9 text-xs w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="DAILY" className="text-xs">Daily</SelectItem>
-                <SelectItem value="WEEKLY" className="text-xs">Weekly</SelectItem>
-                <SelectItem value="MONTHLY" className="text-xs">Monthly</SelectItem>
-              </SelectContent>
-            </Select>
-          </DrawerFormField>
-          <DrawerFormField label="Recurrence" required>
-            <Select value={form.recurrence} onValueChange={(v) => setForm((f) => ({ ...f, recurrence: v }))}>
-              <SelectTrigger className="h-9 text-xs w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="RECURRING" className="text-xs">Recurring</SelectItem>
-                <SelectItem value="ONE_TIME" className="text-xs">One-Time</SelectItem>
-              </SelectContent>
-            </Select>
-          </DrawerFormField>
-        </div>
+        <DrawerFormField label="Period">
+          <div className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
+            Daily (Applies automatically every working day until changed or deactivated)
+          </div>
+        </DrawerFormField>
 
         <div className="grid grid-cols-2 gap-3">
           <DrawerFormField label="Target Quantity" required>
@@ -1051,8 +1544,6 @@ export default function TelecallerTargetsPage() {
           <Input value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} className="h-9 text-xs" />
         </DrawerFormField>
       </FormDrawer>
-        </>
-      )}
     </div>
   );
 }
