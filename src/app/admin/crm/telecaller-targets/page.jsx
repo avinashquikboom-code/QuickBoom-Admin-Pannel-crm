@@ -27,6 +27,11 @@ export default function TelecallerTargetsPage() {
   const [history, setHistory] = React.useState([]);
   const [employees, setEmployees] = React.useState([]);
   const [departments, setDepartments] = React.useState([]);
+  const [activeTab, setActiveTab] = React.useState('targets');
+  const [withdrawals, setWithdrawals] = React.useState([]);
+  const [withdrawalStatusFilter, setWithdrawalStatusFilter] = React.useState('ALL');
+  const [withdrawalAction, setWithdrawalAction] = React.useState(null);
+  const [withdrawalSubmitting, setWithdrawalSubmitting] = React.useState(false);
   const [policy, setPolicy] = React.useState({
     adjustForHalfDayLeave: true,
     excludeFullDayLeave: true,
@@ -71,13 +76,14 @@ export default function TelecallerTargetsPage() {
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [assignRes, histRes, polRes, empRes, deptRes, slabRes] = await Promise.all([
+      const [assignRes, histRes, polRes, empRes, deptRes, slabRes, wdRes] = await Promise.all([
         api.get('/telecaller-targets/assignments', { params: { activeOnly: 'false' } }),
         api.get('/telecaller-targets/history'),
         api.get('/telecaller-targets/policy'),
         api.get('/employees', { params: { limit: 200 } }),
         api.get('/departments', { params: { limit: 100 } }).catch(() => ({ data: [] })),
         api.get('/telecaller-targets/rewards/slabs').catch(() => ({ data: [] })),
+        api.get('/telecaller-targets/withdrawals').catch(() => ({ data: [] })),
       ]);
       setAssignments(assignRes?.data || assignRes || []);
       setHistory(histRes?.data || histRes || []);
@@ -86,6 +92,8 @@ export default function TelecallerTargetsPage() {
       }
       const slabList = Array.isArray(slabRes?.data) ? slabRes.data : Array.isArray(slabRes) ? slabRes : [];
       setSlabs(slabList);
+      const wdList = Array.isArray(wdRes?.data) ? wdRes.data : Array.isArray(wdRes) ? wdRes : [];
+      setWithdrawals(wdList);
       const empList = Array.isArray(empRes?.data) ? empRes.data : Array.isArray(empRes) ? empRes : [];
       setEmployees(empList);
       const deptList = Array.isArray(deptRes?.data) ? deptRes.data : Array.isArray(deptRes) ? deptRes : [];
@@ -174,6 +182,239 @@ export default function TelecallerTargetsPage() {
           </Button>
         }
       />
+
+      {/* Section Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => setActiveTab('targets')}
+          className={`border-b-2 px-4 py-2 text-xs font-semibold transition ${
+            activeTab === 'targets' ? 'border-[#107569] text-[#107569]' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Targets &amp; Policy
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('withdrawals')}
+          className={`border-b-2 px-4 py-2 text-xs font-semibold transition ${
+            activeTab === 'withdrawals' ? 'border-[#107569] text-[#107569]' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Reward Withdrawals ({withdrawals.length})
+        </button>
+      </div>
+
+      {activeTab === 'withdrawals' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Employee Reward Withdrawal Requests</h3>
+              <p className="text-xs text-slate-500">Approve, reject (with reason), or mark paid (with payment reference). Reserved amounts are excluded from payroll.</p>
+            </div>
+            <select
+              value={withdrawalStatusFilter}
+              onChange={(e) => setWithdrawalStatusFilter(e.target.value)}
+              className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-800"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="PENDING">Pending</option>
+              <option value="APPROVED">Approved</option>
+              <option value="PROCESSING">Processing</option>
+              <option value="PAID">Paid</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="CANCELLED">Cancelled</option>
+            </select>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Request ID</th>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Department</th>
+                  <th className="px-4 py-3">Request Date</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3 text-right">Points</th>
+                  <th className="px-4 py-3">Method</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Remarks / Ref</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {withdrawals
+                  .filter((w) => withdrawalStatusFilter === 'ALL' || w.status === withdrawalStatusFilter)
+                  .map((w) => (
+                    <tr key={w.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">{w.requestCode}</td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900">
+                          {w.employee ? `${w.employee.firstName} ${w.employee.lastName}` : `Emp #${w.employeeId}`}
+                        </div>
+                        <div className="text-[11px] text-slate-500">{w.employee?.employeeCode || ''}</div>
+                      </td>
+                      <td className="px-4 py-3">{w.employee?.department?.name || '-'}</td>
+                      <td className="px-4 py-3">{w.createdAt ? new Date(w.createdAt).toLocaleDateString() : '-'}</td>
+                      <td className="px-4 py-3 text-right font-bold text-slate-900">₹{Number(w.amount || 0).toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right">{w.equivalentPoints} pts</td>
+                      <td className="px-4 py-3">
+                        <div>{w.paymentMethod}</div>
+                        {w.upiId && <div className="text-[11px] text-slate-500">{w.upiId}</div>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge
+                          className={
+                            w.status === 'PAID'
+                              ? 'bg-emerald-100 text-emerald-800 text-[10px]'
+                              : w.status === 'APPROVED' || w.status === 'PROCESSING'
+                                ? 'bg-indigo-100 text-indigo-800 text-[10px]'
+                                : w.status === 'REJECTED' || w.status === 'CANCELLED'
+                                  ? 'bg-rose-100 text-rose-800 text-[10px]'
+                                  : 'bg-amber-100 text-amber-800 text-[10px]'
+                          }
+                        >
+                          {w.status}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 max-w-[180px] truncate">
+                        {w.paymentReference ? `Ref: ${w.paymentReference}` : w.rejectionReason || w.adminRemarks || '-'}
+                      </td>
+                      <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                        {w.status === 'PENDING' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px]"
+                            onClick={() => setWithdrawalAction({ type: 'APPROVE', row: w, adminRemarks: '' })}
+                          >
+                            Approve
+                          </Button>
+                        )}
+                        {(w.status === 'APPROVED' || w.status === 'PROCESSING') && (
+                          <Button
+                            size="sm"
+                            className="h-7 bg-emerald-700 text-white text-[11px]"
+                            onClick={() => setWithdrawalAction({ type: 'MARK_PAID', row: w, paymentReference: '', adminRemarks: '' })}
+                          >
+                            Mark Paid
+                          </Button>
+                        )}
+                        {['PENDING', 'APPROVED', 'PROCESSING'].includes(w.status) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px] text-rose-600"
+                            onClick={() => setWithdrawalAction({ type: 'REJECT', row: w, rejectionReason: '', adminRemarks: '' })}
+                          >
+                            Reject
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                {withdrawals.filter((w) => withdrawalStatusFilter === 'ALL' || w.status === withdrawalStatusFilter).length === 0 && (
+                  <tr>
+                    <td colSpan={10} className="px-4 py-10 text-center text-slate-500">
+                      No withdrawal requests found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {withdrawalAction && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    setWithdrawalSubmitting(true);
+                    const id = withdrawalAction.row.id;
+                    if (withdrawalAction.type === 'APPROVE') {
+                      await api.post(`/telecaller-targets/withdrawals/${id}/approve`, {
+                        adminRemarks: withdrawalAction.adminRemarks,
+                      });
+                      toast.success('Withdrawal approved');
+                    } else if (withdrawalAction.type === 'REJECT') {
+                      await api.post(`/telecaller-targets/withdrawals/${id}/reject`, {
+                        rejectionReason: withdrawalAction.rejectionReason,
+                        adminRemarks: withdrawalAction.adminRemarks,
+                      });
+                      toast.success('Withdrawal rejected and balance restored');
+                    } else if (withdrawalAction.type === 'MARK_PAID') {
+                      await api.post(`/telecaller-targets/withdrawals/${id}/mark-paid`, {
+                        paymentReference: withdrawalAction.paymentReference,
+                        adminRemarks: withdrawalAction.adminRemarks,
+                      });
+                      toast.success('Withdrawal marked as paid');
+                    }
+                    setWithdrawalAction(null);
+                    loadAll();
+                  } catch (err) {
+                    toast.error(err?.response?.data?.message || 'Action failed');
+                  } finally {
+                    setWithdrawalSubmitting(false);
+                  }
+                }}
+                className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl space-y-4"
+              >
+                <h4 className="text-sm font-bold text-slate-900">
+                  {withdrawalAction.type === 'APPROVE'
+                    ? `Approve ${withdrawalAction.row.requestCode}`
+                    : withdrawalAction.type === 'REJECT'
+                      ? `Reject ${withdrawalAction.row.requestCode}`
+                      : `Mark Paid ${withdrawalAction.row.requestCode}`}
+                </h4>
+                {withdrawalAction.type === 'REJECT' && (
+                  <div className="space-y-1">
+                    <Label className="text-xs">Rejection Reason *</Label>
+                    <Input
+                      required
+                      value={withdrawalAction.rejectionReason}
+                      onChange={(e) => setWithdrawalAction((a) => ({ ...a, rejectionReason: e.target.value }))}
+                      placeholder="Enter reason for rejection"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                )}
+                {withdrawalAction.type === 'MARK_PAID' && (
+                  <div className="space-y-1">
+                    <Label className="text-xs">Payment Reference / UTR *</Label>
+                    <Input
+                      required
+                      value={withdrawalAction.paymentReference}
+                      onChange={(e) => setWithdrawalAction((a) => ({ ...a, paymentReference: e.target.value }))}
+                      placeholder="e.g. UTR1234567890"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <Label className="text-xs">Admin Remarks</Label>
+                  <Input
+                    value={withdrawalAction.adminRemarks}
+                    onChange={(e) => setWithdrawalAction((a) => ({ ...a, adminRemarks: e.target.value }))}
+                    placeholder="Optional remarks"
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setWithdrawalAction(null)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={withdrawalSubmitting} className="bg-brand text-white">
+                    {withdrawalSubmitting ? 'Saving...' : 'Confirm'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* Policy & Automation Settings */}
       <form onSubmit={handleSavePolicy} className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
@@ -391,6 +632,38 @@ export default function TelecallerTargetsPage() {
                 <Input value={policy.pushTitleAverage || '⭐ Average Performance'} onChange={(e) => setPolicy((p) => ({ ...p, pushTitleAverage: e.target.value }))} className="h-8 text-[11px]" />
                 <Input value={policy.pushTitleGood || '🏆 Target Achieved!'} onChange={(e) => setPolicy((p) => ({ ...p, pushTitleGood: e.target.value }))} className="h-8 text-[11px]" />
               </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200 text-xs">
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Min Withdrawal (₹)</Label>
+              <Input
+                type="number"
+                min={1}
+                value={policy.minWithdrawalAmount ?? 100}
+                onChange={(e) => setPolicy((p) => ({ ...p, minWithdrawalAmount: Number(e.target.value) }))}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-slate-600">Max Withdrawal (₹)</Label>
+              <Input
+                type="number"
+                min={1}
+                value={policy.maxWithdrawalAmount ?? 50000}
+                onChange={(e) => setPolicy((p) => ({ ...p, maxWithdrawalAmount: Number(e.target.value) }))}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label className="text-xs text-slate-600">Withdrawal Terms</Label>
+              <Input
+                value={policy.withdrawalTerms || ''}
+                onChange={(e) => setPolicy((p) => ({ ...p, withdrawalTerms: e.target.value }))}
+                placeholder="Withdrawal settlement terms shown to employees"
+                className="h-8 text-xs"
+              />
             </div>
           </div>
         </div>
@@ -713,6 +986,8 @@ export default function TelecallerTargetsPage() {
           <Input value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} className="h-9 text-xs" />
         </DrawerFormField>
       </FormDrawer>
+        </>
+      )}
     </div>
   );
 }

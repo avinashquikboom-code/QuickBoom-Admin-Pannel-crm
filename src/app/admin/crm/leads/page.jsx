@@ -2143,8 +2143,10 @@ function LeadProposalsSection({ leadId }) {
     if (typeof item === 'string') return item;
     if (!item || typeof item !== 'object') return '';
     const qty = item.quantity ? `${item.quantity} × ` : '';
+    const frequency = item.frequency ? ` (${item.frequency})` : '';
+    const price = item.price != null ? ` • ₹${Number(item.price).toLocaleString('en-IN')}` : '';
     const desc = item.description ? ` — ${item.description}` : '';
-    return `${qty}${item.name || ''}${desc}`.trim();
+    return `${qty}${item.name || ''}${frequency}${price}${desc}`.trim();
   };
 
   return (
