@@ -23,6 +23,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { toast } from '@/hooks/use-toast';
 import { confirmedTemplateOf, templateRecordOf } from './template-response.mjs';
+import { ActionButtonsBuilder, previewButtonIcon } from './ActionButtonsBuilder';
 
 const CATEGORIES = [
   { value: 'UTILITY', label: 'UTILITY' },
@@ -189,21 +190,37 @@ export function WhatsAppTemplateModal({
   const mediaRequest = React.useRef(0);
   const mediaInput = React.useRef(null);
 
-  async function uploadImage(file) {
+  const isDocumentHeader = form.headerType === 'DOCUMENT';
+  const isVideoHeader = form.headerType === 'VIDEO';
+  const isUploadableHeader = form.headerType === 'IMAGE' || isDocumentHeader || isVideoHeader;
+  const mediaConfig = isDocumentHeader
+    ? { endpoint: '/templates/meta/media/document', accept: 'application/pdf,.pdf', types: ['application/pdf'], maxBytes: 25 * 1024 * 1024, noun: 'PDF', article: 'a PDF', invalid: 'Choose a PDF document no larger than 25 MB.', hint: 'PDF · maximum 25 MB', placeholder: 'https://example.com/document.pdf' }
+    : isVideoHeader
+      ? { endpoint: '/templates/meta/media/video', accept: 'video/mp4,video/3gpp,.mp4,.3gp', types: ['video/mp4', 'video/3gpp'], maxBytes: 16 * 1024 * 1024, noun: 'video', article: 'a video', invalid: 'Choose an MP4 or 3GP video (H.264 + AAC) no larger than 16 MB.', hint: 'MP4 or 3GP · H.264 video + AAC audio · maximum 16 MB', placeholder: 'https://example.com/video.mp4' }
+      : { endpoint: '/templates/meta/media/image', accept: 'image/jpeg,image/png,.jpg,.jpeg,.png', types: ['image/jpeg', 'image/png'], maxBytes: 5 * 1024 * 1024, noun: 'image', article: 'an image', invalid: 'Choose a JPG or PNG image no larger than 5 MB.', hint: 'JPG, JPEG or PNG · maximum 5 MB', placeholder: 'https://example.com/image.jpg' };
+  const mediaReady = !isUploadableHeader || (!mediaUploading && !(mediaMode === 'upload' && mediaError) && /^(https:\/\/|s3key:meta-templates\/)/i.test(String(form.headerContent || '').trim()));
+
+  function resetMediaFile() {
+    mediaRequest.current += 1; setMediaUploading(false); setMediaError(''); setMediaFile(null); setMediaProgress(0); patch('headerContent', '');
+  }
+
+  async function uploadMedia(file) {
     if (!file) return;
     const request = ++mediaRequest.current;
     setMediaFile(file); setMediaError(''); setMediaProgress(0);
     patch('headerContent', '');
-    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-      setMediaError('Choose a JPG or PNG image no larger than 5 MB.'); return;
+    const extensionType = /\.3gp$/i.test(file.name || '') ? 'video/3gpp' : /\.mp4$/i.test(file.name || '') ? 'video/mp4' : /\.pdf$/i.test(file.name || '') ? 'application/pdf' : '';
+    if (!file.type && extensionType) file = new File([file], file.name, { type: extensionType });
+    if (!mediaConfig.types.includes(file.type) || file.size > mediaConfig.maxBytes) {
+      setMediaError(mediaConfig.invalid); return;
     }
     setMediaUploading(true);
     try {
       const data = new FormData(); data.append('file', file);
-      const response = await api.post('/templates/meta/media/image', data, { headers: { 'Content-Type': 'multipart/form-data' }, onUploadProgress: (event) => { if (request === mediaRequest.current && event.total) setMediaProgress(Math.round(event.loaded * 100 / event.total)); } });
+      const response = await api.post(mediaConfig.endpoint, data, { headers: { 'Content-Type': 'multipart/form-data' }, onUploadProgress: (event) => { if (request === mediaRequest.current && event.total) setMediaProgress(Math.round(event.loaded * 100 / event.total)); } });
       if (request !== mediaRequest.current) return;
       const result = response?.data?.url ? response.data : response;
-      if (!result?.reference?.startsWith('s3key:') || !/^https:\/\//i.test(result.previewUrl || '')) throw new Error('Storage did not return a valid image reference.');
+      if (!result?.reference?.startsWith('s3key:') || !/^https:\/\//i.test(result.previewUrl || '')) throw new Error(`Storage did not return a valid ${mediaConfig.noun} reference.`);
       setMediaPreview(result.previewUrl);
       patch('headerContent', result.reference);
     } catch (error) {
@@ -215,16 +232,16 @@ export function WhatsAppTemplateModal({
   React.useEffect(() => {
     let active = true;
     setPreviewError('');
-    const reference = form.headerType === 'IMAGE' ? String(form.headerContent || '').trim() : '';
+    const reference = ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(form.headerType) ? String(form.headerContent || '').trim() : '';
     if (!isOpen || !reference) { setMediaPreview(''); return () => { active = false; }; }
     if (!reference.startsWith('s3key:') && !reference.includes('/meta-templates/')) { setMediaPreview(reference); return () => { active = false; }; }
     const refreshPreview = async () => {
       try {
         const payload = await api.post('/templates/meta/media/preview', { reference });
         const body = payload?.data?.url ? payload.data : payload;
-        if (!body?.url) throw new Error('Image preview is unavailable.');
+        if (!body?.url) throw new Error('Media preview is unavailable.');
         if (active) { setMediaPreview(body.url); setPreviewError(''); }
-      } catch (error) { if (active) { setMediaPreview(''); setPreviewError(error?.response?.data?.message || 'Image preview could not be loaded.'); } }
+      } catch (error) { if (active) { setMediaPreview(''); setPreviewError(error?.response?.data?.message || 'Media preview could not be loaded.'); } }
     };
     refreshPreview();
     const timer = window.setInterval(refreshPreview, 45 * 60 * 1000);
@@ -390,9 +407,9 @@ export function WhatsAppTemplateModal({
 
   // Validation
   function validate() {
-    if (mediaUploading) return 'Wait for the image upload to finish.';
-    if (form.headerType === 'IMAGE' && mediaError && mediaMode === 'upload') return 'Fix the image upload or retry before saving.';
-    if (form.headerType === 'IMAGE' && !/^(https:\/\/|s3key:meta-templates\/)/i.test(form.headerContent.trim())) return 'Upload an image or enter an HTTPS image URL.';
+    if (mediaUploading) return `Wait for the ${mediaConfig.noun} upload to finish.`;
+    if (isUploadableHeader && mediaError && mediaMode === 'upload') return `Fix the ${mediaConfig.noun} upload or retry before saving.`;
+    if (isUploadableHeader && !/^(https:\/\/|s3key:meta-templates\/)/i.test(form.headerContent.trim())) return `Upload ${mediaConfig.article} or enter an HTTPS ${mediaConfig.noun} URL.`;
     if (!form.name.trim()) return 'Template Name is required.';
     if (!form.templateName.trim()) return 'Meta Template Name is required.';
     if (!/^[a-z0-9_]+$/.test(form.templateName.trim())) {
@@ -618,7 +635,7 @@ export function WhatsAppTemplateModal({
               </div>
 
               {/* Header Content Input if HeaderType !== NONE */}
-              {form.headerType !== 'NONE' && form.headerType !== 'IMAGE' && (
+              {form.headerType !== 'NONE' && !isUploadableHeader && (
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">
                     {form.headerType === 'TEXT' ? 'Header Text (max 60 chars)' : 'Media / Document Attachment URL'}
@@ -637,18 +654,39 @@ export function WhatsAppTemplateModal({
                 </div>
               )}
 
-              {form.headerType === 'IMAGE' && <div className="space-y-2">
-                <Label className="text-xs font-semibold text-slate-700">Image attachment <span className="text-rose-500">*</span></Label>
-                <div className="flex gap-2">{[['upload', 'Upload File'], ['url', 'Paste Media URL']].map(([mode, label]) => <button key={mode} type="button" onClick={() => { mediaRequest.current += 1; setMediaUploading(false); setMediaError(''); setMediaFile(null); setMediaMode(mode); patch('headerContent', ''); }} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${mediaMode === mode ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600'}`}>{label}</button>)}</div>
-                {mediaMode === 'upload' ? <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); uploadImage(e.dataTransfer.files?.[0]); }} className="rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-center text-xs text-slate-600">
-                  <input ref={mediaInput} type="file" accept="image/jpeg,image/png" className="sr-only" onChange={(e) => { uploadImage(e.target.files?.[0]); e.target.value = ''; }} />
-                  <p>Drag an image here, or <button type="button" className="font-semibold text-emerald-700 underline" onClick={() => mediaInput.current?.click()}>Browse Files</button></p><p className="mt-1">JPG or PNG · maximum 5 MB</p>
-                  {mediaFile && <p className="mt-2">{mediaFile.name} · {(mediaFile.size / 1024 / 1024).toFixed(2)} MB</p>}
-                  {mediaUploading && <div className="mt-2"><progress max="100" value={mediaProgress} className="w-full" /><p>Uploading {mediaProgress}%</p></div>}
-                  {mediaError && <p role="alert" className="mt-2 text-rose-700">{String(mediaError)} {mediaFile && <button type="button" className="underline" onClick={() => uploadImage(mediaFile)}>Retry</button>}</p>}
-                  {form.headerContent && !mediaUploading && <button type="button" className="mt-2 text-rose-700 underline" onClick={() => { setMediaFile(null); patch('headerContent', ''); }}>Remove image</button>}
-                </div> : <Input value={form.headerContent} onChange={(e) => patch('headerContent', e.target.value)} placeholder="https://example.com/image.jpg" className="h-9 text-xs" />}
-                {mediaPreview && <img src={mediaPreview} alt="Header image preview" onError={() => setPreviewError('Image preview could not be loaded. Check storage access or try uploading again.')} className="max-h-40 max-w-full rounded-lg object-contain" />}{previewError && <p role="alert" className="text-xs text-rose-700">{String(previewError)}</p>}
+              {isUploadableHeader && <div className="space-y-2">
+                <Label className="text-xs font-semibold text-slate-700">{isDocumentHeader ? 'Document attachment (PDF)' : isVideoHeader ? 'Video attachment' : 'Image attachment'} <span className="text-rose-500">*</span></Label>
+                <div className="flex gap-2">{[['upload', 'Upload File'], ['url', 'Enter Media URL']].map(([mode, label]) => <button key={mode} type="button" disabled={mediaUploading} onClick={() => { resetMediaFile(); setMediaMode(mode); }} className={`rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50 ${mediaMode === mode ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600'}`}>{label}</button>)}</div>
+                <input ref={mediaInput} type="file" accept={mediaConfig.accept} className="sr-only" onChange={(e) => { uploadMedia(e.target.files?.[0]); e.target.value = ''; }} />
+                {mediaMode === 'upload' ? (
+                  form.headerContent && !mediaUploading && !mediaError ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 font-semibold text-emerald-800"><FontAwesomeIcon icon={faCircleCheck} className="text-emerald-600" /> Upload complete</p>
+                        <p className="mt-0.5 truncate text-slate-600">{mediaFile ? `${mediaFile.name} · ${(mediaFile.size / 1024 / 1024).toFixed(2)} MB` : `Stored ${mediaConfig.noun} attached to this template`}</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button type="button" className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50" onClick={() => mediaInput.current?.click()}>Replace File</button>
+                        <button type="button" className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 font-semibold text-rose-700 hover:bg-rose-50" onClick={resetMediaFile}>Remove File</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!mediaUploading) uploadMedia(e.dataTransfer.files?.[0]); }} className={`rounded-xl border border-dashed p-4 text-center text-xs text-slate-600 ${mediaError ? 'border-rose-300 bg-rose-50/40' : 'border-emerald-300 bg-emerald-50/40'}`}>
+                      <p>Drag {mediaConfig.article} here, or <button type="button" disabled={mediaUploading} className="font-semibold text-emerald-700 underline disabled:opacity-50" onClick={() => mediaInput.current?.click()}>Browse Files</button></p><p className="mt-1">{mediaConfig.hint}</p>
+                      {mediaFile && <p className="mt-2 font-medium text-slate-700">{mediaFile.name} · {(mediaFile.size / 1024 / 1024).toFixed(2)} MB</p>}
+                      {mediaUploading && <div className="mt-2"><progress max="100" value={mediaProgress} className="w-full" /><p>Uploading {mediaProgress}%</p></div>}
+                      {mediaError && <p role="alert" className="mt-2 text-rose-700">{String(mediaError)} {mediaFile && mediaConfig.types.includes(mediaFile.type) && mediaFile.size <= mediaConfig.maxBytes && <button type="button" className="font-semibold underline" onClick={() => uploadMedia(mediaFile)}>Retry</button>}</p>}
+                    </div>
+                  )
+                ) : <Input value={form.headerContent} onChange={(e) => patch('headerContent', e.target.value)} placeholder={mediaConfig.placeholder} className="h-9 text-xs" />}
+                {mediaMode === 'url' && <p className="text-[11px] text-slate-500">Submitting to Meta needs an uploaded file. A pasted URL can be saved and used when sending.</p>}
+                {form.headerType === 'IMAGE' && mediaPreview && <img src={mediaPreview} alt="Header image preview" onError={() => setPreviewError('Image preview could not be loaded. Check storage access or try uploading again.')} className="max-h-40 max-w-full rounded-lg object-contain" />}
+                {isVideoHeader && mediaPreview && <video src={mediaPreview} controls preload="metadata" onError={() => setPreviewError('Video preview could not be loaded. The browser may not support this codec, or storage access failed.')} className="max-h-56 w-full rounded-lg bg-black" />}
+                {isDocumentHeader && mediaPreview && <div className="space-y-1.5">
+                  <iframe src={mediaPreview} title="PDF preview" className="h-64 w-full rounded-lg border border-slate-200 bg-white" />
+                  <a href={mediaPreview} target="_blank" rel="noopener noreferrer" download className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 underline"><FontAwesomeIcon icon={faArrowUpRightFromSquare} className="text-[10px]" /> Open / download PDF</a>
+                </div>}
+                {previewError && <p role="alert" className="text-xs text-rose-700">{String(previewError)}</p>}
               </div>}
 
               {/* Row 3: Message Body */}
@@ -707,95 +745,12 @@ export function WhatsAppTemplateModal({
                 </div>
               )}
 
-              {/* Row 6: Interactive Buttons Configurator */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <Label className="text-xs font-semibold text-slate-700">Action Buttons (Optional)</Label>
-                    <p className="text-[10px] text-slate-400">Add up to 3 interactive CTA or quick reply buttons</p>
-                  </div>
-                  {form.buttons.length < 3 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          buttons: [...prev.buttons, { type: 'URL', text: 'Visit Website', url: 'https://' }],
-                        }))
-                      }
-                      className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200"
-                    >
-                      <FontAwesomeIcon icon={faPlus} className="text-[10px]" /> Add Button
-                    </button>
-                  )}
-                </div>
-
-                {form.buttons.length === 0 ? (
-                  <p className="text-[11px] text-slate-400 italic py-1">No action buttons added.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {form.buttons.map((btn, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/60 p-2 text-xs"
-                      >
-                        <select
-                          value={btn.type}
-                          onChange={(e) => {
-                            const next = [...form.buttons];
-                            next[idx] = { ...next[idx], type: e.target.value };
-                            setForm((prev) => ({ ...prev, buttons: next }));
-                          }}
-                          className="h-7 rounded-lg border border-slate-200 bg-white px-1.5 text-[11px] text-slate-700 font-medium"
-                        >
-                          <option value="URL">URL</option>
-                          <option value="QUICK_REPLY">Quick Reply</option>
-                          <option value="PHONE_NUMBER">Phone</option>
-                        </select>
-                        <Input
-                          value={btn.text}
-                          onChange={(e) => {
-                            const next = [...form.buttons];
-                            next[idx] = { ...next[idx], text: e.target.value };
-                            setForm((prev) => ({ ...prev, buttons: next }));
-                          }}
-                          placeholder="Button Label"
-                          className="h-7 text-xs grow border-slate-200 bg-white rounded-lg"
-                        />
-                        {btn.type !== 'QUICK_REPLY' && (
-                          <Input
-                            value={btn.url || btn.phoneNumber || ''}
-                            onChange={(e) => {
-                              const next = [...form.buttons];
-                              if (btn.type === 'PHONE_NUMBER') {
-                                next[idx] = { ...next[idx], phoneNumber: e.target.value };
-                              } else {
-                                next[idx] = { ...next[idx], url: e.target.value };
-                              }
-                              setForm((prev) => ({ ...prev, buttons: next }));
-                            }}
-                            placeholder={btn.type === 'PHONE_NUMBER' ? '+91...' : 'https://...'}
-                            className="h-7 text-xs grow border-slate-200 bg-white rounded-lg"
-                          />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setForm((prev) => ({
-                              ...prev,
-                              buttons: prev.buttons.filter((_, i) => i !== idx),
-                            }));
-                          }}
-                          className="text-slate-400 hover:text-rose-600 px-1.5"
-                          title="Remove button"
-                        >
-                          <FontAwesomeIcon icon={faTrash} className="text-xs" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              {/* Row 6: Full Meta Action Buttons Configurator */}
+              <ActionButtonsBuilder
+                category={form.category}
+                buttons={form.buttons}
+                onChange={(nextButtons) => patch('buttons', nextButtons)}
+              />
             </div>
 
             {/* ── Column 2: Dynamic Variables (3 cols) ───────────── */}
@@ -972,12 +927,12 @@ export function WhatsAppTemplateModal({
                           )}
                           {form.headerType === 'DOCUMENT' && (
                             <div className="flex items-center gap-2 rounded-lg bg-slate-100 p-2 text-[11px] text-slate-600 border border-slate-200">
-                              <span>📄 [PDF Document]</span>
+                              <span className="truncate">📄 {mediaFile?.name || (form.headerContent ? 'Attached PDF Document' : '[PDF Document]')}</span>
                             </div>
                           )}
                           {form.headerType === 'VIDEO' && (
-                            <div className="flex h-24 w-full items-center justify-center rounded-lg bg-slate-100 p-2 text-[11px] text-slate-500 border border-slate-200">
-                              <span>🎬 [Video Preview]</span>
+                            <div className="flex h-28 w-full items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-[11px] text-slate-500 border border-slate-200">
+                              {mediaPreview ? <video src={mediaPreview} controls muted preload="metadata" className="h-full w-full bg-black object-cover" /> : <span>🎬 [Video Preview]</span>}
                             </div>
                           )}
                         </div>
@@ -1009,18 +964,24 @@ export function WhatsAppTemplateModal({
                     {/* WhatsApp Action Buttons (Cards beneath message bubble) */}
                     {form.buttons.length > 0 && (
                       <div className="mt-1.5 space-y-1 max-w-[95%]">
-                        {form.buttons.map((btn, idx) => (
-                          <div
-                            key={idx}
-                            className="flex items-center justify-center gap-1.5 rounded-lg bg-white py-2 px-3 text-center text-xs font-semibold text-[#00A884] shadow-xs border border-slate-100/90 hover:bg-slate-50 transition-colors"
-                          >
-                            {btn.type === 'URL' && (
-                              <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="text-[10px]" />
-                            )}
-                            {btn.type === 'PHONE_NUMBER' && <FontAwesomeIcon icon={faPhone} className="text-[10px]" />}
-                            <span>{btn.text || 'Action Button'}</span>
-                          </div>
-                        ))}
+                        {form.buttons.map((btn, idx) => {
+                          const BtnIcon = previewButtonIcon(btn.type);
+                          const label =
+                            btn.type === 'COPY_CODE'
+                              ? `${btn.text || 'Copy offer code'} (${btn.example || btn.sampleCode || 'CODE'})`
+                              : btn.type === 'OTP'
+                                ? `${btn.otpType === 'ONE_TAP' || btn.otpType === 'ZERO_TAP' ? btn.autofillText || 'Autofill' : btn.text || 'Copy Code'}`
+                                : btn.text || 'Action Button';
+                          return (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-center gap-1.5 rounded-lg bg-white py-2 px-3 text-center text-xs font-semibold text-[#00A884] shadow-xs border border-slate-100/90 hover:bg-slate-50 transition-colors"
+                            >
+                              <BtnIcon className="size-3 shrink-0" />
+                              <span className="truncate">{label}</span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1059,7 +1020,8 @@ export function WhatsAppTemplateModal({
             <Button
               type="button"
               variant="outline"
-              disabled={saving || submitting || mediaUploading}
+              disabled={saving || submitting || !mediaReady}
+              title={!mediaReady ? `Attach the header ${mediaConfig.noun} first` : undefined}
               onClick={() => handleSave(true)}
               className="border-emerald-300 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold gap-1.5 rounded-xl"
             >
@@ -1068,7 +1030,8 @@ export function WhatsAppTemplateModal({
             </Button>
             <Button
               type="button"
-              disabled={saving || submitting || mediaUploading}
+              disabled={saving || submitting || !mediaReady}
+              title={!mediaReady ? `Attach the header ${mediaConfig.noun} first` : undefined}
               onClick={() => handleSave(false)}
               className="bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold shadow-sm px-4 rounded-xl"
             >
