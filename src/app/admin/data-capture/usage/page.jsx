@@ -55,6 +55,7 @@ import {
   exportCaptureSessions,
   captureError,
 } from '@/modules/data-capture/capture-api';
+import { EmployeeQuotaManagement } from '@/modules/data-capture/EmployeeQuotaManagement';
 
 const DUMMY_TREND = [
   { val: 14 },
@@ -68,6 +69,7 @@ const DUMMY_TREND = [
 
 export default function UsageQuotaPage() {
   const [usage, setUsage] = React.useState(null);
+  const [activeTab, setActiveTab] = React.useState('quotas');
   const [sessionsData, setSessionsData] = React.useState({ rows: [], pagination: {} });
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -336,6 +338,38 @@ export default function UsageQuotaPage() {
         }
       />
 
+      {/* Section Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => setActiveTab('quotas')}
+          className={cn(
+            'border-b-2 px-4 py-2.5 text-xs font-semibold transition',
+            activeTab === 'quotas'
+              ? 'border-[#173D30] text-[#173D30]'
+              : 'border-transparent text-slate-500 hover:text-slate-800',
+          )}
+        >
+          Employee Quota Management
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('analytics')}
+          className={cn(
+            'border-b-2 px-4 py-2.5 text-xs font-semibold transition',
+            activeTab === 'analytics'
+              ? 'border-[#173D30] text-[#173D30]'
+              : 'border-transparent text-slate-500 hover:text-slate-800',
+          )}
+        >
+          Tenant Usage &amp; Sessions
+        </button>
+      </div>
+
+      {activeTab === 'quotas' ? (
+        <EmployeeQuotaManagement />
+      ) : (
+        <>
       {/* Error alert if any */}
       {error && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs sm:text-sm text-rose-700">
@@ -1010,6 +1044,8 @@ export default function UsageQuotaPage() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -101,3 +101,22 @@ export const captureGaps = {
 };
 
 export const deleteCaptures = (ids) => api.post('/data-capture/bulk', { action: 'delete', ids });
+
+
+export async function loadEmployeeQuotas(params = {}) {
+  const payload = await api.get('/data-capture/quotas', { params });
+  return Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : [];
+}
+
+export async function manageEmployeeQuota(employeeId, body) {
+  return api.post(`/data-capture/quotas/${employeeId}/manage`, body);
+}
+
+export async function bulkManageEmployeeQuotas(body) {
+  return api.post('/data-capture/quotas/bulk', body);
+}
+
+export async function loadQuotaHistory(params = {}) {
+  const payload = await api.get('/data-capture/quotas/history', { params });
+  return Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : [];
+}
