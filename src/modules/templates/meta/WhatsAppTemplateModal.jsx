@@ -189,21 +189,27 @@ export function WhatsAppTemplateModal({
   const mediaRequest = React.useRef(0);
   const mediaInput = React.useRef(null);
 
-  async function uploadImage(file) {
+  const isDocumentHeader = form.headerType === 'DOCUMENT';
+  const isUploadableHeader = form.headerType === 'IMAGE' || isDocumentHeader;
+  const mediaConfig = isDocumentHeader
+    ? { endpoint: '/templates/meta/media/document', accept: 'application/pdf', types: ['application/pdf'], maxBytes: 25 * 1024 * 1024, noun: 'PDF', invalid: 'Choose a PDF document no larger than 25 MB.', hint: 'PDF · maximum 25 MB', placeholder: 'https://example.com/document.pdf' }
+    : { endpoint: '/templates/meta/media/image', accept: 'image/jpeg,image/png', types: ['image/jpeg', 'image/png'], maxBytes: 5 * 1024 * 1024, noun: 'image', invalid: 'Choose a JPG or PNG image no larger than 5 MB.', hint: 'JPG or PNG · maximum 5 MB', placeholder: 'https://example.com/image.jpg' };
+
+  async function uploadMedia(file) {
     if (!file) return;
     const request = ++mediaRequest.current;
     setMediaFile(file); setMediaError(''); setMediaProgress(0);
     patch('headerContent', '');
-    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-      setMediaError('Choose a JPG or PNG image no larger than 5 MB.'); return;
+    if (!mediaConfig.types.includes(file.type) || file.size > mediaConfig.maxBytes) {
+      setMediaError(mediaConfig.invalid); return;
     }
     setMediaUploading(true);
     try {
       const data = new FormData(); data.append('file', file);
-      const response = await api.post('/templates/meta/media/image', data, { headers: { 'Content-Type': 'multipart/form-data' }, onUploadProgress: (event) => { if (request === mediaRequest.current && event.total) setMediaProgress(Math.round(event.loaded * 100 / event.total)); } });
+      const response = await api.post(mediaConfig.endpoint, data, { headers: { 'Content-Type': 'multipart/form-data' }, onUploadProgress: (event) => { if (request === mediaRequest.current && event.total) setMediaProgress(Math.round(event.loaded * 100 / event.total)); } });
       if (request !== mediaRequest.current) return;
       const result = response?.data?.url ? response.data : response;
-      if (!result?.reference?.startsWith('s3key:') || !/^https:\/\//i.test(result.previewUrl || '')) throw new Error('Storage did not return a valid image reference.');
+      if (!result?.reference?.startsWith('s3key:') || !/^https:\/\//i.test(result.previewUrl || '')) throw new Error(`Storage did not return a valid ${mediaConfig.noun} reference.`);
       setMediaPreview(result.previewUrl);
       patch('headerContent', result.reference);
     } catch (error) {
@@ -215,16 +221,16 @@ export function WhatsAppTemplateModal({
   React.useEffect(() => {
     let active = true;
     setPreviewError('');
-    const reference = form.headerType === 'IMAGE' ? String(form.headerContent || '').trim() : '';
+    const reference = form.headerType === 'IMAGE' || form.headerType === 'DOCUMENT' ? String(form.headerContent || '').trim() : '';
     if (!isOpen || !reference) { setMediaPreview(''); return () => { active = false; }; }
     if (!reference.startsWith('s3key:') && !reference.includes('/meta-templates/')) { setMediaPreview(reference); return () => { active = false; }; }
     const refreshPreview = async () => {
       try {
         const payload = await api.post('/templates/meta/media/preview', { reference });
         const body = payload?.data?.url ? payload.data : payload;
-        if (!body?.url) throw new Error('Image preview is unavailable.');
+        if (!body?.url) throw new Error('Media preview is unavailable.');
         if (active) { setMediaPreview(body.url); setPreviewError(''); }
-      } catch (error) { if (active) { setMediaPreview(''); setPreviewError(error?.response?.data?.message || 'Image preview could not be loaded.'); } }
+      } catch (error) { if (active) { setMediaPreview(''); setPreviewError(error?.response?.data?.message || 'Media preview could not be loaded.'); } }
     };
     refreshPreview();
     const timer = window.setInterval(refreshPreview, 45 * 60 * 1000);
@@ -390,9 +396,9 @@ export function WhatsAppTemplateModal({
 
   // Validation
   function validate() {
-    if (mediaUploading) return 'Wait for the image upload to finish.';
-    if (form.headerType === 'IMAGE' && mediaError && mediaMode === 'upload') return 'Fix the image upload or retry before saving.';
-    if (form.headerType === 'IMAGE' && !/^(https:\/\/|s3key:meta-templates\/)/i.test(form.headerContent.trim())) return 'Upload an image or enter an HTTPS image URL.';
+    if (mediaUploading) return `Wait for the ${mediaConfig.noun} upload to finish.`;
+    if (isUploadableHeader && mediaError && mediaMode === 'upload') return `Fix the ${mediaConfig.noun} upload or retry before saving.`;
+    if (isUploadableHeader && !/^(https:\/\/|s3key:meta-templates\/)/i.test(form.headerContent.trim())) return `Upload ${isDocumentHeader ? 'a PDF' : 'an image'} or enter an HTTPS ${mediaConfig.noun} URL.`;
     if (!form.name.trim()) return 'Template Name is required.';
     if (!form.templateName.trim()) return 'Meta Template Name is required.';
     if (!/^[a-z0-9_]+$/.test(form.templateName.trim())) {
@@ -618,7 +624,7 @@ export function WhatsAppTemplateModal({
               </div>
 
               {/* Header Content Input if HeaderType !== NONE */}
-              {form.headerType !== 'NONE' && form.headerType !== 'IMAGE' && (
+              {form.headerType !== 'NONE' && !isUploadableHeader && (
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">
                     {form.headerType === 'TEXT' ? 'Header Text (max 60 chars)' : 'Media / Document Attachment URL'}
@@ -637,18 +643,20 @@ export function WhatsAppTemplateModal({
                 </div>
               )}
 
-              {form.headerType === 'IMAGE' && <div className="space-y-2">
-                <Label className="text-xs font-semibold text-slate-700">Image attachment <span className="text-rose-500">*</span></Label>
+              {isUploadableHeader && <div className="space-y-2">
+                <Label className="text-xs font-semibold text-slate-700">{isDocumentHeader ? 'Document attachment (PDF)' : 'Image attachment'} <span className="text-rose-500">*</span></Label>
                 <div className="flex gap-2">{[['upload', 'Upload File'], ['url', 'Paste Media URL']].map(([mode, label]) => <button key={mode} type="button" onClick={() => { mediaRequest.current += 1; setMediaUploading(false); setMediaError(''); setMediaFile(null); setMediaMode(mode); patch('headerContent', ''); }} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${mediaMode === mode ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600'}`}>{label}</button>)}</div>
-                {mediaMode === 'upload' ? <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); uploadImage(e.dataTransfer.files?.[0]); }} className="rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-center text-xs text-slate-600">
-                  <input ref={mediaInput} type="file" accept="image/jpeg,image/png" className="sr-only" onChange={(e) => { uploadImage(e.target.files?.[0]); e.target.value = ''; }} />
-                  <p>Drag an image here, or <button type="button" className="font-semibold text-emerald-700 underline" onClick={() => mediaInput.current?.click()}>Browse Files</button></p><p className="mt-1">JPG or PNG · maximum 5 MB</p>
+                {mediaMode === 'upload' ? <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); uploadMedia(e.dataTransfer.files?.[0]); }} className="rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-center text-xs text-slate-600">
+                  <input ref={mediaInput} type="file" accept={mediaConfig.accept} className="sr-only" onChange={(e) => { uploadMedia(e.target.files?.[0]); e.target.value = ''; }} />
+                  <p>Drag {isDocumentHeader ? 'a PDF' : 'an image'} here, or <button type="button" className="font-semibold text-emerald-700 underline" onClick={() => mediaInput.current?.click()}>Browse Files</button></p><p className="mt-1">{mediaConfig.hint}</p>
                   {mediaFile && <p className="mt-2">{mediaFile.name} · {(mediaFile.size / 1024 / 1024).toFixed(2)} MB</p>}
                   {mediaUploading && <div className="mt-2"><progress max="100" value={mediaProgress} className="w-full" /><p>Uploading {mediaProgress}%</p></div>}
-                  {mediaError && <p role="alert" className="mt-2 text-rose-700">{String(mediaError)} {mediaFile && <button type="button" className="underline" onClick={() => uploadImage(mediaFile)}>Retry</button>}</p>}
-                  {form.headerContent && !mediaUploading && <button type="button" className="mt-2 text-rose-700 underline" onClick={() => { setMediaFile(null); patch('headerContent', ''); }}>Remove image</button>}
-                </div> : <Input value={form.headerContent} onChange={(e) => patch('headerContent', e.target.value)} placeholder="https://example.com/image.jpg" className="h-9 text-xs" />}
-                {mediaPreview && <img src={mediaPreview} alt="Header image preview" onError={() => setPreviewError('Image preview could not be loaded. Check storage access or try uploading again.')} className="max-h-40 max-w-full rounded-lg object-contain" />}{previewError && <p role="alert" className="text-xs text-rose-700">{String(previewError)}</p>}
+                  {mediaError && <p role="alert" className="mt-2 text-rose-700">{String(mediaError)} {mediaFile && <button type="button" className="underline" onClick={() => uploadMedia(mediaFile)}>Retry</button>}</p>}
+                  {form.headerContent && !mediaUploading && <button type="button" className="mt-2 text-rose-700 underline" onClick={() => { setMediaFile(null); patch('headerContent', ''); }}>Remove {isDocumentHeader ? 'document' : 'image'}</button>}
+                </div> : <Input value={form.headerContent} onChange={(e) => patch('headerContent', e.target.value)} placeholder={mediaConfig.placeholder} className="h-9 text-xs" />}
+                {!isDocumentHeader && mediaPreview && <img src={mediaPreview} alt="Header image preview" onError={() => setPreviewError('Image preview could not be loaded. Check storage access or try uploading again.')} className="max-h-40 max-w-full rounded-lg object-contain" />}
+                {isDocumentHeader && mediaPreview && <a href={mediaPreview} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 underline">📄 Open uploaded PDF</a>}
+                {previewError && <p role="alert" className="text-xs text-rose-700">{String(previewError)}</p>}
               </div>}
 
               {/* Row 3: Message Body */}
@@ -972,7 +980,7 @@ export function WhatsAppTemplateModal({
                           )}
                           {form.headerType === 'DOCUMENT' && (
                             <div className="flex items-center gap-2 rounded-lg bg-slate-100 p-2 text-[11px] text-slate-600 border border-slate-200">
-                              <span>📄 [PDF Document]</span>
+                              <span className="truncate">📄 {mediaFile?.name || (form.headerContent ? 'Attached PDF Document' : '[PDF Document]')}</span>
                             </div>
                           )}
                           {form.headerType === 'VIDEO' && (
