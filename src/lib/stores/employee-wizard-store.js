@@ -42,6 +42,7 @@ const INITIAL_STATE = {
   employeeStatus: 'ACTIVE', // 'ACTIVE' | 'PROBATION' | 'NOTICE_PERIOD' | 'ON_LEAVE' | 'INACTIVE'
   employmentType: 'FULL_TIME', // 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERN'
   dateOfJoining: '',
+  exitDate: '',
   probationPeriod: '3 Months',
   employmentConfirmationDate: '',
   workMode: 'Office', // 'Office' | 'Hybrid' | 'Remote'
@@ -268,6 +269,7 @@ export const useEmployeeWizardStore = create((set, get) => ({
       residentialAddress: employee.address || '',
       city: employee.city || '',
       dateOfJoining: joiningDateStr,
+      exitDate: employee.exitDate ? String(employee.exitDate).slice(0, 10) : '',
       employeeType: employee.employeeType || 'COMPANY',
       employeeStatus: String(employee.status || 'ACTIVE').toUpperCase(),
       employmentType: employee.employmentType || 'FULL_TIME',
@@ -351,6 +353,7 @@ export const useEmployeeWizardStore = create((set, get) => ({
           employeeStatus: state.employeeStatus,
           employmentType: state.employmentType,
           dateOfJoining: state.dateOfJoining,
+          exitDate: state.exitDate,
           probationPeriod: state.probationPeriod,
           employmentConfirmationDate: state.employmentConfirmationDate,
           workMode: state.workMode,
@@ -496,6 +499,7 @@ export const useEmployeeWizardStore = create((set, get) => ({
       employment: {
         employeeCode: state.employeeCode,
         dateOfJoining: state.dateOfJoining,
+        exitDate: state.exitDate,
         employeeType: state.employeeType,
         employeeStatus: state.employeeStatus,
         employmentType: state.employmentType,

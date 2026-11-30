@@ -126,6 +126,8 @@ export default function EmployeesPage() {
                 address: fullAddress || undefined,
                 dateOfJoining: wizardData.employment.dateOfJoining || undefined,
                 joiningDate: wizardData.employment.dateOfJoining || undefined,
+                // Last working day; an empty field clears it.
+                exitDate: wizardData.employment.exitDate || null,
                 employeeType: wizardData.employment.employeeType || undefined,
                 employmentType: wizardData.employment.employmentType || undefined,
                 status: wizardData.employment.employeeStatus || undefined,
