@@ -71,6 +71,7 @@ export function Step2EmploymentInfo({
       2,
       {
         dateOfJoining: store.dateOfJoining,
+        exitDate: store.exitDate,
         employmentType: store.employmentType,
         employeeType: store.employeeType,
         officeBranch: store.officeBranch,
@@ -80,6 +81,7 @@ export function Step2EmploymentInfo({
     );
   }, [
     store.dateOfJoining,
+    store.exitDate,
     store.employmentType,
     store.employeeType,
     store.officeBranch,
@@ -222,6 +224,18 @@ export function Step2EmploymentInfo({
             onBlur={() => store.touchField('dateOfJoining')}
             error={validation.errors.dateOfJoining}
             touched={isErrorVisible('dateOfJoining')}
+          />
+
+          <InputField
+            label="Last Working Day"
+            optional
+            type="date"
+            value={store.exitDate || ''}
+            min={store.dateOfJoining || undefined}
+            onChange={(e) => store.updateField('exitDate', e.target.value)}
+            onBlur={() => store.touchField('exitDate')}
+            error={validation.errors.exitDate}
+            touched={isErrorVisible('exitDate')}
           />
 
           <SearchableSelect

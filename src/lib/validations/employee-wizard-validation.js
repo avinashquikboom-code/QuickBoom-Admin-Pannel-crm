@@ -67,6 +67,9 @@ export function validateStep(step, formData = {}, mode = 'create') {
       } else if (!validateDate(formData.dateOfJoining)) {
         errors.dateOfJoining = 'Please enter a valid joining date';
       }
+      if (formData.exitDate && formData.dateOfJoining && formData.exitDate < formData.dateOfJoining) {
+        errors.exitDate = 'Last working day cannot be before the joining date';
+      }
 
       if (!formData.employmentType) {
         errors.employmentType = 'Employment type is required';
