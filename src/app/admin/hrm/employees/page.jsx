@@ -14,6 +14,8 @@ import { HrmNotice } from '@/modules/hrm/HrmNotice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PermanentDeleteDialog } from '@/components/common/PermanentDeleteDialog';
 import { loadDepartments, loadDesignations } from '@/modules/master/master-api';
+import { Upload, Download, X } from 'lucide-react';
+import * as XLSX from 'xlsx';
 export default function EmployeesPage() {
     const [employees, setEmployees] = React.useState([]);
     const [loading, setLoading] = React.useState(true);
@@ -93,6 +95,79 @@ export default function EmployeesPage() {
     const [selectionReset, setSelectionReset] = React.useState(0);
     const [bulkDeactivateOpen, setBulkDeactivateOpen] = React.useState(false);
     const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
+    const [importRows, setImportRows] = React.useState([]);
+    const [importFileName, setImportFileName] = React.useState('');
+    const [importing, setImporting] = React.useState(false);
+    const [importReport, setImportReport] = React.useState(null);
+    const importInputRef = React.useRef(null);
+
+    const parseEmployeeImport = async (file) => {
+      try {
+        const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const sourceRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+        const normalizeHeader = (key) => String(key).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        const rows = sourceRows.map((source, index) => {
+          const row = Object.fromEntries(Object.entries(source).map(([key, value]) => [normalizeHeader(key), value]));
+          const value = (...keys) => keys.map(normalizeHeader).map((key) => row[key]).find((item) => item !== undefined && String(item).trim() !== '');
+          const fullName = String(value('name', 'full name', 'employee name') || '').trim();
+          const split = fullName.split(/\s+/);
+          const firstName = String(value('first name', 'firstname') || split.shift() || '').trim();
+          const lastName = String(value('last name', 'lastname') || split.join(' ') || '').trim();
+          const email = String(value('email', 'corporate email', 'work email') || '').trim().toLowerCase();
+          const phone = String(value('phone', 'mobile', 'mobile number', 'phone number') || '').trim();
+          const dateValue = value('joining date', 'joiningdate', 'date of joining');
+          const joiningDate = dateValue instanceof Date ? dateValue.toISOString().slice(0, 10) : dateValue ? String(dateValue).trim() : undefined;
+          const salaryValue = value('monthly salary', 'salary', 'monthlySalary');
+          const monthlySalary = salaryValue === undefined ? undefined : Number(String(salaryValue).replace(/[,₹$ ]/g, ''));
+          return {
+            rowNumber: index + 2,
+            payload: {
+              firstName, lastName, email, phone: phone || undefined,
+              departmentName: String(value('department', 'department name') || '').trim() || undefined,
+              designationName: String(value('designation', 'job title', 'role') || '').trim() || undefined,
+              joiningDate, employmentType: String(value('employment type', 'employmentType') || '').trim() || undefined,
+              status: String(value('status', 'employee status') || 'ACTIVE').trim().toUpperCase(),
+              monthlySalary,
+              mobileLoginEnabled: true,
+            },
+          };
+        });
+        const malformed = rows.find(({ payload }) => !payload.firstName || !payload.lastName || !/^\S+@\S+\.\S+$/.test(payload.email) || (payload.monthlySalary !== undefined && (!Number.isFinite(payload.monthlySalary) || payload.monthlySalary < 0)));
+        if (!rows.length) throw new Error('No employee rows found. The first row must contain column headers.');
+        setImportRows(rows);
+        setImportFileName(file.name);
+        setImportReport(malformed ? { previewError: `Check row ${malformed.rowNumber}: first name, last name, and a valid email are required; salary must be a non-negative number.` } : null);
+      } catch (err) {
+        setImportRows([]);
+        setImportFileName(file.name);
+        setImportReport({ previewError: err?.message || 'Could not read this file.' });
+      }
+    };
+
+    const runEmployeeImport = async () => {
+      if (!importRows.length || importReport?.previewError) return;
+      setImporting(true);
+      const results = [];
+      for (const { rowNumber, payload } of importRows) {
+        try {
+          await createEmployee(payload);
+          results.push({ rowNumber, success: true });
+        } catch (err) {
+          results.push({ rowNumber, success: false, error: hrmError(err) });
+        }
+      }
+      setImportReport({ results });
+      setImporting(false);
+      if (results.some((result) => result.success)) setRefresh((value) => value + 1);
+    };
+
+    const downloadEmployeeTemplate = () => {
+      const sheet = XLSX.utils.aoa_to_sheet([['First Name', 'Last Name', 'Email', 'Phone', 'Department', 'Designation', 'Joining Date', 'Employment Type', 'Status', 'Monthly Salary'], ['Asha', 'Patel', 'asha@example.com', '+91 9876543210', 'Sales', 'Executive', '2026-12-01', 'FULL_TIME', 'ACTIVE', 25000]]);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, sheet, 'Employees');
+      XLSX.writeFile(workbook, 'employee-import-template.xlsx');
+    };
     React.useEffect(() => {
         setCanEdit(sessionCanAction('EMPLOYEE', 'EDIT'));
         setCanDelete(sessionCanAction('EMPLOYEE', 'DELETE'));
@@ -171,10 +246,19 @@ export default function EmployeesPage() {
     const onLeaveCount = employees.filter((e) => e.status === 'on_leave').length;
     const inactiveCount = employees.filter((e) => e.status === 'inactive').length;
     return (<div className="max-w-none min-w-0 w-full space-y-6">
-      <PageHeader title="Employee Directory" description="Manage company personnel, designations, salary packages, and employment status." actions={<Button onClick={() => { setEditEmployee(null); setWizardOpen(true); }} className="bg-brand hover:bg-primary-hover text-primary-foreground font-medium text-xs h-9">
+      <PageHeader title="Employee Directory" description="Manage company personnel, designations, salary packages, and employment status." actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={downloadEmployeeTemplate} className="font-medium text-xs h-9"><Download className="size-4 mr-1.5"/>Template</Button><Button variant="outline" onClick={() => importInputRef.current?.click()} className="font-medium text-xs h-9"><Upload className="size-4 mr-1.5"/>Import Employees</Button><input ref={importInputRef} type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) parseEmployeeImport(file); e.target.value = ''; }}/><Button onClick={() => { setEditEmployee(null); setWizardOpen(true); }} className="bg-brand hover:bg-primary-hover text-primary-foreground font-medium text-xs h-9">
             <FontAwesomeIcon icon={faUserPlus} className="size-4 mr-1.5"/>
             Add Employee
-          </Button>}/>
+          </Button></div>}/>
+
+      {(importFileName || importReport) && <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4" aria-live="polite">
+        <div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Employee import</h2><p className="text-xs text-slate-500">{importFileName || 'Import results'} · {importRows.length} row(s)</p></div><Button variant="ghost" size="sm" onClick={() => { if (!importing) { setImportRows([]); setImportFileName(''); setImportReport(null); } }} disabled={importing} aria-label="Close import"><X className="size-4"/></Button></div>
+        <p className="text-xs text-slate-600">Required columns: first name, last name, and email. Optional: phone, department, designation, joining date, employment type, status, and monthly salary. Mobile app access is enabled for imported employees; default password is 123456.</p>
+        {importReport?.previewError && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{importReport.previewError}</p>}
+        {importReport?.results && <div className="rounded-lg bg-slate-50 p-3 text-sm"><p className="font-medium">Imported {importReport.results.filter((row) => row.success).length} of {importReport.results.length} employees.</p>{importReport.results.filter((row) => !row.success).map((row) => <p key={row.rowNumber} className="mt-1 text-xs text-rose-700">Row {row.rowNumber}: {row.error}</p>)}</div>}
+        {!importReport?.results && importRows.length > 0 && <div className="max-h-56 overflow-auto rounded-lg border border-slate-100"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-2">Row</th><th className="p-2">Employee</th><th className="p-2">Email</th><th className="p-2">Department</th></tr></thead><tbody>{importRows.slice(0, 20).map(({ rowNumber, payload }) => <tr key={rowNumber} className="border-t"><td className="p-2">{rowNumber}</td><td className="p-2">{payload.firstName} {payload.lastName}</td><td className="p-2">{payload.email}</td><td className="p-2">{payload.departmentName || 'General'}</td></tr>)}</tbody></table>{importRows.length > 20 && <p className="p-2 text-xs text-slate-500">Showing first 20 of {importRows.length} rows.</p>}</div>}
+        {!importReport?.results && <Button onClick={runEmployeeImport} disabled={!importRows.length || Boolean(importReport?.previewError) || importing}>{importing ? 'Importing employees…' : `Import ${importRows.length} employees`}</Button>}
+      </section>}
 
       {/* Summary KPI Strip */}
       <div className="grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3">
