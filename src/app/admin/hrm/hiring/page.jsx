@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import QRCode from 'qrcode';
 import {
   Briefcase,
@@ -416,7 +417,11 @@ export default function HiringManagementPage() {
         assignedHrId: editDrawerApp.assignedHrId ? Number(editDrawerApp.assignedHrId) : undefined,
         notifyCandidate: true,
       });
-      toast({ title: 'Candidate updated' });
+      const wasMarkedSelected = editDrawerApp.interviewStatus === 'SELECTED' && !editDrawerApp.convertedEmployeeId;
+      toast({
+        title: wasMarkedSelected ? 'Candidate marked as Selected' : 'Candidate updated',
+        description: wasMarkedSelected ? 'Click "Import as Employee" to onboard and enable mobile login.' : undefined,
+      });
       setEditDrawerApp(null);
       loadHiringData();
     } catch (err) {
@@ -465,8 +470,8 @@ export default function HiringManagementPage() {
       });
       const employee = response?.data?.data?.employee || response?.data?.employee || response?.data;
       toast({
-        title: 'Candidate converted to Employee!',
-        description: `Mobile app login is enabled. Sign in with ${employee?.email || convertDrawerApp.email || convertDrawerApp.mobileNumber}. ${convertPayload.password ? 'Use the initial password you entered.' : 'Use the default initial password: Welcome@123.'}`,
+        title: 'Employee imported & mobile login enabled!',
+        description: `${convertDrawerApp.candidateName} is now visible in HRM → Employees. Mobile login: ${employee?.email || convertDrawerApp.email || convertDrawerApp.mobileNumber} (${convertPayload.password ? 'custom password' : 'default: Welcome@123'}).`,
       });
       setConvertDrawerApp(null);
       loadHiringData();
@@ -902,9 +907,15 @@ export default function HiringManagementPage() {
                             >
                               Schedule
                             </Button>
-                            {!app.convertedEmployeeId && (
+                            {!app.convertedEmployeeId ? (
                               <Button
                                 size="sm"
+                                variant={app.interviewStatus === 'SELECTED' || app.interviewStatus === 'OFFER_SENT' ? 'default' : 'outline'}
+                                className={
+                                  app.interviewStatus === 'SELECTED' || app.interviewStatus === 'OFFER_SENT'
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                    : ''
+                                }
                                 onClick={() => {
                                   setConvertDrawerApp(app);
                                   setConvertPayload({
@@ -917,8 +928,15 @@ export default function HiringManagementPage() {
                                   });
                                 }}
                               >
-                                <UserPlus className="mr-1 h-3.5 w-3.5" /> Convert
+                                <UserPlus className="mr-1 h-3.5 w-3.5" /> Import as Employee
                               </Button>
+                            ) : (
+                              <Link
+                                href="/admin/hrm/employees"
+                                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                <UserCheck className="h-3.5 w-3.5" /> View Employee
+                              </Link>
                             )}
                             <Button
                               variant="outline"
@@ -1366,6 +1384,33 @@ export default function HiringManagementPage() {
                 onChange={(e) => setEditDrawerApp({ ...editDrawerApp, remarks: e.target.value })}
               />
             </DrawerFormField>
+            {editDrawerApp.interviewStatus === 'SELECTED' && !editDrawerApp.convertedEmployeeId && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex items-center justify-between gap-2">
+                <div className="text-xs text-emerald-900">
+                  <strong>Selected!</strong> Ready to onboard into HRM Employees &amp; enable Mobile Login.
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+                  onClick={() => {
+                    const target = editDrawerApp;
+                    setEditDrawerApp(null);
+                    setConvertDrawerApp(target);
+                    setConvertPayload({
+                      employeeCode: '',
+                      departmentId: target.departmentId ? String(target.departmentId) : '',
+                      joiningDate: new Date().toISOString().slice(0, 10),
+                      monthlySalary: target.expectedSalary ? String(target.expectedSalary) : '',
+                      password: '',
+                      mobileLoginEnabled: true,
+                    });
+                  }}
+                >
+                  <UserPlus className="mr-1 h-3.5 w-3.5" /> Import as Employee
+                </Button>
+              </div>
+            )}
           </>
         )}
       </FormDrawer>
@@ -1461,20 +1506,23 @@ export default function HiringManagementPage() {
         </label>
       </FormDrawer>
 
-      {/* Convert Candidate to Employee Drawer */}
+      {/* Import Candidate as Employee Drawer */}
       <FormDrawer
         open={Boolean(convertDrawerApp)}
         onOpenChange={(open) => !open && setConvertDrawerApp(null)}
-        title="Convert Candidate to Employee"
+        title="Import Candidate as Employee"
         description={
           convertDrawerApp
-            ? `Onboard ${convertDrawerApp.candidateName} as a QB Suite employee.`
+            ? `Onboard ${convertDrawerApp.candidateName} into HRM → Employees with mobile app login access.`
             : ''
         }
         onSubmit={handleConvertToEmployee}
-        submitLabel={convertSaving ? 'Converting...' : 'Create Employee'}
+        submitLabel={convertSaving ? 'Importing...' : 'Import as Employee'}
         loading={convertSaving}
       >
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
+          This employee will immediately appear in <strong>HRM → Employees</strong> and will be eligible to log in on the <strong>QB Suite Mobile App</strong>.
+        </div>
         <DrawerFormField label="Joining Date" required>
           <Input
             type="date"
