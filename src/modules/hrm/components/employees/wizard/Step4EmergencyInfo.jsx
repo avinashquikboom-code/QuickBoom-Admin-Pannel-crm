@@ -90,8 +90,8 @@ export function Step4EmergencyInfo({ onValidationChange }) {
                       {isPrimary ? 'Primary Emergency Contact' : `Secondary Contact #${index + 1}`}
                     </span>
                     {isPrimary && (
-                      <span className="rounded-md bg-emerald-100/70 px-1.5 py-0.2 text-[9px] font-bold text-[#16A34A]">
-                        Required
+                      <span className="rounded-md bg-slate-100 px-1.5 py-0.2 text-[9px] font-bold text-slate-500">
+                        Optional
                       </span>
                     )}
                   </div>
@@ -111,7 +111,7 @@ export function Step4EmergencyInfo({ onValidationChange }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-3.5">
                   <InputField
                     label="Contact Person Name"
-                    required={isPrimary}
+                    optional
                     placeholder="e.g. Ramesh Sharma"
                     value={contact.name}
                     onChange={(e) => {
@@ -125,7 +125,7 @@ export function Step4EmergencyInfo({ onValidationChange }) {
                     touched={isPrimary ? isErrorVisible('contactName') : false}
                   />
 
-                  <FormField label="Relationship" required={isPrimary}>
+                  <FormField label="Relationship" optional>
                     <select
                       value={contact.relationship || 'Parent'}
                       onChange={(e) =>
@@ -143,7 +143,7 @@ export function Step4EmergencyInfo({ onValidationChange }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-3.5">
                   <InputField
                     label="Primary Phone Number"
-                    required={isPrimary}
+                    optional
                     type="tel"
                     placeholder="e.g. +91 98765 11111"
                     value={contact.primaryContact}

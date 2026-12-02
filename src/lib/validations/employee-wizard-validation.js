@@ -112,19 +112,10 @@ export function validateStep(step, formData = {}, mode = 'create') {
     }
 
     case 4: {
-      const contacts = formData.emergencyContacts || [];
-      if (!Array.isArray(contacts) || contacts.length === 0) {
-        errors.emergencyContacts = 'At least one emergency contact is required';
-      } else {
-        const first = contacts[0] || {};
-        if (!first.name?.trim()) {
-          errors.contactName = 'Emergency contact person name is required';
-        }
-        if (!first.primaryContact?.trim()) {
-          errors.contactPhone = 'Emergency contact phone is required';
-        } else if (!validatePhone(first.primaryContact)) {
-          errors.contactPhone = 'Valid emergency contact phone number required';
-        }
+      // Emergency contacts are optional. A phone number, if entered, must still be valid.
+      const first = (formData.emergencyContacts || [])[0] || {};
+      if (first.primaryContact?.trim() && !validatePhone(first.primaryContact)) {
+        errors.contactPhone = 'Enter a valid phone number or leave it blank';
       }
       break;
     }
