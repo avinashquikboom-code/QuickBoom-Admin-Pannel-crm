@@ -455,7 +455,7 @@ export default function HiringManagementPage() {
     if (!convertDrawerApp) return;
     try {
       setConvertSaving(true);
-      await api.post(`/hiring/applications/${convertDrawerApp.id}/convert`, {
+      const response = await api.post(`/hiring/applications/${convertDrawerApp.id}/convert`, {
         employeeCode: convertPayload.employeeCode || undefined,
         departmentId: convertPayload.departmentId ? Number(convertPayload.departmentId) : undefined,
         joiningDate: convertPayload.joiningDate,
@@ -463,7 +463,11 @@ export default function HiringManagementPage() {
         password: convertPayload.password || undefined,
         mobileLoginEnabled: convertPayload.mobileLoginEnabled,
       });
-      toast({ title: 'Candidate converted to Employee!' });
+      const employee = response?.data?.data?.employee || response?.data?.employee || response?.data;
+      toast({
+        title: 'Candidate converted to Employee!',
+        description: `Mobile app login is enabled. Sign in with ${employee?.email || convertDrawerApp.email || convertDrawerApp.mobileNumber}. ${convertPayload.password ? 'Use the initial password you entered.' : 'Use the default initial password: Welcome@123.'}`,
+      });
       setConvertDrawerApp(null);
       loadHiringData();
     } catch (err) {
@@ -1518,7 +1522,7 @@ export default function HiringManagementPage() {
             type="password"
             value={convertPayload.password}
             onChange={(e) => setConvertPayload({ ...convertPayload, password: e.target.value })}
-            placeholder="Default password if blank"
+            placeholder="Leave blank to use Welcome@123"
           />
         </DrawerFormField>
         <label className="flex items-center gap-2 text-xs text-slate-700">
