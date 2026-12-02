@@ -107,7 +107,10 @@ export default function EmployeesPage() {
         try {
             const salary = wizardData.organization?.salary || {};
             const bankDetails = wizardData.organization?.bankDetails || {};
-            const emergencyContacts = wizardData.emergency?.contacts || [];
+            // Optional: keep only contacts that have a name or a phone number.
+            const emergencyContacts = (wizardData.emergency?.contacts || []).filter(
+              (contact) => contact?.name?.trim() || contact?.primaryContact?.trim(),
+            );
             const fullAddress = [
                 wizardData.personal.address?.residential,
                 wizardData.personal.address?.city,
@@ -144,7 +147,8 @@ export default function EmployeesPage() {
                 allowances: salary.allowances !== '' && salary.allowances !== undefined ? Number(salary.allowances) : undefined,
                 otherEarnings: salary.otherEarnings !== '' && salary.otherEarnings !== undefined ? Number(salary.otherEarnings) : undefined,
                 bankDetails: Object.values(bankDetails).some(Boolean) ? bankDetails : undefined,
-                emergencyContact: emergencyContacts.length > 0 ? emergencyContacts : undefined,
+                // Always sent so clearing the contact in edit mode is saved ([] = no emergency contact).
+                emergencyContact: emergencyContacts,
                 mobileLoginEnabled: wizardData.mobileAccess.enabled,
                 password: wizardData.mobileAccess.password ? wizardData.mobileAccess.password.trim() : undefined,
             };

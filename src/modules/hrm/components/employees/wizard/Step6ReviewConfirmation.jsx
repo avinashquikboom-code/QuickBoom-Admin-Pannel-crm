@@ -254,13 +254,11 @@ export function Step6ReviewConfirmation({
             <>
               <ReviewRow
                 label="Primary Contact Person"
-                value={`${store.emergencyContacts[0].name} (${store.emergencyContacts[0].relationship || 'Contact'})`}
-                isMissing={!store.emergencyContacts[0].name}
+                value={store.emergencyContacts[0].name?.trim() ? `${store.emergencyContacts[0].name} (${store.emergencyContacts[0].relationship || 'Contact'})` : ''}
               />
               <ReviewRow
                 label="Emergency Phone"
                 value={store.emergencyContacts[0].primaryContact}
-                isMissing={!store.emergencyContacts[0].primaryContact}
               />
             </>
           )}

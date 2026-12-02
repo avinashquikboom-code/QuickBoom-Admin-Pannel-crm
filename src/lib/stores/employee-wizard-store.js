@@ -452,7 +452,6 @@ export const useEmployeeWizardStore = create((set, get) => ({
       Boolean(state.shiftAssignment),
       Boolean(state.departmentId),
       Boolean(state.designation),
-      Boolean(state.emergencyContacts?.[0]?.name?.trim() && state.emergencyContacts?.[0]?.primaryContact?.trim()),
       Boolean(state.enableMobileAccess !== undefined),
     ];
     const passed = checks.filter(Boolean).length;
