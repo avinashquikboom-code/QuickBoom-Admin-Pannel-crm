@@ -910,12 +910,7 @@ export default function HiringManagementPage() {
                             {!app.convertedEmployeeId ? (
                               <Button
                                 size="sm"
-                                variant={app.interviewStatus === 'SELECTED' || app.interviewStatus === 'OFFER_SENT' ? 'default' : 'outline'}
-                                className={
-                                  app.interviewStatus === 'SELECTED' || app.interviewStatus === 'OFFER_SENT'
-                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                    : ''
-                                }
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
                                 onClick={() => {
                                   setConvertDrawerApp(app);
                                   setConvertPayload({
@@ -1384,10 +1379,10 @@ export default function HiringManagementPage() {
                 onChange={(e) => setEditDrawerApp({ ...editDrawerApp, remarks: e.target.value })}
               />
             </DrawerFormField>
-            {editDrawerApp.interviewStatus === 'SELECTED' && !editDrawerApp.convertedEmployeeId && (
+            {!editDrawerApp.convertedEmployeeId && (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex items-center justify-between gap-2">
                 <div className="text-xs text-emerald-900">
-                  <strong>Selected!</strong> Ready to onboard into HRM Employees &amp; enable Mobile Login.
+                  <strong>Ready to Onboard:</strong> Import into HRM → Employees &amp; enable Mobile Login.
                 </div>
                 <Button
                   type="button"
