@@ -127,7 +127,7 @@ export default function EmployeesPage() {
                 dob: wizardData.personal.dateOfBirth || undefined,
                 city: wizardData.personal.address?.city || undefined,
                 address: fullAddress || undefined,
-                dateOfJoining: wizardData.employment.dateOfJoining || undefined,
+                // The API field is joiningDate; sending dateOfJoining too is rejected by validation.
                 joiningDate: wizardData.employment.dateOfJoining || undefined,
                 // Last working day; an empty field clears it.
                 exitDate: wizardData.employment.exitDate || null,
