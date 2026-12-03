@@ -59,6 +59,11 @@ export async function linkInboxCrm(conversationId, payload) {
   return unwrap(res);
 }
 
+export async function getInboxConnection() {
+  const res = await api.get('/whatsapp/inbox/connection');
+  return unwrap(res);
+}
+
 export async function listApprovedInboxTemplates() {
   const res = await api.get('/whatsapp/inbox/templates/approved');
   const data = unwrap(res);
