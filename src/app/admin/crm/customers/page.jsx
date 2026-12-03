@@ -7,6 +7,8 @@ import { Label } from '@/components/common/Label';
 import { Button } from '@/components/common/Button';
 import { toast } from '@/hooks/use-toast';
 import { CrmScreen } from '@/modules/crm/CrmScreen';
+import { CustomerPasswordDrawer } from '@/modules/crm/components/CustomerPasswordDrawer';
+import { faKey } from '@fortawesome/free-solid-svg-icons';
 import {
   assignCustomerTeam,
   bulkDeleteCustomers,
@@ -83,6 +85,9 @@ export default function CustomersRoute() {
   const [deleting, setDeleting] = React.useState(false);
   const [refreshToken, setRefreshToken] = React.useState(0);
   const [selectedCustomers, setSelectedCustomers] = React.useState([]);
+  const [passwordDrawerOpen, setPasswordDrawerOpen] = React.useState(false);
+  const [passwordDrawerMode, setPasswordDrawerMode] = React.useState('set');
+  const [passwordDrawerCustomer, setPasswordDrawerCustomer] = React.useState(null);
 
   // Import Dialog states
   const [importOpen, setImportOpen] = React.useState(false);
@@ -651,6 +656,26 @@ export default function CustomersRoute() {
           allowed
             ? [
                 {
+                  label: 'Set Password',
+                  icon: faKey,
+                  hidden: (row) => Boolean(row?.hasAuthAccount),
+                  onSelect: (row) => {
+                    setPasswordDrawerCustomer(row);
+                    setPasswordDrawerMode('set');
+                    setPasswordDrawerOpen(true);
+                  },
+                },
+                {
+                  label: 'Reset Password',
+                  icon: faKey,
+                  hidden: (row) => !row?.hasAuthAccount,
+                  onSelect: (row) => {
+                    setPasswordDrawerCustomer(row);
+                    setPasswordDrawerMode('reset');
+                    setPasswordDrawerOpen(true);
+                  },
+                },
+                {
                   label: 'Assign Team',
                   onSelect: (row) => setAssignModalCustomer(row),
                 },
@@ -687,6 +712,17 @@ export default function CustomersRoute() {
         }}
       />
 
+      <CustomerPasswordDrawer
+        open={passwordDrawerOpen}
+        onOpenChange={(nextOpen) => {
+          setPasswordDrawerOpen(nextOpen);
+          if (!nextOpen) setPasswordDrawerCustomer(null);
+        }}
+        customer={passwordDrawerCustomer}
+        mode={passwordDrawerMode}
+        onSuccess={() => setRefreshToken((value) => value + 1)}
+      />
+
       <PermanentDeleteDialog
         open={Boolean(pendingDelete)}
         onOpenChange={(open) => {
@@ -697,6 +733,17 @@ export default function CustomersRoute() {
         warningNote="All related data owned by this customer will be permanently removed."
         loading={deleting}
         onConfirm={confirmDelete}
+      />
+
+      <CustomerPasswordDrawer
+        open={passwordDrawerOpen}
+        onOpenChange={(nextOpen) => {
+          setPasswordDrawerOpen(nextOpen);
+          if (!nextOpen) setPasswordDrawerCustomer(null);
+        }}
+        customer={passwordDrawerCustomer}
+        mode={passwordDrawerMode}
+        onSuccess={() => setRefreshToken((value) => value + 1)}
       />
 
       <PermanentDeleteDialog

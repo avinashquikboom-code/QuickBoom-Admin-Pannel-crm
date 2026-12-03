@@ -160,6 +160,7 @@ function DataTableContent({
                                     disabled: action.disabled,
                                     variant: action.variant || (action.label?.toLowerCase().includes('delete') ? 'destructive' : undefined),
                                     separator: action.separator,
+                                    hidden: action.hidden,
                                     onClick: () => (action.onClick ? action.onClick(row.original) : action.onSelect?.(row.original)),
                                 })),
                             ]}
