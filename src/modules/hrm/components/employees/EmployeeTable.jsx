@@ -16,6 +16,10 @@ export function EmployeeTable({
     onEditEmployee,
     onToggleStatus,
     onDeleteEmployee,
+    onSetPassword,
+    onResetPassword,
+    onForcePasswordChange,
+    onViewAccountStatus,
     canEdit = false,
     canDelete = false,
     onSelectionChange,
@@ -150,6 +154,24 @@ export function EmployeeTable({
                     onDelete={canDelete ? () => onDeleteEmployee(emp) : undefined}
                     deleteLabel="Delete Employee"
                     deleteDescription={`Are you sure you want to permanently delete this employee? ${emp.name} (${emp.id}) will be removed from the active directory. Historical records will be retained.`}
+                    customActions={canEdit ? [
+                        onSetPassword && {
+                            label: 'Set Password',
+                            onClick: () => onSetPassword(emp),
+                        },
+                        onResetPassword && {
+                            label: 'Reset Password',
+                            onClick: () => onResetPassword(emp),
+                        },
+                        onForcePasswordChange && {
+                            label: 'Force Password Change',
+                            onClick: () => onForcePasswordChange(emp),
+                        },
+                        onViewAccountStatus && {
+                            label: 'View Account Status',
+                            onClick: () => onViewAccountStatus(emp),
+                        },
+                    ].filter(Boolean) : []}
                 />
             ),
         },

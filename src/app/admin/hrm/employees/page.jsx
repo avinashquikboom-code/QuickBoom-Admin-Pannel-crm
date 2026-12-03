@@ -6,10 +6,11 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { EmployeeTable } from '@/modules/hrm/components/employees/EmployeeTable';
 import { EmployeeDetail } from '@/modules/hrm/components/employees/EmployeeDetail';
 import { EmployeeRegistrationWizard } from '@/modules/hrm/components/employees/wizard';
+import { EmployeePasswordDialog } from '@/modules/hrm/components/employees/EmployeePasswordDialog';
 import { Button } from '@/components/common/Button';
 import { toast } from '@/hooks/use-toast';
 import { faUserPlus } from '@fortawesome/free-solid-svg-icons';
-import { activateEmployee, bulkDeleteEmployees, createEmployee, deactivateEmployee, deleteEmployee, hrmError, loadEmployees, loadOffices, loadShifts, loadTeams, sessionCanAction, updateEmployee } from '@/modules/hrm/hrm-api';
+import { activateEmployee, bulkDeleteEmployees, createEmployee, deactivateEmployee, deleteEmployee, hrmError, loadEmployees, loadOffices, loadShifts, loadTeams, sessionCanAction, setEmployeeForcePasswordChange, updateEmployee } from '@/modules/hrm/hrm-api';
 import { HrmNotice } from '@/modules/hrm/HrmNotice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PermanentDeleteDialog } from '@/components/common/PermanentDeleteDialog';
@@ -32,6 +33,9 @@ export default function EmployeesPage() {
     const [detailOpen, setDetailOpen] = React.useState(false);
     const [wizardOpen, setWizardOpen] = React.useState(false);
     const [editEmployee, setEditEmployee] = React.useState(null);
+    const [passwordDialogOpen, setPasswordDialogOpen] = React.useState(false);
+    const [passwordDialogMode, setPasswordDialogMode] = React.useState('set');
+    const [passwordDialogEmployee, setPasswordDialogEmployee] = React.useState(null);
     const [offices, setOffices] = React.useState([]);
     const [shifts, setShifts] = React.useState([]);
     const [departments, setDepartments] = React.useState([]);
@@ -339,6 +343,30 @@ export default function EmployeesPage() {
           }}
           canEdit={canEdit}
           canDelete={canDelete}
+          onSetPassword={(employee) => {
+            setPasswordDialogEmployee(employee);
+            setPasswordDialogMode('set');
+            setPasswordDialogOpen(true);
+          }}
+          onResetPassword={(employee) => {
+            setPasswordDialogEmployee(employee);
+            setPasswordDialogMode('reset');
+            setPasswordDialogOpen(true);
+          }}
+          onForcePasswordChange={async (employee) => {
+            try {
+              const res = await setEmployeeForcePasswordChange(employee.recordId, true);
+              toast.success(res?.message || `${employee.name} must change password on next login.`);
+              setRefresh((value) => value + 1);
+            } catch (err) {
+              toast.error(hrmError(err));
+            }
+          }}
+          onViewAccountStatus={(employee) => {
+            setPasswordDialogEmployee(employee);
+            setPasswordDialogMode('status');
+            setPasswordDialogOpen(true);
+          }}
           onSelectionChange={setSelected}
           selectionResetToken={selectionReset}
         />
@@ -385,6 +413,18 @@ export default function EmployeesPage() {
         organizationLoading={organizationLoading}
         employees={employees}
         teams={teams}
+      />
+
+      <EmployeePasswordDialog
+        open={passwordDialogOpen}
+        onOpenChange={(nextOpen) => {
+          setPasswordDialogOpen(nextOpen);
+          if (!nextOpen) setPasswordDialogEmployee(null);
+        }}
+        employee={passwordDialogEmployee}
+        mode={passwordDialogMode}
+        onModeChange={setPasswordDialogMode}
+        onSuccess={() => setRefresh((value) => value + 1)}
       />
     </div>);
 }
