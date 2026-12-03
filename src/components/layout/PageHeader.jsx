@@ -75,6 +75,7 @@ const routeRegistry = {
     'usage-quota': { category: 'DATA CAPTURE ENGINE', title: 'Usage & Quotas', icon: faChartBar },
     'email-templates': { category: 'EMAIL MARKETING', title: 'Email Templates', icon: faEnvelope },
     'meta-templates': { category: 'WHATSAPP MARKETING', title: 'WhatsApp Templates', icon: faMessage },
+    'meta-inbox': { category: 'WHATSAPP MARKETING', title: 'WhatsApp Inbox', icon: faMessage },
     'stage-notifications': { category: 'TEMPLATES & ASSETS', title: 'Stage Notifications', icon: faDiagramProject },
     'stage-management': { category: 'SALES & CRM', title: 'Stage Management', icon: faDiagramProject },
 
@@ -139,6 +140,9 @@ function getRouteMetadata(pathname) {
     }
     if (pathname.includes('/admin/sections/meta-templates/campaigns')) {
         return { category: 'TEMPLATES & ASSETS', icon: faBullhorn };
+    }
+    if (pathname.includes('/admin/sections/meta-inbox')) {
+        return { category: 'WHATSAPP MARKETING', icon: faMessage };
     }
     if (pathname.includes('/admin/sections/meta-templates')) {
         return { category: 'TEMPLATES & ASSETS', icon: faMessage };

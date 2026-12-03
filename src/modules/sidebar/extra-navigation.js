@@ -68,6 +68,7 @@ export const operationsNavigation = [
 
 export const whatsAppMarketingNavigation = [
     { name: 'All Templates', href: '/admin/sections/meta-templates', icon: Layers, matchExact: true },
+    { name: 'Inbox', href: '/admin/sections/meta-inbox', icon: MessageSquare },
     { name: 'Add Single Template', href: '/admin/sections/meta-templates/create', icon: PlusCircle },
     { name: 'Campaigns', href: '/admin/sections/meta-templates/campaigns', icon: Megaphone },
 ];
