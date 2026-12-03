@@ -19,8 +19,13 @@ export default function CommissionSettingsPage() {
   const [activeTab, setActiveTab] = React.useState('configurations');
   const [roles, setRoles] = React.useState([]);
 
-  // Preload roles for the preview calculator and configuration selectors
+  const handleRolesLoaded = React.useCallback((loaded) => {
+    setRoles(Array.isArray(loaded) ? loaded : []);
+  }, []);
+
+  // Only fetch roles directly if user opens the Settings tab before Configurations loaded them
   React.useEffect(() => {
+    if (activeTab !== 'settings' || roles.length > 0) return;
     let isMounted = true;
     api
       .get('/commissions/configs/roles')
@@ -35,7 +40,7 @@ export default function CommissionSettingsPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [activeTab, roles.length]);
 
   return (
     <div className="max-w-none w-full min-w-0 space-y-5 sm:space-y-6 pb-28 overflow-x-hidden">
@@ -79,7 +84,7 @@ export default function CommissionSettingsPage() {
           {/* Role-based Commission Configurations Card */}
           <RoleCommissionConfigurationsCard
             roles={roles}
-            onRolesLoaded={(loaded) => setRoles(loaded)}
+            onRolesLoaded={handleRolesLoaded}
           />
 
           {/* Preview Commission Card (Placed directly below configuration table) */}

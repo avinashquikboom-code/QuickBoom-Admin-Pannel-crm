@@ -117,29 +117,64 @@ export function RoleCommissionConfigurationsCard({
   const [history, setHistory] = React.useState(null);
 
   const periodConflicts = activePeriodConflicts(rows, form);
+  const onRolesLoadedRef = React.useRef(onRolesLoaded);
+  React.useEffect(() => {
+    onRolesLoadedRef.current = onRolesLoaded;
+  }, [onRolesLoaded]);
+
+  const abortRef = React.useRef(null);
+  const inFlightRef = React.useRef(false);
 
   const load = React.useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError('');
     try {
       const [configs, roleRows] = await Promise.all([
-        api.get('/commissions/configs/rules'),
-        api.get('/commissions/configs/roles'),
+        api.get('/commissions/configs/rules', { signal: controller.signal }),
+        api.get('/commissions/configs/roles', { signal: controller.signal }),
       ]);
-      const loadedRows = unwrap(configs) || [];
-      const loadedRoles = unwrap(roleRows) || [];
+      if (controller.signal.aborted) return;
+      const rawRows = unwrap(configs);
+      const loadedRows = Array.isArray(rawRows)
+        ? rawRows
+        : Array.isArray(rawRows?.items)
+          ? rawRows.items
+          : [];
+      const rawRoles = unwrap(roleRows);
+      const loadedRoles = Array.isArray(rawRoles)
+        ? rawRoles
+        : Array.isArray(rawRoles?.items)
+          ? rawRoles.items
+          : [];
       setRows(loadedRows);
-      if (onRolesLoaded) onRolesLoaded(loadedRoles);
+      if (onRolesLoadedRef.current) {
+        onRolesLoadedRef.current(loadedRoles);
+      }
     } catch (e) {
-      setError(hrmError(e));
+      if (!controller.signal.aborted && e?.name !== 'CanceledError' && e?.code !== 'ERR_CANCELED') {
+        setError(hrmError(e));
+      }
     } finally {
-      setLoading(false);
+      inFlightRef.current = false;
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  }, [onRolesLoaded]);
+  }, []);
 
   React.useEffect(() => {
     setManage(sessionCanAction('COMMISSION', 'MANAGE'));
     load();
+    return () => {
+      abortRef.current?.abort();
+      inFlightRef.current = false;
+    };
   }, [load]);
 
   const set = (key, value) => setForm((curr) => ({ ...curr, [key]: value }));
