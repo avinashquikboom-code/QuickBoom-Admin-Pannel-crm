@@ -839,6 +839,22 @@ export function MetaTemplatesAll() {
         </div>
       )}
 
+      {/* ── Meta Section Top Tabs (WhatsApp Templates | Inbox) ─────── */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+        <Link
+          href="/admin/sections/meta-templates"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm"
+        >
+          WhatsApp Templates
+        </Link>
+        <Link
+          href="/admin/sections/meta-inbox"
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+        >
+          Inbox
+        </Link>
+      </div>
+
       {/* ── Navigation Tabs & Filter Toolbar ──────────────────────── */}
       <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
         {/* Navigation Tabs */}
