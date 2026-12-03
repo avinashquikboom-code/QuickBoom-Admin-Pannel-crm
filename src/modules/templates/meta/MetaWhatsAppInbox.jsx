@@ -24,6 +24,8 @@ import {
   Lock,
   Unlock,
   MessageSquare,
+  Smile,
+  Phone,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
@@ -38,6 +40,7 @@ import {
   assignInboxConversation,
   updateInboxStatus,
   linkInboxCrm,
+  getInboxConnection,
   listApprovedInboxTemplates,
   searchInboxCrm,
   uploadInboxMedia,
@@ -111,6 +114,8 @@ export function MetaWhatsAppInbox() {
   const [templateSearch, setTemplateSearch] = React.useState('');
 
   const [employees, setEmployees] = React.useState([]);
+  const [connection, setConnection] = React.useState(null);
+  const [emojiOpen, setEmojiOpen] = React.useState(false);
   const [newChatOpen, setNewChatOpen] = React.useState(false);
   const [newChatPhone, setNewChatPhone] = React.useState('');
   const [newChatName, setNewChatName] = React.useState('');
@@ -170,9 +175,14 @@ export function MetaWhatsAppInbox() {
   }, [loadList]);
 
   React.useEffect(() => {
-    Promise.allSettled([listApprovedInboxTemplates(), listInboxEmployees()]).then(([tplRes, empRes]) => {
+    Promise.allSettled([
+      listApprovedInboxTemplates(),
+      listInboxEmployees(),
+      getInboxConnection(),
+    ]).then(([tplRes, empRes, connRes]) => {
       if (tplRes.status === 'fulfilled') setApprovedTemplates(tplRes.value || []);
       if (empRes.status === 'fulfilled') setEmployees(empRes.value || []);
+      if (connRes.status === 'fulfilled') setConnection(connRes.value || null);
     });
   }, []);
 
@@ -471,6 +481,42 @@ export function MetaWhatsAppInbox() {
           </Button>
         </div>
       </div>
+
+      {/* Connected WhatsApp Business Number Bar */}
+      {connection && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs shadow-2xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+              <Phone className="size-3.5 text-[#16A34A]" />
+              {connection.businessName || 'WhatsApp Business'}
+            </span>
+            {connection.displayPhoneNumber && (
+              <span className="text-slate-600 font-medium">
+                Number: {connection.displayPhoneNumber}
+              </span>
+            )}
+            {connection.wabaId && (
+              <span className="text-slate-500">
+                WABA ID: <span className="font-mono text-slate-700">{connection.wabaId}</span>
+              </span>
+            )}
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              connection.connected
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-rose-50 text-rose-700 border border-rose-200'
+            }`}
+          >
+            <span
+              className={`size-1.5 rounded-full ${
+                connection.connected ? 'bg-emerald-500' : 'bg-rose-500'
+              }`}
+            />
+            {connection.connected ? 'Connected' : 'Not Connected'}
+          </span>
+        </div>
+      )}
 
       {/* Responsive 3-Pane WhatsApp Business Inbox */}
       <div className="grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden min-h-[640px] lg:h-[calc(100vh-220px)]">
@@ -1008,17 +1054,47 @@ export function MetaWhatsAppInbox() {
                     )}
 
                     {messageType !== 'audio' ? (
-                      <Input
-                        value={composerText}
-                        onChange={(e) => setComposerText(e.target.value)}
-                        placeholder={
-                          messageType === 'text'
-                            ? 'Type a WhatsApp reply...'
-                            : `Add optional ${messageType} caption...`
-                        }
-                        className="h-10 flex-1 text-sm border-slate-200"
-                        disabled={sending}
-                      />
+                      <div className="relative flex-1 flex items-center gap-1.5">
+                        {emojiOpen && (
+                          <div className="absolute bottom-12 left-0 z-20 flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-lg w-60">
+                            {['😀', '🙏', '👍', '🎉', '✅', '📞', '📄', '💼', '🚀', '❤️', '👋', '✨'].map((em) => (
+                              <button
+                                key={em}
+                                type="button"
+                                onClick={() => {
+                                  setComposerText((prev) => `${prev}${em}`);
+                                  setEmojiOpen(false);
+                                }}
+                                className="size-8 rounded-lg hover:bg-slate-100 text-base flex items-center justify-center"
+                              >
+                                {em}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={sending}
+                          onClick={() => setEmojiOpen((v) => !v)}
+                          className="h-10 px-2.5 shrink-0"
+                          title="Insert emoji"
+                        >
+                          <Smile className="size-4 text-slate-600" />
+                        </Button>
+                        <Input
+                          value={composerText}
+                          onChange={(e) => setComposerText(e.target.value)}
+                          placeholder={
+                            messageType === 'text'
+                              ? 'Type a WhatsApp reply...'
+                              : `Add optional ${messageType} caption...`
+                          }
+                          className="h-10 flex-1 text-sm border-slate-200"
+                          disabled={sending}
+                        />
+                      </div>
                     ) : (
                       <div className="flex-1 text-xs text-slate-500 px-2">
                         {attachment
