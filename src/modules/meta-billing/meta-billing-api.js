@@ -37,6 +37,9 @@ export const loadAdsBilling = (businessId) =>
 export const syncMetaBusinessConnection = (connectionId) =>
   api.post(`/admin/integrations/meta-billing/connections/${connectionId}/sync`).then(unwrap);
 
+export const syncAllMetaBillingConnections = () =>
+  api.post('/admin/integrations/meta-billing/sync').then(unwrap);
+
 export const disconnectMetaBusinessConnection = (connectionId) =>
   api.delete(`/admin/integrations/meta-billing/connections/${connectionId}`).then(unwrap);
 
