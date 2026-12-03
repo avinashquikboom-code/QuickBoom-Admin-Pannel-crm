@@ -450,10 +450,11 @@ export default function CustomersRoute() {
           },
           {
             header: 'Plan',
-            className: 'min-w-[150px]',
+            className: 'min-w-[180px]',
             cell: (row) => {
-              const planName = row.planName || row.plan || row.currentSubscription?.plan?.name;
+              const planName = row.planName || row.plan || row.currentSubscription?.plan?.name || row.currentSubscription?.planName;
               const subStatus = String(row.subscriptionStatus || row.currentSubscription?.status || '').toUpperCase();
+              const paymentStatus = String(row.paymentStatus || row.currentSubscription?.paymentStatus || '').toUpperCase();
               if (!planName || planName === 'Not Purchased' || subStatus === 'NOT_PURCHASED') {
                 return (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-500">
@@ -463,15 +464,21 @@ export default function CustomersRoute() {
                 );
               }
               const isExpired = subStatus === 'EXPIRED';
-              const isCancelled = subStatus === 'CANCELLED';
+              const isCancelled = subStatus === 'CANCELLED' || subStatus === 'CANCELED';
               const isActive = subStatus === 'ACTIVE';
+              const isPartiallyPaid = paymentStatus === 'PARTIALLY_PAID';
+              const isPaid = paymentStatus === 'PAID';
+              const isPendingPayment = !isExpired && !isCancelled && (subStatus === 'PENDING' || paymentStatus === 'PENDING');
 
               let badgeStyle = 'bg-slate-50 text-slate-700 border-slate-200';
               let dotStyle = 'bg-slate-400';
-              if (isActive) {
+              if (isActive && isPartiallyPaid) {
+                badgeStyle = 'bg-sky-50 text-sky-800 border-sky-200';
+                dotStyle = 'bg-sky-500';
+              } else if (isActive) {
                 badgeStyle = 'bg-emerald-50 text-emerald-800 border-emerald-200';
                 dotStyle = 'bg-emerald-500';
-              } else if (isExpired) {
+              } else if (isExpired || isPendingPayment) {
                 badgeStyle = 'bg-amber-50 text-amber-800 border-amber-200';
                 dotStyle = 'bg-amber-500';
               } else if (isCancelled) {
@@ -479,20 +486,47 @@ export default function CustomersRoute() {
                 dotStyle = 'bg-rose-500';
               }
 
+              const statusTag = isExpired
+                ? 'Expired'
+                : isCancelled
+                ? 'Cancelled'
+                : isPartiallyPaid
+                ? 'PARTIALLY PAID'
+                : isPaid
+                ? 'PAID'
+                : isPendingPayment
+                ? 'PAYMENT PENDING'
+                : null;
+
               return (
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold max-w-[160px] truncate',
-                    badgeStyle
-                  )}
-                  title={planName}
-                >
-                  <span className={cn('size-1.5 rounded-full shrink-0', dotStyle)} />
-                  <span className="truncate">
-                    {planName}
-                    {isExpired ? ' (Expired)' : isCancelled ? ' (Cancelled)' : ''}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold max-w-[170px] truncate',
+                      badgeStyle
+                    )}
+                    title={statusTag ? `${planName} • ${statusTag}` : planName}
+                  >
+                    <span className={cn('size-1.5 rounded-full shrink-0', dotStyle)} />
+                    <span className="truncate">{planName}</span>
                   </span>
-                </span>
+                  {statusTag && (
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide',
+                        isPartiallyPaid
+                          ? 'bg-sky-100 text-sky-800'
+                          : isPaid
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : isCancelled
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-amber-100 text-amber-800'
+                      )}
+                    >
+                      {statusTag}
+                    </span>
+                  )}
+                </div>
               );
             },
           },
