@@ -149,6 +149,7 @@ export const influencerNavigation = [
 export const settingsNavigation = [
     { name: 'General Settings', href: '/admin/settings', icon: faGear, matchExact: true },
     { name: 'Integrations', href: '/admin/settings/integrations', icon: faBolt },
+    { name: 'Meta Billing & Payments', href: '/admin/settings/integrations/meta-billing', icon: faCreditCard },
     { name: 'Google Maps Management', href: '/admin/settings/google-maps', icon: faLocationDot },
     { name: 'Data Management', href: '/admin/settings/data-management', icon: faTrash },
     { name: 'Commission Settings', href: '/admin/settings/commissions', icon: faCreditCard },

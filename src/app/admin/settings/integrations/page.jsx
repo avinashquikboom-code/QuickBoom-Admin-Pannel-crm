@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -511,6 +512,16 @@ export default function IntegrationsPage() {
         description="Manage and configure third-party services connected to QB Suite."
         actions={
           <div className="flex items-center gap-2.5">
+            <Link href="/admin/settings/integrations/meta-billing">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 px-3 text-xs font-semibold border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-2xs"
+              >
+                <CreditCard className="mr-1.5 size-3.5 text-[#20C466]" />
+                Meta Billing & Payments
+              </Button>
+            </Link>
             <Button
               variant="outline"
               size="sm"
