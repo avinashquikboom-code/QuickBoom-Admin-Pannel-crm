@@ -158,6 +158,7 @@ function downloadCsv(rows) {
     'Email',
     'Source',
     'Priority',
+    'Created By',
     'Assigned',
     'Status',
     'Created',
@@ -171,6 +172,7 @@ function downloadCsv(rows) {
       row.email || '',
       row.source || '',
       row.priority || '',
+      row.createdByName || personName(row.createdBy) || row.employeeName || '',
       personName(row.assignedTo || row.employee),
       row.status || '',
       String(row.createdAt || '').slice(0, 10),
@@ -1278,7 +1280,10 @@ export default function LeadsRoute() {
                     </span>
                   </th>
 
-                  {/* Column 10: Assigned Employee */}
+                  {/* Column 10: Created By */}
+                  <th className="py-3 px-3 min-w-[130px]">Created By</th>
+
+                  {/* Column 11: Assigned Employee */}
                   <th
                     className="py-3 px-3 cursor-pointer hover:text-slate-900 transition-colors min-w-[130px]"
                     onClick={() => handleSort('assigned')}
@@ -1342,6 +1347,11 @@ export default function LeadsRoute() {
               <tbody className="divide-y divide-slate-100">
                 {sortedRows.map((row) => {
                   const isRowSelected = selectedIds.includes(row.id);
+                  const createdByName =
+                    row.createdByName ||
+                    personName(row.createdBy) ||
+                    row.employeeName ||
+                    '';
                   const assignedName = personName(row.assignedTo || row.employee);
                   const assignedInitial = (assignedName || 'U')[0]?.toUpperCase();
 
@@ -1462,6 +1472,25 @@ export default function LeadsRoute() {
                       </td>
 
                       {/* 10. Assigned Employee */}
+                      {/* 10. Created By */}
+                      <td className="py-3 px-3">
+                        {createdByName ? (
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-slate-700 text-xs max-w-[130px]" title={createdByName}>
+                              {createdByName}
+                            </p>
+                            {row.createdFrom ? (
+                              <span className="text-[10px] text-slate-400">
+                                {String(row.createdFrom).replace(/_/g, ' ')}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-slate-300 text-xs">—</span>
+                        )}
+                      </td>
+
+                      {/* 11. Assigned Employee */}
                       <td className="py-3 px-3">
                         <div
                           className={cn(
