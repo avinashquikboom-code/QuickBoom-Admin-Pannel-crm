@@ -28,6 +28,7 @@ import {
   Calendar,
   Building,
   Coins,
+  Trash2,
 } from 'lucide-react';
 
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -36,6 +37,7 @@ import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { Label } from '@/components/common/Label';
 import { TruncatedText } from '@/components/common/TruncatedText';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { FormDrawer } from '@/components/common/drawers/FormDrawer';
 import {
   Select,
@@ -54,6 +56,7 @@ import {
   saveEmployeeCommission,
   sessionCan,
   updateCommissionStatus,
+  deleteCommission,
 } from '@/modules/hrm/hrm-api';
 import CommissionWalletPage from '@/app/admin/hrm/commission-wallet/page';
 import { RoleCommissionConfigurationsCard } from '@/components/commission/RoleCommissionConfigurationsCard';
@@ -144,6 +147,8 @@ export default function CommissionsPage() {
   const [pageSize, setPageSize] = React.useState(10);
   const [pagination, setPagination] = React.useState({ total: 0, totalPages: 1 });
   const [refresh, setRefresh] = React.useState(0);
+  const [deleteTarget, setDeleteTarget] = React.useState(null);
+  const [deleting, setDeleting] = React.useState(false);
 
   // Designation Rates state & inline edits
   const [designationSearch, setDesignationSearch] = React.useState('');
@@ -267,6 +272,22 @@ export default function CommissionsPage() {
       setRefresh((v) => v + 1);
     } catch (err) {
       toast.error(hrmError(err));
+    }
+  };
+
+  // Handle Commission Record Deletion
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await deleteCommission(deleteTarget.id);
+      toast.success(`Commission #${deleteTarget.id} deleted successfully`);
+      setDeleteTarget(null);
+      setRefresh((v) => v + 1);
+    } catch (err) {
+      toast.error(hrmError(err));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -1028,6 +1049,21 @@ export default function CommissionsPage() {
                                       Cancel
                                     </Button>
                                   )}
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={row.status === 'PAID'}
+                                    title={
+                                      row.status === 'PAID'
+                                        ? 'Paid commission records cannot be deleted; use a reversal or adjustment workflow.'
+                                        : 'Delete commission record'
+                                    }
+                                    onClick={() => setDeleteTarget(row)}
+                                    className="h-7 px-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-40 text-[11px] inline-flex items-center gap-1"
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                    Delete
+                                  </Button>
                                 </div>
                               )}
                             </td>
@@ -1083,7 +1119,7 @@ export default function CommissionsPage() {
                           </div>
                         </div>
 
-                        {canManage && (row.status === 'PENDING' || row.status === 'APPROVED') && (
+                        {canManage && (
                           <div className="flex items-center justify-end gap-2 pt-1">
                             {row.status === 'PENDING' && (
                               <Button
@@ -1103,6 +1139,21 @@ export default function CommissionsPage() {
                                 Mark Paid
                               </Button>
                             )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={row.status === 'PAID'}
+                              title={
+                                row.status === 'PAID'
+                                  ? 'Paid commission records cannot be deleted; use a reversal or adjustment workflow.'
+                                  : 'Delete commission record'
+                              }
+                              onClick={() => setDeleteTarget(row)}
+                              className="h-7 px-2.5 rounded-lg text-rose-600 hover:bg-rose-50 disabled:opacity-40 text-xs font-medium inline-flex items-center gap-1"
+                            >
+                              <Trash2 className="size-3.5" />
+                              Delete
+                            </Button>
                           </div>
                         )}
                       </div>
@@ -1777,6 +1828,51 @@ export default function CommissionsPage() {
           </div>
         </div>
       </FormDrawer>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+        title="Delete Commission Record?"
+        description="Are you sure you want to delete this commission record? This action will remove it from the relevant commission views."
+        details={
+          deleteTarget ? (
+            <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Employee</span>
+                <span className="font-semibold text-slate-900">
+                  {`${deleteTarget.employee?.firstName || ''} ${deleteTarget.employee?.lastName || ''}`.trim() ||
+                    deleteTarget.employee?.name ||
+                    'Staff Member'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Order / Lead Ref</span>
+                <span className="font-medium text-slate-800">
+                  {deleteTarget.orderId ||
+                    deleteTarget.purchase?.orderNumber ||
+                    (deleteTarget.leadId ? `LEAD-${deleteTarget.leadId}` : `#${deleteTarget.id}`)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Commission Amount</span>
+                <span className="font-bold text-[#16A34A]">{inr(deleteTarget.commissionAmount)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Current Status</span>
+                <span className="font-semibold text-slate-800">{deleteTarget.status}</span>
+              </div>
+            </div>
+          ) : null
+        }
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        variant="destructive"
+        loading={deleting}
+        closeOnConfirm={false}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

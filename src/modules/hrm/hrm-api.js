@@ -742,6 +742,10 @@ export function updateCommissionStatus(id, status, notes) {
   return api.patch(`/commissions/${id}/status`, { status, notes: notes || undefined });
 }
 
+export function deleteCommission(id, reason) {
+  return api.delete(`/commissions/${id}`, { data: reason ? { reason } : undefined });
+}
+
 export async function loadCommissionConfigs() {
   const [designations, employees] = await Promise.allSettled([
     api.get('/commissions/configs/designations'),
