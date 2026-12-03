@@ -19,7 +19,7 @@ export function formatSyncTime(value) {
 
 export function formatMoney(amount, currency = 'INR') {
   if (amount === null || amount === undefined || Number.isNaN(Number(amount))) {
-    return 'Not exposed by Meta API';
+    return 'Not Available';
   }
   try {
     return new Intl.NumberFormat('en-IN', {

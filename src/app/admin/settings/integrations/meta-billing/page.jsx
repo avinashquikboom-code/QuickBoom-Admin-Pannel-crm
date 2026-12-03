@@ -13,6 +13,7 @@ import {
   loadMetaBillingOverview,
   loadMetaManualPayments,
   loadWhatsAppBilling,
+  syncAllMetaBillingConnections,
   syncMetaBusinessConnection,
 } from '@/modules/meta-billing/meta-billing-api';
 import { suiteError } from '@/modules/suite/suite-api';
@@ -66,6 +67,9 @@ export default function MetaBillingPaymentsPage() {
       setWhatsappData(wa);
       setAdsData(ads);
       setPayments(Array.isArray(pay) ? pay : []);
+      if (ov?.bootstrapError) {
+        setErrorMessage(`Meta sync notice: ${ov.bootstrapError}`);
+      }
     } catch (err) {
       if (err?.response?.status === 403) {
         setPermissionDenied(true);
@@ -82,6 +86,22 @@ export default function MetaBillingPaymentsPage() {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
     const state = params.get('state');
+    const oauthError =
+      params.get('error_description') ||
+      params.get('error_reason') ||
+      params.get('error');
+
+    if (oauthError) {
+      setErrorMessage(`Meta OAuth failed: ${oauthError}`);
+      toast({
+        title: 'Meta OAuth failed',
+        description: oauthError,
+        variant: 'destructive',
+      });
+      window.history.replaceState({}, '', window.location.pathname);
+      loadAll(false);
+      return;
+    }
 
     if (code && state) {
       const redirectUri = `${window.location.origin}${window.location.pathname}`;
@@ -96,9 +116,11 @@ export default function MetaBillingPaymentsPage() {
           });
         })
         .catch((err) => {
+          const msg = suiteError(err);
+          setErrorMessage(`Meta OAuth failed: ${msg}`);
           toast({
             title: 'Meta OAuth failed',
-            description: suiteError(err),
+            description: msg,
             variant: 'destructive',
           });
         })
@@ -129,6 +151,46 @@ export default function MetaBillingPaymentsPage() {
         variant: 'destructive',
       });
       setConnecting(false);
+    }
+  }
+
+  async function handleRefreshSync() {
+    setRefreshing(true);
+    setErrorMessage('');
+    try {
+      const syncRes = await syncAllMetaBillingConnections();
+      if (syncRes?.status === 'SYNC_COMPLETED') {
+        toast({
+          title: 'Sync completed',
+          description: `Synchronized ${syncRes.syncedCount} Meta Business connection(s).`,
+        });
+      } else if (syncRes?.status === 'PARTIAL_FAILURE') {
+        const firstErr = syncRes?.errors?.[0]?.message || 'Some accounts failed to sync.';
+        setErrorMessage(`Partial sync failure: ${firstErr}`);
+        toast({
+          title: 'Partial synchronization failure',
+          description: firstErr,
+          variant: 'destructive',
+        });
+      } else if (syncRes?.status === 'FAILED') {
+        const firstErr = syncRes?.errors?.[0]?.message || 'Meta synchronization failed.';
+        setErrorMessage(firstErr);
+        toast({
+          title: 'Synchronization failed',
+          description: firstErr,
+          variant: 'destructive',
+        });
+      }
+      await loadAll(true);
+    } catch (err) {
+      const msg = suiteError(err);
+      setErrorMessage(msg);
+      toast({
+        title: 'Refresh failed',
+        description: msg,
+        variant: 'destructive',
+      });
+      setRefreshing(false);
     }
   }
 
@@ -233,7 +295,7 @@ export default function MetaBillingPaymentsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => loadAll(true)}
+            onClick={handleRefreshSync}
             disabled={loading || refreshing}
             className="h-9 px-3 text-xs font-semibold border-slate-200 bg-white text-slate-700"
           >

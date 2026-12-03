@@ -193,7 +193,7 @@ export function AdsBillingSection({
                     <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
                       <p className="text-slate-500">Outstanding Amount</p>
                       <p className="mt-1 font-bold text-slate-900">
-                        {formatMoney(ad.outstandingAmount ?? 0, ad.currency)}
+                        {formatMoney(ad.outstandingAmount, ad.currency)}
                       </p>
                     </div>
 
