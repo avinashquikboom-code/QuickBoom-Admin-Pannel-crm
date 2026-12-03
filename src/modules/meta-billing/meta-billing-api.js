@@ -7,10 +7,14 @@ function unwrap(res) {
   return res;
 }
 
-export const getMetaBillingOAuthUrl = (redirectUri) =>
+export const getMetaBillingOAuthUrl = (redirectUri, options = {}) =>
   api
     .get('/admin/integrations/meta-billing/oauth/url', {
-      params: redirectUri ? { redirectUri } : undefined,
+      params: {
+        ...(redirectUri ? { redirectUri } : {}),
+        ...(options?.reauthorize ? { reauthorize: 'true' } : {}),
+        ...(options?.connectionId ? { connectionId: options.connectionId } : {}),
+      },
     })
     .then(unwrap);
 
