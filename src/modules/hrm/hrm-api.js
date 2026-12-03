@@ -121,6 +121,26 @@ export async function activateEmployee(id) {
   return res?.data || res;
 }
 
+export async function setEmployeePassword(id, payload) {
+  const res = await api.post(`/employees/${id}/set-password`, payload);
+  return res?.data || res;
+}
+
+export async function resetEmployeePassword(id, payload) {
+  const res = await api.post(`/employees/${id}/reset-password`, payload);
+  return res?.data || res;
+}
+
+export async function setEmployeeForcePasswordChange(id, forcePasswordChange) {
+  const res = await api.patch(`/employees/${id}/force-password-change`, { forcePasswordChange });
+  return res?.data || res;
+}
+
+export async function loadEmployeeAccountStatus(id) {
+  const res = await api.get(`/employees/${id}/account-status`);
+  return res?.data?.data || res?.data || res;
+}
+
 export async function loadLiveDashboard(date, period) {
   const params = {};
   if (date) params.date = date;
