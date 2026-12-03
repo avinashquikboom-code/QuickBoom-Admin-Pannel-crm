@@ -62,23 +62,53 @@ export function showStageDeliveryNotice(payload) {
   const whatsapp = notice('WhatsApp', payload?.whatsappNotification);
   if (!email && !whatsapp) return;
 
-  const bothSkipped = email && whatsapp && email.status === 'SKIPPED' && whatsapp.status === 'SKIPPED' && email.detail.startsWith('No template') && whatsapp.detail.startsWith('No template');
-  const key = bothSkipped ? 'both-skipped' : `${whatsapp?.status}:${whatsapp?.detail}|${email?.status}:${email?.detail}`;
+  const items = [whatsapp, email].filter(Boolean);
+  const isPending = items.some((item) => item.tone === 'pending');
+  const hasFailure = items.some((item) => item.tone === 'failed');
+  const hasSent = items.some((item) => item.tone === 'sent');
+  const bothSkipped =
+    email &&
+    whatsapp &&
+    email.status === 'SKIPPED' &&
+    whatsapp.status === 'SKIPPED';
+
+  const labelText = isPending
+    ? 'Sending...'
+    : hasFailure
+      ? items.find((i) => i.tone === 'failed')?.detail || 'Delivery failed.'
+      : hasSent
+        ? 'Notification sent'
+        : bothSkipped
+          ? 'No channel configured'
+          : 'Processed';
+
+  const key = `${isPending ? 'pending' : hasFailure ? 'failed' : 'done'}:${labelText}`;
   if (visibleKey === key) return;
   visibleKey = key;
 
-  toast.custom((current) => (
-    <div className="w-[min(420px,calc(100vw-32px))] rounded-2xl bg-[#0F172A] px-4 py-3 text-white shadow-xl">
-      <div className="mb-1 flex items-center justify-between gap-3">
-        <p className="text-sm font-bold">Message Delivery</p>
-        <button type="button" className="text-xs text-slate-300" onClick={() => { visibleKey = ''; toast.dismiss(current.id); }}>Close</button>
+  toast.custom(
+    (current) => (
+      <div className="inline-flex items-center gap-2 rounded-full border border-[#E2E8E5] bg-white px-3.5 py-2 text-xs font-medium text-slate-800 shadow-md">
+        {isPending ? (
+          <span className="size-3.5 animate-spin rounded-full border-2 border-[#20C466] border-t-transparent" />
+        ) : (
+          <span
+            className="size-2 rounded-full"
+            style={{
+              backgroundColor: hasFailure ? '#DC2626' : hasSent ? '#20C466' : '#64748B',
+            }}
+          />
+        )}
+        <span>{labelText}</span>
       </div>
-      {bothSkipped ? <p className="text-sm text-slate-200">Messages skipped: No channel is configured for this stage.</p> : null}
-      {!bothSkipped && [whatsapp, email].filter(Boolean).map((item) => (
-        <p key={item.label} className="mt-1 text-sm leading-snug" style={{ color: toneColor[item.tone] }}>
-          {item.label}: {item.status} – {item.detail}
-        </p>
-      ))}
-    </div>
-  ), { id: `stage-delivery-${key}`, duration: 5000 });
+    ),
+    {
+      id: 'stage-delivery-loader',
+      duration: isPending ? 4000 : 2200,
+    },
+  );
+
+  setTimeout(() => {
+    if (visibleKey === key) visibleKey = '';
+  }, isPending ? 4000 : 2200);
 }
