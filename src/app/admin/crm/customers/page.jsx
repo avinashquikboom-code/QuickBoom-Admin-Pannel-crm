@@ -307,11 +307,11 @@ export default function CustomersRoute() {
         filters={[
           {
             key: 'status',
-            label: 'All categories',
+            label: 'All Customers',
             options: [
-              { value: '', label: 'All categories' },
-              { value: 'ACTIVE', label: 'Active (Plan)' },
-              { value: 'INACTIVE', label: 'Inactive (Won)' },
+              { value: '', label: 'All Customers' },
+              { value: 'ACTIVE', label: 'Active' },
+              { value: 'INACTIVE', label: 'Inactive' },
             ],
           },
           {
@@ -501,6 +501,16 @@ export default function CustomersRoute() {
             className: 'min-w-[110px]',
             cell: (row) => (
               <StatusBadge status={String(row.customerStatus || 'inactive').toLowerCase()} />
+            ),
+          },
+          {
+            header: 'Created',
+            accessorKey: 'createdAt',
+            className: 'min-w-[110px]',
+            cell: (row) => (
+              <span className="text-xs text-slate-500">
+                {row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '—'}
+              </span>
             ),
           },
         ]}
