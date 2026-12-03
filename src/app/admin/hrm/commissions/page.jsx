@@ -56,6 +56,10 @@ import {
   updateCommissionStatus,
 } from '@/modules/hrm/hrm-api';
 import CommissionWalletPage from '@/app/admin/hrm/commission-wallet/page';
+import { RoleCommissionConfigurationsCard } from '@/components/commission/RoleCommissionConfigurationsCard';
+import { DesignationCommissionSettingsCard } from '@/components/commission/DesignationCommissionSettingsCard';
+import { PreviewCommissionCard } from '@/components/commission/PreviewCommissionCard';
+import api from '../../../../../lib/api';
 
 const inr = (value) =>
   new Intl.NumberFormat('en-IN', {
@@ -80,8 +84,38 @@ function formatDate(dateStr) {
 }
 
 export default function CommissionsPage() {
-  // Navigation Tabs: 'ledger' | 'rules' | 'wallet'
+  // Navigation Tabs: 'ledger' | 'configurations' | 'settings' | 'rules' | 'wallet'
   const [activeTab, setActiveTab] = React.useState('ledger');
+  const [commissionRoles, setCommissionRoles] = React.useState([]);
+
+  const handleCommissionRolesLoaded = React.useCallback((loaded) => {
+    setCommissionRoles(Array.isArray(loaded) ? loaded : []);
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    if (tabParam && ['ledger', 'configurations', 'settings', 'rules', 'wallet'].includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (activeTab !== 'settings' || commissionRoles.length > 0) return;
+    let mounted = true;
+    api
+      .get('/commissions/configs/roles')
+      .then((res) => {
+        if (mounted) {
+          const data = res?.data ?? res;
+          setCommissionRoles(Array.isArray(data) ? data : []);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [activeTab, commissionRoles.length]);
 
   // Commissions Data State
   const [rows, setRows] = React.useState([]);
@@ -452,6 +486,22 @@ export default function CommissionsPage() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('configurations')}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-4 py-2 text-xs font-semibold text-slate-600 shadow-2xs hover:bg-slate-50"
+          >
+            <ShieldCheck className="size-3.5 text-slate-400" />
+            <span>Commission Configurations</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-4 py-2 text-xs font-semibold text-slate-600 shadow-2xs hover:bg-slate-50"
+          >
+            <BadgePercent className="size-3.5 text-slate-400" />
+            <span>Commission Settings</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('rules')}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-4 py-2 text-xs font-semibold text-slate-600 shadow-2xs hover:bg-slate-50"
           >
@@ -530,6 +580,32 @@ export default function CommissionsPage() {
             >
               {pagination.total || rows.length}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('configurations')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer ${
+              activeTab === 'configurations'
+                ? 'bg-[#16A34A] text-white shadow-xs'
+                : 'border border-slate-200/90 bg-white text-slate-600 shadow-2xs hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <ShieldCheck className="size-3.5" />
+            <span>Commission Configurations</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer ${
+              activeTab === 'settings'
+                ? 'bg-[#16A34A] text-white shadow-xs'
+                : 'border border-slate-200/90 bg-white text-slate-600 shadow-2xs hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <BadgePercent className="size-3.5" />
+            <span>Commission Settings</span>
           </button>
 
           <button
@@ -645,6 +721,23 @@ export default function CommissionsPage() {
       </div>
 
       {/* ── 4. TAB 1: TRANSACTIONS LEDGER & FILTERS ─────────────────────────── */}
+      {activeTab === 'configurations' && (
+        <div className="space-y-5 sm:space-y-6 min-w-0">
+          <RoleCommissionConfigurationsCard
+            roles={commissionRoles}
+            onRolesLoaded={handleCommissionRolesLoaded}
+          />
+          <PreviewCommissionCard roles={commissionRoles} />
+        </div>
+      )}
+
+      {activeTab === 'settings' && (
+        <div className="space-y-5 sm:space-y-6 min-w-0">
+          <DesignationCommissionSettingsCard />
+          <PreviewCommissionCard roles={commissionRoles} />
+        </div>
+      )}
+
       {activeTab === 'ledger' && (
         <div className="space-y-4">
           {/* Segmented Status Filter Tabs */}

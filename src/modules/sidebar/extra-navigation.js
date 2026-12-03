@@ -152,6 +152,5 @@ export const settingsNavigation = [
     { name: 'Meta Billing & Payments', href: '/admin/settings/integrations/meta-billing', icon: faCreditCard },
     { name: 'Google Maps Management', href: '/admin/settings/google-maps', icon: faLocationDot },
     { name: 'Data Management', href: '/admin/settings/data-management', icon: faTrash },
-    { name: 'Commission Settings', href: '/admin/settings/commissions', icon: faCreditCard },
     { name: 'Activity Logs', href: '/admin/settings/activity-logs', icon: faChartBar },
 ];

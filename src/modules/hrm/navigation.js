@@ -71,7 +71,7 @@ export const navigation = [
                 { name: 'Target Salary', href: '/admin/hrm/salary-targets', icon: faBullseye },
                 { name: 'Loans', href: '/admin/hrm/loans', icon: faSackDollar },
                 { name: 'Shifts', href: '/admin/hrm/shifts', icon: faClock },
-                { name: 'Commissions', href: '/admin/hrm/commissions', icon: faPercent },
+                { name: 'Commission', href: '/admin/hrm/commissions', icon: faPercent },
             ],
         },
     ];

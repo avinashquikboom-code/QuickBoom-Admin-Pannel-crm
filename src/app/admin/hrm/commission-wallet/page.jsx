@@ -366,7 +366,7 @@ export default function CommissionWalletPage() {
               />
               <span>Refresh</span>
             </Button>
-            <Link href="/admin/settings/commissions">
+            <Link href="/admin/hrm/commissions?tab=configurations">
               <Button
                 variant="outline"
                 size="sm"
@@ -975,7 +975,7 @@ export default function CommissionWalletPage() {
             </div>
           </div>
 
-          <Link href="/admin/settings/commissions" className="shrink-0">
+          <Link href="/admin/hrm/commissions?tab=configurations" className="shrink-0">
             <Button
               variant="outline"
               size="sm"
