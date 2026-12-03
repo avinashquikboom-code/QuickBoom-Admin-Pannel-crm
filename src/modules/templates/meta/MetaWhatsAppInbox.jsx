@@ -99,6 +99,9 @@ export function MetaWhatsAppInbox() {
   const [showDetails, setShowDetails] = React.useState(true);
 
   const [composerText, setComposerText] = React.useState('');
+  const [messageType, setMessageType] = React.useState('text'); // 'text' | 'template' | 'image' | 'document' | 'video' | 'audio'
+  const [selectedTemplateId, setSelectedTemplateId] = React.useState('');
+  const [templateVars, setTemplateVars] = React.useState({});
   const [attachment, setAttachment] = React.useState(null);
   const [uploadingMedia, setUploadingMedia] = React.useState(false);
   const [sending, setSending] = React.useState(false);
@@ -191,20 +194,88 @@ export function MetaWhatsAppInbox() {
     return () => clearInterval(interval);
   }, [loadList, loadDetail, selectedId]);
 
+  React.useEffect(() => {
+    if (!activeConv) return;
+    if (!activeConv.isWindowOpen) {
+      setMessageType('template');
+      setAttachment(null);
+    } else if (messageType === 'template' && activeConv.id !== selectedId) {
+      setMessageType('text');
+    }
+  }, [activeConv?.id, activeConv?.isWindowOpen]);
+
+  const MESSAGE_TYPE_OPTIONS = [
+    { value: 'text', label: 'Text Message', requiresWindow: true },
+    { value: 'template', label: 'WhatsApp Template', requiresWindow: false },
+    { value: 'image', label: 'Image', requiresWindow: true },
+    { value: 'document', label: 'Document', requiresWindow: true },
+    { value: 'video', label: 'Video', requiresWindow: true },
+    { value: 'audio', label: 'Audio', requiresWindow: true },
+  ];
+
+  const ACCEPT_BY_TYPE = {
+    image: 'image/jpeg,image/png,image/webp',
+    document: 'application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    video: 'video/mp4',
+    audio: 'audio/mpeg,audio/ogg,audio/mp4',
+  };
+
+  const selectedTemplate = React.useMemo(
+    () => approvedTemplates.find((t) => String(t.id) === String(selectedTemplateId)) || null,
+    [approvedTemplates, selectedTemplateId],
+  );
+
+  const templateVarIndexes = React.useMemo(() => {
+    if (!selectedTemplate) return [];
+    const text = `${selectedTemplate.headerType === 'TEXT' ? selectedTemplate.headerContent || '' : ''} ${selectedTemplate.body || ''}`;
+    const matches = [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+    const maxIdx = Math.max(0, ...matches, Array.isArray(selectedTemplate.variables) ? selectedTemplate.variables.length : 0);
+    return Array.from({ length: maxIdx }, (_, i) => i + 1);
+  }, [selectedTemplate]);
+
+  const renderTemplatePreview = (tpl, varsMap) => {
+    if (!tpl) return '';
+    let out = String(tpl.body || '');
+    for (const idx of templateVarIndexes) {
+      const val = String(varsMap[idx] || '').trim();
+      out = out.replaceAll(`{{${idx}}}`, val || `{{${idx}}}`);
+    }
+    return out;
+  };
+
   const handleSend = async (e) => {
     e?.preventDefault();
     if (!activeConv || sending) return;
-    if (!activeConv.isWindowOpen) {
-      setTemplateModalOpen(true);
+
+    if (messageType === 'template') {
+      if (!selectedTemplate) {
+        toast.error('Please select an approved WhatsApp template');
+        return;
+      }
+      await handleSendTemplate(
+        selectedTemplate,
+        templateVarIndexes.map((idx) => String(templateVars[idx] || '').trim()),
+      );
       return;
     }
-    if (!composerText.trim() && !attachment) return;
+
+    if (!activeConv.isWindowOpen) {
+      setMessageType('template');
+      toast.error('24-hour customer service window is closed. Only approved WhatsApp templates can be sent.');
+      return;
+    }
+
+    if (messageType === 'text' && !composerText.trim()) return;
+    if (['image', 'document', 'video', 'audio'].includes(messageType) && !attachment) {
+      toast.error(`Please upload a ${messageType} file first.`);
+      return;
+    }
 
     setSending(true);
     try {
       await sendInboxMessage(activeConv.id, {
         type: attachment ? attachment.type : 'text',
-        text: composerText.trim() || undefined,
+        text: messageType === 'audio' ? undefined : (composerText.trim() || undefined),
         mediaUrl: attachment?.url,
         mediaMimeType: attachment?.mimeType,
         fileName: attachment?.fileName,
@@ -219,7 +290,7 @@ export function MetaWhatsAppInbox() {
     }
   };
 
-  const handleSendTemplate = async (tpl) => {
+  const handleSendTemplate = async (tpl, paramsList = []) => {
     if (!activeConv || sending) return;
     setSending(true);
     try {
@@ -228,8 +299,10 @@ export function MetaWhatsAppInbox() {
         templateId: tpl.id,
         templateName: tpl.templateName,
         templateLanguage: tpl.language,
+        templateParameters: paramsList,
       });
       setTemplateModalOpen(false);
+      setTemplateVars({});
       toast.success(`Template "${tpl.name}" sent`);
       await Promise.all([loadDetail(activeConv.id, true), loadList(true)]);
     } catch (err) {
@@ -253,10 +326,17 @@ export function MetaWhatsAppInbox() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (file.size > 16 * 1024 * 1024) {
+      toast.error('File exceeds WhatsApp 16 MB limit');
+      return;
+    }
     setUploadingMedia(true);
     try {
       const uploaded = await uploadInboxMedia(file);
       setAttachment(uploaded);
+      if (['image', 'document', 'video', 'audio'].includes(uploaded?.type)) {
+        setMessageType(uploaded.type);
+      }
       toast.success(`Attached ${uploaded.fileName}`);
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Attachment upload failed');
@@ -729,8 +809,59 @@ export function MetaWhatsAppInbox() {
               </div>
 
               {/* Message Composer */}
-              <div className="p-3 bg-white border-t border-slate-200 space-y-2">
-                {attachment && (
+              <div className="p-3 bg-white border-t border-slate-200 space-y-2.5">
+                {/* Message Type Selector Row */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="inbox-message-type" className="text-[11px] font-semibold text-slate-600">
+                      Message Type
+                    </label>
+                    <select
+                      id="inbox-message-type"
+                      value={messageType}
+                      onChange={(e) => {
+                        const nextType = e.target.value;
+                        setMessageType(nextType);
+                        if (nextType === 'text' || nextType === 'template') {
+                          setAttachment(null);
+                        } else if (attachment && attachment.type !== nextType) {
+                          setAttachment(null);
+                        }
+                      }}
+                      className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
+                    >
+                      {MESSAGE_TYPE_OPTIONS.map((opt) => {
+                        const disabled = opt.requiresWindow && !activeConv.isWindowOpen;
+                        return (
+                          <option key={opt.value} value={opt.value} disabled={disabled}>
+                            {opt.label}{disabled ? ' (24h Window Closed)' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  {!activeConv.isWindowOpen && (
+                    <span className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                      24-hour customer service window is closed. Only approved WhatsApp templates can be sent.
+                    </span>
+                  )}
+                </div>
+
+                {/* Hidden File Input */}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  accept={
+                    ACCEPT_BY_TYPE[messageType] ||
+                    'image/jpeg,image/png,image/webp,application/pdf,.doc,.docx,audio/mpeg,audio/ogg,audio/mp4,video/mp4'
+                  }
+                  onChange={handleFileUpload}
+                />
+
+                {/* Attachment Preview Chip */}
+                {attachment && messageType !== 'template' && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
                     <div className="flex items-center gap-2 min-w-0">
                       {attachment.type === 'image' ? (
@@ -738,7 +869,9 @@ export function MetaWhatsAppInbox() {
                       ) : (
                         <FileIcon className="size-4 shrink-0" />
                       )}
-                      <span className="truncate font-medium">{attachment.fileName}</span>
+                      <span className="truncate font-medium">
+                        {attachment.fileName} ({attachment.type})
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -750,62 +883,157 @@ export function MetaWhatsAppInbox() {
                   </div>
                 )}
 
-                {!activeConv.isWindowOpen ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
-                    <span>
-                      The 24-hour customer service window is closed. Send an approved WhatsApp template to re-engage.
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => setTemplateModalOpen(true)}
-                      className="bg-[#16A34A] hover:bg-[#15803D] text-white"
-                    >
-                      <FileText className="size-3.5 mr-1.5" />
-                      Send Approved Template
-                    </Button>
+                {/* Dynamic Composer by Selected Message Type */}
+                {messageType === 'template' ? (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={selectedTemplateId}
+                        onChange={(e) => {
+                          setSelectedTemplateId(e.target.value);
+                          setTemplateVars({});
+                        }}
+                        className="h-9 flex-1 min-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800"
+                      >
+                        <option value="">Select an approved WhatsApp template...</option>
+                        {approvedTemplates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name} ({tpl.category} • {tpl.language})
+                          </option>
+                        ))}
+                      </select>
+                      {selectedTemplate && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[10px] font-bold">
+                            {selectedTemplate.category}
+                          </span>
+                          <span className="rounded-full bg-slate-200 text-slate-700 px-2.5 py-0.5 text-[10px] font-semibold">
+                            {selectedTemplate.language}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {selectedTemplate && (
+                      <>
+                        {templateVarIndexes.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {templateVarIndexes.map((idx) => (
+                              <Input
+                                key={idx}
+                                value={templateVars[idx] || ''}
+                                onChange={(e) =>
+                                  setTemplateVars((prev) => ({ ...prev, [idx]: e.target.value }))
+                                }
+                                placeholder={`Variable {{${idx}}}`}
+                                className="h-8 text-xs bg-white border-slate-200"
+                              />
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="rounded-lg border border-emerald-200 bg-white p-2.5 text-xs space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                            Template Preview
+                          </div>
+                          {selectedTemplate.headerType && selectedTemplate.headerType !== 'NONE' && (
+                            <div className="text-[11px] font-semibold text-slate-700">
+                              [{selectedTemplate.headerType}] {selectedTemplate.headerContent || ''}
+                            </div>
+                          )}
+                          <p className="text-slate-800 whitespace-pre-wrap">
+                            {renderTemplatePreview(selectedTemplate, templateVars)}
+                          </p>
+                          {selectedTemplate.footer && (
+                            <div className="text-[11px] text-slate-500 pt-0.5">{selectedTemplate.footer}</div>
+                          )}
+                          {Array.isArray(selectedTemplate.buttons) && selectedTemplate.buttons.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {selectedTemplate.buttons.map((b, bi) => (
+                                <span
+                                  key={bi}
+                                  className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800"
+                                >
+                                  {b.text || b.title || b.type}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        disabled={sending || !selectedTemplate}
+                        onClick={handleSend}
+                        className="h-9 px-4 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs"
+                      >
+                        <Send className="size-3.5 mr-1.5" />
+                        {sending ? 'Sending...' : 'Send Template'}
+                      </Button>
+                    </div>
                   </div>
                 ) : (
                   <form onSubmit={handleSend} className="flex items-center gap-2">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      className="hidden"
-                      accept="image/jpeg,image/png,image/webp,application/pdf,.doc,.docx,audio/mpeg,audio/ogg,audio/mp4,video/mp4"
-                      onChange={handleFileUpload}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={uploadingMedia || sending}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="h-10 px-3 shrink-0"
-                      title="Attach image, document, audio, or video"
-                    >
-                      <Paperclip className="size-4" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={sending}
-                      onClick={() => setTemplateModalOpen(true)}
-                      className="h-10 px-3 shrink-0"
-                      title="Send approved template"
-                    >
-                      <FileText className="size-4" />
-                    </Button>
-                    <Input
-                      value={composerText}
-                      onChange={(e) => setComposerText(e.target.value)}
-                      placeholder="Type a WhatsApp reply..."
-                      className="h-10 flex-1 text-sm border-slate-200"
-                      disabled={sending}
-                    />
+                    {['image', 'document', 'video', 'audio'].includes(messageType) ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={uploadingMedia || sending}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-10 px-3 shrink-0"
+                      >
+                        <Paperclip className="size-4 mr-1.5" />
+                        {uploadingMedia
+                          ? 'Uploading...'
+                          : attachment
+                          ? `Replace ${messageType}`
+                          : `Upload ${messageType.charAt(0).toUpperCase() + messageType.slice(1)}`}
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={uploadingMedia || sending}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-10 px-3 shrink-0"
+                        title="Attach image, document, audio, or video"
+                      >
+                        <Paperclip className="size-4" />
+                      </Button>
+                    )}
+
+                    {messageType !== 'audio' ? (
+                      <Input
+                        value={composerText}
+                        onChange={(e) => setComposerText(e.target.value)}
+                        placeholder={
+                          messageType === 'text'
+                            ? 'Type a WhatsApp reply...'
+                            : `Add optional ${messageType} caption...`
+                        }
+                        className="h-10 flex-1 text-sm border-slate-200"
+                        disabled={sending}
+                      />
+                    ) : (
+                      <div className="flex-1 text-xs text-slate-500 px-2">
+                        {attachment
+                          ? 'Audio ready to send'
+                          : 'Upload an MP3, OGG, or MP4 audio file (max 16 MB)'}
+                      </div>
+                    )}
+
                     <Button
                       type="submit"
-                      disabled={sending || (!composerText.trim() && !attachment)}
+                      disabled={
+                        sending ||
+                        uploadingMedia ||
+                        (messageType === 'text' ? !composerText.trim() && !attachment : !attachment)
+                      }
                       className="h-10 px-4 bg-[#16A34A] hover:bg-[#15803D] text-white shrink-0"
                     >
                       <Send className="size-4 mr-1.5" />
