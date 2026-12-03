@@ -26,35 +26,6 @@ import {
   XCircle,
 } from 'lucide-react';
 
-function evaluatePasswordStrength(password) {
-  const val = String(password || '');
-  const checks = {
-    length: val.length >= 8,
-    upper: /[A-Z]/.test(val),
-    lower: /[a-z]/.test(val),
-    digit: /\d/.test(val),
-    special: /[^A-Za-z0-9]/.test(val),
-  };
-  const score = Object.values(checks).filter(Boolean).length;
-  let label = 'Weak';
-  let colorClass = 'bg-rose-500';
-  let textClass = 'text-rose-600';
-  if (score === 5 && val.length >= 10) {
-    label = 'Strong';
-    colorClass = 'bg-emerald-600';
-    textClass = 'text-emerald-700';
-  } else if (score >= 4) {
-    label = 'Good';
-    colorClass = 'bg-teal-500';
-    textClass = 'text-teal-700';
-  } else if (score >= 3) {
-    label = 'Fair';
-    colorClass = 'bg-amber-500';
-    textClass = 'text-amber-700';
-  }
-  return { checks, score, label, colorClass, textClass, isValid: score === 5 };
-}
-
 function generateSecurePassword(length = 14) {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const lower = 'abcdefghijkmnopqrstuvwxyz';
@@ -140,7 +111,7 @@ export function CustomerPasswordDrawer({
       : 'set'
     : mode;
 
-  const strength = React.useMemo(() => evaluatePasswordStrength(newPassword), [newPassword]);
+  const isPasswordValid = newPassword.length >= 6;
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
   const isInactive = accountStatus
     ? !accountStatus.customerActive || !accountStatus.isActive
@@ -171,8 +142,8 @@ export function CustomerPasswordDrawer({
       toast.error('Customer email is required to create login access.');
       return;
     }
-    if (!strength.isValid) {
-      toast.error('Password must be 8+ characters with uppercase, lowercase, number, and special character.');
+    if (!isPasswordValid) {
+      toast.error('Minimum 6 characters required.');
       return;
     }
     if (!passwordsMatch) {
@@ -225,7 +196,7 @@ export function CustomerPasswordDrawer({
       submitLabel={submitting ? 'Saving...' : 'Save Password'}
       cancelLabel="Cancel"
       loading={submitting}
-      disabled={submitting || !strength.isValid || !passwordsMatch || missingEmail}
+      disabled={submitting || !isPasswordValid || !passwordsMatch || missingEmail}
       size="standard"
     >
       <div className="space-y-5">
@@ -350,36 +321,12 @@ export function CustomerPasswordDrawer({
             </button>
           </div>
 
-          {newPassword.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500">Password strength</span>
-                <span className={`font-semibold ${strength.textClass}`}>{strength.label}</span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className={`h-full transition-all ${strength.colorClass}`}
-                  style={{ width: `${(strength.score / 5) * 100}%` }}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
-                <span className={strength.checks.length ? 'text-emerald-700' : ''}>
-                  {strength.checks.length ? '✓' : '•'} 8+ characters
-                </span>
-                <span className={strength.checks.upper ? 'text-emerald-700' : ''}>
-                  {strength.checks.upper ? '✓' : '•'} Uppercase letter
-                </span>
-                <span className={strength.checks.lower ? 'text-emerald-700' : ''}>
-                  {strength.checks.lower ? '✓' : '•'} Lowercase letter
-                </span>
-                <span className={strength.checks.digit ? 'text-emerald-700' : ''}>
-                  {strength.checks.digit ? '✓' : '•'} Number
-                </span>
-                <span className={strength.checks.special ? 'text-emerald-700' : ''}>
-                  {strength.checks.special ? '✓' : '•'} Special character
-                </span>
-              </div>
-            </div>
+          {newPassword.length > 0 ? (
+            <p className={`text-[11px] font-medium ${isPasswordValid ? 'text-emerald-700' : 'text-rose-600'}`}>
+              {isPasswordValid ? '✓ Minimum 6 characters required' : 'Minimum 6 characters required'}
+            </p>
+          ) : (
+            <p className="text-[11px] text-slate-500">Minimum 6 characters required</p>
           )}
         </div>
 
