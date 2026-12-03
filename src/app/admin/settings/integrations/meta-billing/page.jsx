@@ -34,6 +34,8 @@ export default function MetaBillingPaymentsPage() {
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [connecting, setConnecting] = React.useState(false);
+  const callbackHandledRef = React.useRef(false);
+  const redirectTimeoutRef = React.useRef(null);
   const [syncingId, setSyncingId] = React.useState(null);
   const [permissionDenied, setPermissionDenied] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState('');
@@ -83,6 +85,24 @@ export default function MetaBillingPaymentsPage() {
   }, []);
 
   React.useEffect(() => {
+    const resetConnecting = () => {
+      setConnecting(false);
+      if (redirectTimeoutRef.current) {
+        clearTimeout(redirectTimeoutRef.current);
+        redirectTimeoutRef.current = null;
+      }
+    };
+    window.addEventListener('pageshow', resetConnecting);
+    return () => {
+      window.removeEventListener('pageshow', resetConnecting);
+      if (redirectTimeoutRef.current) {
+        clearTimeout(redirectTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (callbackHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
     const state = params.get('state');
@@ -92,6 +112,8 @@ export default function MetaBillingPaymentsPage() {
       params.get('error');
 
     if (oauthError) {
+      callbackHandledRef.current = true;
+      setConnecting(false);
       setErrorMessage(`Meta OAuth failed: ${oauthError}`);
       toast({
         title: 'Meta OAuth failed',
@@ -104,15 +126,18 @@ export default function MetaBillingPaymentsPage() {
     }
 
     if (code && state) {
+      callbackHandledRef.current = true;
+      setConnecting(false);
       const redirectUri = `${window.location.origin}${window.location.pathname}`;
       completeMetaBillingOAuth({ code, state, redirectUri })
         .then((res) => {
           toast({
-            title: 'Meta Business connected',
+            title: res?.missingScopes?.length > 0 ? 'Connected with missing permissions' : 'Meta Business connected',
             description:
               res?.missingScopes?.length > 0
-                ? `Connected with missing scopes: ${res.missingScopes.join(', ')}`
+                ? `Missing required permissions: ${res.missingScopes.join(', ')}. Use Reauthorize to grant them.`
                 : 'Authorized Business Portfolio, WABAs, and Ad Accounts synced.',
+            variant: res?.missingScopes?.length > 0 ? 'destructive' : undefined,
           });
         })
         .catch((err) => {
@@ -125,6 +150,7 @@ export default function MetaBillingPaymentsPage() {
           });
         })
         .finally(() => {
+          setConnecting(false);
           window.history.replaceState({}, '', window.location.pathname);
           loadAll(false);
         });
@@ -134,12 +160,17 @@ export default function MetaBillingPaymentsPage() {
     loadAll(false);
   }, [loadAll]);
 
-  async function handleConnectOAuth() {
+  async function handleConnectOAuth(options = {}) {
+    if (connecting) return;
     setConnecting(true);
+    setErrorMessage('');
     try {
       const redirectUri = `${window.location.origin}${window.location.pathname}`;
-      const res = await getMetaBillingOAuthUrl(redirectUri);
+      const res = await getMetaBillingOAuthUrl(redirectUri, options);
       if (res?.url) {
+        redirectTimeoutRef.current = setTimeout(() => {
+          setConnecting(false);
+        }, 12000);
         window.location.href = res.url;
       } else {
         throw new Error('OAuth URL was not returned by the server.');
@@ -352,7 +383,10 @@ export default function MetaBillingPaymentsPage() {
               overview={overview}
               connecting={connecting}
               syncingId={syncingId}
-              onConnectOAuth={handleConnectOAuth}
+              onConnectOAuth={() => handleConnectOAuth({ reauthorize: false })}
+              onReauthorizeConnection={(conn) =>
+                handleConnectOAuth({ reauthorize: true, connectionId: conn.id })
+              }
               onSyncConnection={handleSyncConnection}
               onDisconnectConnection={handleDisconnectConnection}
               onOpenSection={setActiveTab}

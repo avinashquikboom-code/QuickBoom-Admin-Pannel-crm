@@ -23,6 +23,7 @@ export function MetaBillingOverviewSection({
   connecting,
   syncingId,
   onConnectOAuth,
+  onReauthorizeConnection,
   onSyncConnection,
   onDisconnectConnection,
   onOpenSection,
@@ -144,80 +145,162 @@ export function MetaBillingOverviewSection({
             </div>
           ) : (
             <div className="space-y-3">
-              {connections.map((conn) => (
+              {connections.map((conn) => {
+                const whatsappScopes = conn.permissionBreakdown?.whatsapp || [
+                  'whatsapp_business_management',
+                  'whatsapp_business_messaging',
+                ].map((scope) => ({
+                  scope,
+                  granted: (conn.grantedScopes || []).includes(scope),
+                  status: (conn.grantedScopes || []).includes(scope) ? 'GRANTED' : 'MISSING',
+                }));
+                const adsScopes = conn.permissionBreakdown?.adsAndPortfolio || [
+                  'business_management',
+                  'ads_read',
+                  'public_profile',
+                ].map((scope) => ({
+                  scope,
+                  granted: (conn.grantedScopes || []).includes(scope),
+                  status: (conn.grantedScopes || []).includes(scope) ? 'GRANTED' : 'MISSING',
+                }));
+                const hasMissing =
+                  (Array.isArray(conn.missingScopes) && conn.missingScopes.length > 0) ||
+                  conn.status === 'INSUFFICIENT_PERMISSIONS' ||
+                  conn.isTokenExpired;
+
+                const renderScopePill = (item) => {
+                  const granted = item.granted || item.status === 'GRANTED';
+                  const reauthReq = item.status === 'REAUTHORIZATION_REQUIRED';
+                  return (
+                    <span
+                      key={item.scope}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                        granted
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : reauthReq
+                            ? 'border-rose-200 bg-rose-50 text-rose-700'
+                            : 'border-amber-200 bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      <span>{granted ? '✓' : '✕'}</span>
+                      <span>{item.scope}</span>
+                      <span className="opacity-75">
+                        ({granted ? 'Granted' : reauthReq ? 'Reauth Required' : 'Missing'})
+                      </span>
+                    </span>
+                  );
+                };
+
+                return (
                 <div
                   key={conn.id}
-                  className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
+                  className={`flex flex-col gap-3 rounded-xl border bg-white p-4 ${
+                    hasMissing ? 'border-amber-300' : 'border-slate-200'
+                  }`}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-slate-900">
-                        {conn.businessName || `Business ${conn.businessId}`}
-                      </span>
-                      <span className="font-mono text-xs text-slate-500">
-                        ID: {conn.businessId}
-                      </span>
-                      <ConnectionStatusBadge status={conn.status} />
-                      <StaleDataBadge
-                        isStale={conn.isStale}
-                        lastSyncedAt={conn.lastSyncedAt}
-                      />
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Connected as {conn.metaUserName || 'Meta User'} • Granted Scopes:{' '}
-                      {Array.isArray(conn.grantedScopes) && conn.grantedScopes.length > 0
-                        ? conn.grantedScopes.join(', ')
-                        : 'None'}
-                    </p>
-                    {Array.isArray(conn.missingScopes) && conn.missingScopes.length > 0 ? (
-                      <p className="text-xs font-medium text-orange-700">
-                        Missing required permissions: {conn.missingScopes.join(', ')}
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900">
+                          {conn.businessName || `Business ${conn.businessId}`}
+                        </span>
+                        <span className="font-mono text-xs text-slate-500">
+                          ID: {conn.businessId}
+                        </span>
+                        <ConnectionStatusBadge status={conn.status} />
+                        <StaleDataBadge
+                          isStale={conn.isStale}
+                          lastSyncedAt={conn.lastSyncedAt}
+                        />
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Connected as {conn.metaUserName || 'Meta User'}
                       </p>
-                    ) : null}
-                    {conn.lastError ? (
-                      <p className="text-xs font-medium text-rose-600">{conn.lastError}</p>
-                    ) : null}
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {conn.officialBillingUrl ? (
-                      <a
-                        href={conn.officialBillingUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <Button size="sm" variant="outline" className="h-8 text-xs">
-                          <ExternalLink className="mr-1.5 size-3.5" />
-                          Meta Billing Hub
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-slate-600 mr-1">
+                            WhatsApp:
+                          </span>
+                          {whatsappScopes.map(renderScopePill)}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-slate-600 mr-1">
+                            Ads &amp; Portfolio:
+                          </span>
+                          {adsScopes.map(renderScopePill)}
+                        </div>
+                      </div>
+
+                      {conn.lastError ? (
+                        <p className="text-xs font-medium text-rose-600">{conn.lastError}</p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {hasMissing && onReauthorizeConnection ? (
+                        <Button
+                          size="sm"
+                          disabled={connecting}
+                          onClick={() => onReauthorizeConnection(conn)}
+                          className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+                        >
+                          <Link2 className="mr-1.5 size-3.5" />
+                          {connecting ? 'Redirecting...' : 'Reauthorize'}
                         </Button>
-                      </a>
-                    ) : null}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 text-xs"
-                      disabled={syncingId === conn.id || conn.status === 'DISCONNECTED'}
-                      onClick={() => onSyncConnection(conn.id)}
-                    >
-                      <RefreshCw
-                        className={`mr-1.5 size-3.5 ${syncingId === conn.id ? 'animate-spin' : ''}`}
-                      />
-                      Sync
-                    </Button>
-                    {conn.status !== 'DISCONNECTED' ? (
+                      ) : null}
                       <Button
                         size="sm"
-                        variant="ghost"
-                        className="h-8 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                        onClick={() => onDisconnectConnection(conn.id)}
+                        variant="outline"
+                        className="h-8 text-xs"
+                        disabled={syncingId === conn.id || conn.status === 'DISCONNECTED'}
+                        onClick={() => onSyncConnection(conn.id)}
                       >
-                        <Unplug className="mr-1.5 size-3.5" />
-                        Disconnect
+                        <RefreshCw
+                          className={`mr-1.5 size-3.5 ${syncingId === conn.id ? 'animate-spin' : ''}`}
+                        />
+                        Sync Permissions
                       </Button>
-                    ) : null}
+                      {conn.officialSettingsUrl ? (
+                        <a
+                          href={conn.officialSettingsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <Button size="sm" variant="outline" className="h-8 text-xs">
+                            <ExternalLink className="mr-1.5 size-3.5" />
+                            Meta Business Settings
+                          </Button>
+                        </a>
+                      ) : null}
+                      {conn.officialBillingUrl ? (
+                        <a
+                          href={conn.officialBillingUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <Button size="sm" variant="outline" className="h-8 text-xs">
+                            <ExternalLink className="mr-1.5 size-3.5" />
+                            Meta Billing Hub
+                          </Button>
+                        </a>
+                      ) : null}
+                      {conn.status !== 'DISCONNECTED' ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                          onClick={() => onDisconnectConnection(conn.id)}
+                        >
+                          <Unplug className="mr-1.5 size-3.5" />
+                          Disconnect
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>
