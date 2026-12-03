@@ -577,3 +577,18 @@ export async function retrySendDetails(deliveryId, payload = { channel: 'ALL' })
   return res.data || res;
 }
 
+export async function loadCustomerAccountStatus(id) {
+  const res = await api.get(`/customers/${id}/account-status`);
+  return res?.data?.data || res?.data || res;
+}
+
+export async function setCustomerPassword(id, payload) {
+  const res = await api.post(`/customers/${id}/set-password`, payload);
+  return res?.data || res;
+}
+
+export async function resetCustomerPassword(id, payload) {
+  const res = await api.post(`/customers/${id}/reset-password`, payload);
+  return res?.data || res;
+}
+
