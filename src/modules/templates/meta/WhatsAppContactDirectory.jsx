@@ -599,6 +599,7 @@ export default function WhatsAppContactDirectory({
   const [page, setPage] = React.useState(1);
 
   const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState('');
   const [items, setItems] = React.useState([]);
   const [meta, setMeta] = React.useState({ total: 0, totalPages: 1, counts: {} });
 
@@ -606,6 +607,7 @@ export default function WhatsAppContactDirectory({
 
   const loadDirectory = React.useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await listInboxContacts({
         tab,
@@ -620,11 +622,19 @@ export default function WhatsAppContactDirectory({
       setItems(Array.isArray(res?.data) ? res.data : []);
       setMeta(res?.meta || { total: 0, totalPages: 1, counts: {} });
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to load contacts directory');
+      const msg = err?.response?.data?.message || err?.message || 'Failed to load contacts directory';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   }, [tab, search, sourceFilter, stageFilter, employeeFilter, tagFilter, page]);
+
+  React.useEffect(() => {
+    if (refreshKey > 0) {
+      setPage(1);
+    }
+  }, [refreshKey]);
 
   React.useEffect(() => {
     const t = setTimeout(() => loadDirectory(), 200);
@@ -657,8 +667,14 @@ export default function WhatsAppContactDirectory({
                   key={t.key}
                   type="button"
                   onClick={() => {
+                    if (t.key === tab) return;
+                    setItems([]);
+                    setError('');
                     setTab(t.key);
                     setPage(1);
+                    if (['WON_CUSTOMERS', 'IMPORTED'].includes(t.key)) {
+                      setStageFilter('');
+                    }
                   }}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                     active
@@ -784,6 +800,17 @@ export default function WhatsAppContactDirectory({
                   Loading contacts...
                 </td>
               </tr>
+            ) : error ? (
+              <tr>
+                <td colSpan={7} className="px-4 py-10 text-center space-y-2">
+                  <AlertCircle className="size-6 mx-auto text-rose-500" />
+                  <div className="text-xs font-semibold text-slate-800">Failed to load contacts</div>
+                  <div className="text-[11px] text-rose-600">{error}</div>
+                  <Button type="button" size="sm" variant="outline" onClick={loadDirectory}>
+                    Retry
+                  </Button>
+                </td>
+              </tr>
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
@@ -818,6 +845,15 @@ export default function WhatsAppContactDirectory({
                       {!item.customerId && !item.leadId && (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
                           WhatsApp Contact
+                        </span>
+                      )}
+                      {item.whatsappOptIn ? (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                          Opted In
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                          Not Opted In
                         </span>
                       )}
                     </div>

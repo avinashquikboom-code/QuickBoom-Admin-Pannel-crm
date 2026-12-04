@@ -129,7 +129,21 @@ export async function listInboxEmployees() {
 
 export async function listInboxContacts(params = {}) {
   const res = await api.get('/whatsapp/inbox/contacts', { params });
-  return unwrap(res);
+  let raw = res?.data;
+  if (raw && typeof raw === 'object' && 'success' in raw && 'data' in raw && !Array.isArray(raw.data)) {
+    raw = raw.data;
+  }
+  const items = Array.isArray(raw?.data)
+    ? raw.data
+    : Array.isArray(raw?.items)
+    ? raw.items
+    : Array.isArray(raw?.results)
+    ? raw.results
+    : Array.isArray(raw)
+    ? raw
+    : [];
+  const meta = raw?.meta || res?.data?.meta || { total: items.length, page: 1, limit: 25, totalPages: 1, counts: {} };
+  return { data: items, meta };
 }
 
 export async function createInboxContact(payload) {
