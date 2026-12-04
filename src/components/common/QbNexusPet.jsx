@@ -23,6 +23,8 @@ import {
   Pause,
   Play,
   Globe,
+  EyeOff,
+  Eye,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { readSession } from '@/lib/auth/admin-session';
@@ -32,6 +34,7 @@ import api from '../../../lib/api';
 const STORAGE_KEY = 'qb_nexus_chat_history_v1';
 const VOICE_PREFS_KEY = 'qb-nexus-preferences-v2';
 const WAKE_ENABLED_KEY = 'qb-nexus-wake-enabled-v2';
+const NEXUS_HIDDEN_KEY_PREFIX = 'qb-nexus-hidden-v1_';
 const DEFAULT_GREETING = "Hello! I'm Nexus, your QB AI assistant. How can I help you today?";
 
 // Supported Languages & Spoken Acknowledgements
@@ -231,7 +234,33 @@ export function QbNexusPet() {
 
 function QbNexusPetInner() {
   const token = useAuthStore((state) => state.token);
+  const authUser = useAuthStore((state) => state.user);
   const pathname = usePathname();
+  const [assistantHidden, setAssistantHidden] = React.useState(false);
+
+  const hiddenStorageKey = React.useMemo(() => {
+    const uid = authUser?.id || (typeof window !== 'undefined' ? readSession()?.user?.id : null) || 'default';
+    return `${NEXUS_HIDDEN_KEY_PREFIX}${uid}`;
+  }, [authUser?.id]);
+
+  React.useEffect(() => {
+    try {
+      const saved = localStorage.getItem(hiddenStorageKey);
+      setAssistantHidden(saved === 'true');
+    } catch {
+      setAssistantHidden(false);
+    }
+  }, [hiddenStorageKey]);
+
+  const setAndPersistAssistantHidden = React.useCallback(
+    (nextHidden) => {
+      setAssistantHidden(nextHidden);
+      try {
+        localStorage.setItem(hiddenStorageKey, String(nextHidden));
+      } catch {}
+    },
+    [hiddenStorageKey],
+  );
   const prevPathnameRef = React.useRef(pathname);
   const voiceBindingIdRef = React.useRef('');
   const voiceSessionActiveRef = React.useRef(false);
@@ -1346,6 +1375,20 @@ function QbNexusPetInner() {
 
       {/* Floating Robot Avatar & Voice Session Indicator */}
       <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-[calc(env(safe-area-inset-right)+1rem)] sm:bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:right-[calc(env(safe-area-inset-right)+1.5rem)] z-40 flex flex-col items-end gap-2">
+        {assistantHidden && !open ? (
+          <button
+            type="button"
+            onClick={() => setAndPersistAssistantHidden(false)}
+            aria-label="Show QB Nexus AI Assistant"
+            title="Show QB Nexus Assistant"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-emerald-200/90 bg-white/95 backdrop-blur px-3 py-1.5 text-[11px] font-semibold text-[#173D30] shadow-md transition-all duration-200 hover:border-[#20C466] hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <span className="size-2 rounded-full bg-[#20C466]" />
+            <Eye className="size-3.5 text-[#173D30]" />
+            <span className="hidden sm:inline">Show Nexus</span>
+          </button>
+        ) : (
+          <>
         {/* Voice never runs while chat is closed. */}
         {voiceSessionEnabled && !open && (
           <div className="flex items-center gap-1.5 rounded-full bg-[#173D30] text-white px-3 py-1 text-[11px] font-medium shadow-lg border border-[#20C466]/40 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2">
@@ -1390,16 +1433,32 @@ function QbNexusPetInner() {
           </div>
         )}
 
-        {/* Main Floating Robot Button */}
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(true);
-            setMinimized(false);
-            setTooltipVisible(false);
-          }}
-          aria-label="Open QB Nexus AI Assistant"
-          className={cn(
+        {/* Main Floating Robot Button + Hide Control */}
+        <div className="relative group/launcher transition-all duration-200">
+          {!open && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setTooltipVisible(false);
+                setAndPersistAssistantHidden(true);
+              }}
+              aria-label="Hide QB Nexus Assistant"
+              title="Hide QB Nexus Assistant"
+              className="absolute -left-2 -top-2 z-10 flex size-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition-all duration-150 opacity-90 sm:opacity-0 sm:group-hover/launcher:opacity-100 sm:focus-visible:opacity-100 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <EyeOff className="size-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(true);
+              setMinimized(false);
+              setTooltipVisible(false);
+            }}
+            aria-label="Open QB Nexus AI Assistant"
+            className={cn(
             'qb-nexus-button group relative flex size-14 sm:size-[68px] lg:size-[76px] items-center justify-center rounded-[22px] border-2 border-[#20C466]/90 bg-gradient-to-br from-[#173D30] via-[#123026] to-[#0d221b] text-white shadow-[0_12px_34px_rgba(23,61,48,.28),0_0_20px_rgba(32,196,102,.28)] transition-all duration-300 hover:scale-[1.06] active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-400/50',
             pageVisible && ['IDLE', 'STANDBY'].includes(petState) && 'qb-nexus-idle',
             petState === 'STANDBY' && 'qb-nexus-standby',
@@ -1452,6 +1511,9 @@ function QbNexusPetInner() {
             />
           </span>
         </button>
+        </div>
+          </>
+        )}
       </div>
 
       {/* Expandable QB Nexus Panel */}
