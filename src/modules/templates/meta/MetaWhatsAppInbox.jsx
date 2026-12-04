@@ -73,6 +73,7 @@ import WhatsAppContactDirectory, {
   WhatsAppCsvImportModal,
   WhatsAppDeleteContactDialog,
 } from './WhatsAppContactDirectory';
+import { WhatsAppMediaMessage } from './WhatsAppMediaMessage';
 
 const FILTERS = [
   { key: 'ALL', label: 'All' },
@@ -695,8 +696,8 @@ export function MetaWhatsAppInbox() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 16 * 1024 * 1024) {
-      toast.error('File exceeds WhatsApp 16 MB limit');
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error('File exceeds WhatsApp 25 MB limit');
       return;
     }
     setUploadingMedia(true);
@@ -1292,31 +1293,14 @@ export function MetaWhatsAppInbox() {
                               </div>
                             )}
 
-                            {msg.mediaUrl && msg.type === 'image' && (
-                              <a href={msg.mediaUrl} target="_blank" rel="noreferrer" className="block">
-                                <img
-                                  src={msg.mediaUrl}
-                                  alt={msg.fileName || 'Image'}
-                                  className="max-h-52 rounded-lg object-cover"
-                                />
-                              </a>
-                            )}
+                            <WhatsAppMediaMessage msg={msg} isOut={isOut} />
 
-                            {msg.mediaUrl && msg.type !== 'image' && (
-                              <a
-                                href={msg.mediaUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className={`flex items-center gap-2 rounded-lg p-2 text-xs font-medium ${
-                                  isOut ? 'bg-emerald-700/40 text-white' : 'bg-slate-100 text-slate-700'
-                                }`}
-                              >
-                                <FileIcon className="size-4 shrink-0" />
-                                <span className="truncate">{msg.fileName || 'Attachment'}</span>
-                              </a>
-                            )}
-
-                            {msg.body && <p className="whitespace-pre-wrap break-words">{msg.body}</p>}
+                            {msg.body &&
+                              !(
+                                ['image', 'document', 'video', 'audio', 'voice', 'sticker'].includes(
+                                  String(msg.type || '').toLowerCase(),
+                                ) && /^\[(IMAGE|DOCUMENT|VIDEO|AUDIO|VOICE|STICKER)\]/i.test(msg.body.trim())
+                              ) && <p className="whitespace-pre-wrap break-words">{msg.body}</p>}
 
                             {msg.status === 'FAILED' && (
                               <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-rose-100 bg-rose-600/30 rounded px-2 py-1">
@@ -1354,7 +1338,7 @@ export function MetaWhatsAppInbox() {
                   ref={fileInputRef}
                   type="file"
                   className="hidden"
-                  accept="image/jpeg,image/png,image/webp,application/pdf,.doc,.docx,audio/mpeg,audio/ogg,audio/mp4,video/mp4"
+                  accept="image/jpeg,image/png,image/webp,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,audio/mpeg,audio/aac,audio/ogg,audio/amr,audio/mp4,video/mp4,.3gp,.mov"
                   onChange={handleFileUpload}
                 />
 
