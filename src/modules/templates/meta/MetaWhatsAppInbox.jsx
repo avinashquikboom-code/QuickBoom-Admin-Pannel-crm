@@ -83,6 +83,14 @@ function formatDateSeparator(value) {
   return d.toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+function formatRemainingWindow(remainingMs) {
+  if (!remainingMs || remainingMs <= 0) return '00h 00m';
+  const totalMinutes = Math.floor(remainingMs / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m`;
+}
+
 function DeliveryStatusIcon({ status }) {
   const s = String(status || '').toUpperCase();
   if (s === 'SENDING') return <Clock className="size-3.5 text-emerald-200" title="Sending" />;
@@ -118,6 +126,10 @@ export function MetaWhatsAppInbox() {
   const [approvedTemplates, setApprovedTemplates] = React.useState([]);
   const [selectedTemplateId, setSelectedTemplateId] = React.useState('');
   const [templateVars, setTemplateVars] = React.useState({});
+  const [headerVars, setHeaderVars] = React.useState({});
+  const [headerMediaUrl, setHeaderMediaUrl] = React.useState('');
+  const [buttonVars, setButtonVars] = React.useState({});
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
 
   const [employees, setEmployees] = React.useState([]);
   const [connection, setConnection] = React.useState(null);
@@ -222,6 +234,18 @@ export function MetaWhatsAppInbox() {
   }, [activeConv?.messages?.length]);
 
   React.useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  React.useEffect(() => {
+    const phoneId = activeConv?.phoneNumberId || selectedPhoneNumberId || undefined;
+    listApprovedInboxTemplates(phoneId ? { phoneNumberId: phoneId } : {})
+      .then((res) => setApprovedTemplates(res))
+      .catch(() => {});
+  }, [activeConv?.phoneNumberId, selectedPhoneNumberId]);
+
+  React.useEffect(() => {
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       loadList(true);
@@ -230,14 +254,42 @@ export function MetaWhatsAppInbox() {
     return () => clearInterval(interval);
   }, [loadList, loadDetail, selectedId]);
 
+  const liveWindow = React.useMemo(() => {
+    if (!activeConv) return { isOpen: false, state: 'NEVER_CONTACTED', remainingMs: 0 };
+    if (!activeConv.lastCustomerMessageAt && !activeConv.windowExpiresAt) {
+      return { isOpen: false, state: 'NEVER_CONTACTED', remainingMs: 0 };
+    }
+    const expiresMs = activeConv.windowExpiresAt
+      ? new Date(activeConv.windowExpiresAt).getTime()
+      : new Date(activeConv.lastCustomerMessageAt).getTime() + 24 * 60 * 60 * 1000;
+    if (!Number.isFinite(expiresMs)) {
+      return { isOpen: false, state: 'NEVER_CONTACTED', remainingMs: 0 };
+    }
+    const remainingMs = Math.max(0, expiresMs - nowMs);
+    return {
+      isOpen: remainingMs > 0,
+      state: remainingMs > 0 ? 'OPEN' : 'CLOSED',
+      remainingMs,
+    };
+  }, [activeConv, nowMs]);
+
   const selectedTemplate = React.useMemo(
     () => approvedTemplates.find((t) => String(t.id) === String(selectedTemplateId)) || null,
     [approvedTemplates, selectedTemplateId],
   );
 
+  const headerVarIndexes = React.useMemo(() => {
+    if (!selectedTemplate || selectedTemplate.headerType !== 'TEXT' || !selectedTemplate.headerContent) {
+      return [];
+    }
+    const matches = [...String(selectedTemplate.headerContent).matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+    const maxIdx = Math.max(0, ...matches);
+    return Array.from({ length: maxIdx }, (_, i) => i + 1);
+  }, [selectedTemplate]);
+
   const templateVarIndexes = React.useMemo(() => {
     if (!selectedTemplate) return [];
-    const text = `${selectedTemplate.headerType === 'TEXT' ? selectedTemplate.headerContent || '' : ''} ${selectedTemplate.body || ''}`;
+    const text = String(selectedTemplate.body || '');
     const matches = [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
     const maxIdx = Math.max(
       0,
@@ -247,36 +299,114 @@ export function MetaWhatsAppInbox() {
     return Array.from({ length: maxIdx }, (_, i) => i + 1);
   }, [selectedTemplate]);
 
+  const templateButtons = React.useMemo(() => {
+    if (!selectedTemplate || !Array.isArray(selectedTemplate.buttons)) return [];
+    return selectedTemplate.buttons;
+  }, [selectedTemplate]);
+
+  const dynamicButtonIndexes = React.useMemo(() => {
+    return templateButtons
+      .map((btn, idx) => ({ btn, idx }))
+      .filter(({ btn }) => String(btn?.type || '').toUpperCase() === 'URL' && /\{\{\d+\}\}/.test(String(btn?.url || '')));
+  }, [templateButtons]);
+
+  const requiresHeaderMedia = Boolean(
+    selectedTemplate && ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(String(selectedTemplate.headerType || '').toUpperCase()),
+  );
+
+  const isOptInBlocked = Boolean(activeConv && !liveWindow.isOpen && activeConv.whatsappOptIn === false);
+
+  const canSendTemplate = React.useMemo(() => {
+    if (!selectedTemplate || isOptInBlocked) return false;
+    if (String(selectedTemplate.status || '').toUpperCase() !== 'APPROVED') return false;
+    if (requiresHeaderMedia && !headerMediaUrl.trim()) return false;
+    for (const idx of headerVarIndexes) {
+      if (!String(headerVars[idx] || '').trim()) return false;
+    }
+    for (const idx of templateVarIndexes) {
+      if (!String(templateVars[idx] || '').trim()) return false;
+    }
+    for (const { idx } of dynamicButtonIndexes) {
+      if (!String(buttonVars[idx] || '').trim()) return false;
+    }
+    return true;
+  }, [
+    selectedTemplate,
+    isOptInBlocked,
+    requiresHeaderMedia,
+    headerMediaUrl,
+    headerVarIndexes,
+    headerVars,
+    templateVarIndexes,
+    templateVars,
+    dynamicButtonIndexes,
+    buttonVars,
+  ]);
+
   const renderTemplatePreview = (tpl, varsMap) => {
     if (!tpl) return '';
-    let out = String(tpl.body || '');
+    const parts = [];
+    if (tpl.headerType === 'TEXT' && tpl.headerContent) {
+      let hdr = String(tpl.headerContent);
+      for (const idx of headerVarIndexes) {
+        hdr = hdr.replaceAll(`{{${idx}}}`, String(headerVars[idx] || '').trim() || `{{${idx}}}`);
+      }
+      parts.push(hdr);
+    } else if (['IMAGE', 'DOCUMENT', 'VIDEO'].includes(String(tpl.headerType || '').toUpperCase())) {
+      parts.push(`[${tpl.headerType} Header${headerMediaUrl ? `: ${headerMediaUrl}` : ''}]`);
+    }
+
+    let body = String(tpl.body || '');
     for (const idx of templateVarIndexes) {
       const val = String(varsMap[idx] || '').trim();
-      out = out.replaceAll(`{{${idx}}}`, val || `{{${idx}}}`);
+      body = body.replaceAll(`{{${idx}}}`, val || `{{${idx}}}`);
     }
-    return out;
+    parts.push(body);
+
+    if (tpl.footer) {
+      parts.push(`— ${tpl.footer}`);
+    }
+    return parts.filter(Boolean).join('\n\n');
   };
 
   const handleSend = async (e) => {
     e?.preventDefault();
     if (!activeConv || sending) return;
 
-    if (!activeConv.isWindowOpen) {
-      if (!selectedTemplate) {
-        toast.error('Please select an approved WhatsApp template');
+    if (!liveWindow.isOpen) {
+      if (!canSendTemplate) {
+        toast.error(
+          isOptInBlocked
+            ? 'WhatsApp opt-in is not recorded for this contact.'
+            : 'Please select an approved template and fill all required parameters',
+        );
         return;
       }
       setSending(true);
       try {
-        await sendInboxMessage(activeConv.id, {
+        const sent = await sendInboxMessage(activeConv.id, {
           type: 'template',
           templateId: selectedTemplate.id,
           templateName: selectedTemplate.templateName,
           templateLanguage: selectedTemplate.language,
+          headerParameters: headerVarIndexes.map((idx) => String(headerVars[idx] || '').trim()),
+          headerMediaUrl: requiresHeaderMedia ? headerMediaUrl.trim() : undefined,
           templateParameters: templateVarIndexes.map((idx) => String(templateVars[idx] || '').trim()),
+          buttonParameters: dynamicButtonIndexes.map(({ idx }) => ({
+            index: idx,
+            subType: 'url',
+            value: String(buttonVars[idx] || '').trim(),
+          })),
         });
-        setTemplateVars({});
-        toast.success(`Template "${selectedTemplate.name}" sent`);
+        if (sent?.status === 'FAILED') {
+          toast.error(sent.errorMessage || 'Meta WhatsApp API rejected the template');
+        } else {
+          setTemplateVars({});
+          setHeaderVars({});
+          setHeaderMediaUrl('');
+          setButtonVars({});
+          toast.success(`Template "${selectedTemplate.name}" sent`);
+        }
         await Promise.all([loadDetail(activeConv.id, true), loadList(true)]);
       } catch (err) {
         toast.error(err?.response?.data?.message || 'Could not send template');
@@ -289,15 +419,19 @@ export function MetaWhatsAppInbox() {
     if (!composerText.trim() && !attachment) return;
     setSending(true);
     try {
-      await sendInboxMessage(activeConv.id, {
+      const sent = await sendInboxMessage(activeConv.id, {
         type: attachment ? attachment.type : 'text',
         text: attachment?.type === 'audio' ? undefined : (composerText.trim() || undefined),
         mediaUrl: attachment?.url,
         mediaMimeType: attachment?.mimeType,
         fileName: attachment?.fileName,
       });
-      setComposerText('');
-      setAttachment(null);
+      if (sent?.status === 'FAILED') {
+        toast.error(sent.errorMessage || 'Meta WhatsApp API rejected the message');
+      } else {
+        setComposerText('');
+        setAttachment(null);
+      }
       await Promise.all([loadDetail(activeConv.id, true), loadList(true)]);
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Could not send message');
@@ -745,7 +879,22 @@ export function MetaWhatsAppInbox() {
                     <div className="text-sm font-bold text-slate-900 truncate">
                       {displayName(activeConv)}
                     </div>
-                    <div className="text-[11px] text-slate-500">+{activeConv.phone}</div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <span>+{activeConv.phone}</span>
+                      {liveWindow.isOpen ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          Customer service window open · {formatRemainingWindow(liveWindow.remainingMs)} remaining
+                        </span>
+                      ) : liveWindow.state === 'NEVER_CONTACTED' ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                          Never contacted — template required
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                          24h window closed — template required
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -891,7 +1040,7 @@ export function MetaWhatsAppInbox() {
                   onChange={handleFileUpload}
                 />
 
-                {attachment && activeConv.isWindowOpen && (
+                {attachment && liveWindow.isOpen && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
                     <div className="flex items-center gap-2 min-w-0">
                       {attachment.type === 'image' ? (
@@ -907,14 +1056,27 @@ export function MetaWhatsAppInbox() {
                   </div>
                 )}
 
-                {!activeConv.isWindowOpen ? (
+                {!liveWindow.isOpen ? (
                   <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-amber-800">
-                      <Lock className="size-3.5 shrink-0" />
-                      <span>
-                        24-hour customer service window is closed. Only approved WhatsApp templates can be sent.
-                      </span>
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-amber-800">
+                      <div className="flex items-center gap-1.5">
+                        <Lock className="size-3.5 shrink-0" />
+                        <span>
+                          {liveWindow.state === 'NEVER_CONTACTED'
+                            ? 'Customer has never messaged on WhatsApp. Only approved WhatsApp templates can be sent.'
+                            : '24-hour customer service window is closed. Only approved WhatsApp templates can be sent.'}
+                        </span>
+                      </div>
                     </div>
+
+                    {isOptInBlocked && (
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex items-center gap-2">
+                        <AlertCircle className="size-4 shrink-0 text-rose-600" />
+                        <span>
+                          WhatsApp opt-in is not recorded for this contact. Enable WhatsApp opt-in in Contacts before sending business-initiated templates.
+                        </span>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2">
                       <select
@@ -922,6 +1084,9 @@ export function MetaWhatsAppInbox() {
                         onChange={(e) => {
                           setSelectedTemplateId(e.target.value);
                           setTemplateVars({});
+                          setHeaderVars({});
+                          setHeaderMediaUrl('');
+                          setButtonVars({});
                         }}
                         className="h-9 flex-1 min-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800"
                       >
@@ -935,7 +1100,7 @@ export function MetaWhatsAppInbox() {
                       <Button
                         type="button"
                         size="sm"
-                        disabled={sending || !selectedTemplate}
+                        disabled={sending || !canSendTemplate}
                         onClick={handleSend}
                         className="h-9 px-4 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs"
                       >
@@ -946,6 +1111,36 @@ export function MetaWhatsAppInbox() {
 
                     {selectedTemplate && (
                       <div className="space-y-2 pt-1">
+                        {requiresHeaderMedia && (
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                              {selectedTemplate.headerType} Header URL *
+                            </label>
+                            <Input
+                              value={headerMediaUrl}
+                              onChange={(e) => setHeaderMediaUrl(e.target.value)}
+                              placeholder={`https://... (${selectedTemplate.headerType.toLowerCase()} URL)`}
+                              className="h-8 text-xs bg-white border-slate-200"
+                            />
+                          </div>
+                        )}
+
+                        {headerVarIndexes.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {headerVarIndexes.map((idx) => (
+                              <Input
+                                key={`hdr-${idx}`}
+                                value={headerVars[idx] || ''}
+                                onChange={(e) =>
+                                  setHeaderVars((prev) => ({ ...prev, [idx]: e.target.value }))
+                                }
+                                placeholder={`Header variable {{${idx}}} *`}
+                                className="h-8 text-xs bg-white border-slate-200"
+                              />
+                            ))}
+                          </div>
+                        )}
+
                         {templateVarIndexes.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {templateVarIndexes.map((idx) => (
@@ -955,14 +1150,43 @@ export function MetaWhatsAppInbox() {
                                 onChange={(e) =>
                                   setTemplateVars((prev) => ({ ...prev, [idx]: e.target.value }))
                                 }
-                                placeholder={`Variable {{${idx}}}`}
+                                placeholder={`Body variable {{${idx}}} *`}
                                 className="h-8 text-xs bg-white border-slate-200"
                               />
                             ))}
                           </div>
                         )}
-                        <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 whitespace-pre-wrap">
-                          {renderTemplatePreview(selectedTemplate, templateVars)}
+
+                        {dynamicButtonIndexes.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {dynamicButtonIndexes.map(({ btn, idx }) => (
+                              <Input
+                                key={`btn-${idx}`}
+                                value={buttonVars[idx] || ''}
+                                onChange={(e) =>
+                                  setButtonVars((prev) => ({ ...prev, [idx]: e.target.value }))
+                                }
+                                placeholder={`Button "${btn.text || 'URL'}" param *`}
+                                className="h-8 text-xs bg-white border-slate-200"
+                              />
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 whitespace-pre-wrap space-y-1.5">
+                          <div>{renderTemplatePreview(selectedTemplate, templateVars)}</div>
+                          {templateButtons.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
+                              {templateButtons.map((btn, idx) => (
+                                <span
+                                  key={idx}
+                                  className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700"
+                                >
+                                  {btn.text || btn.type}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
