@@ -27,6 +27,8 @@ import {
   StickyNote,
   CheckCircle2,
   ExternalLink,
+  Users,
+  Upload,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
@@ -48,6 +50,10 @@ import {
   uploadInboxMedia,
   listInboxEmployees,
 } from './whatsapp-inbox-api';
+import WhatsAppContactDirectory, {
+  WhatsAppContactModal,
+  WhatsAppCsvImportModal,
+} from './WhatsAppContactDirectory';
 
 const FILTERS = [
   { key: 'ALL', label: 'All' },
@@ -122,6 +128,11 @@ export function MetaWhatsAppInbox() {
   const [newChatOpen, setNewChatOpen] = React.useState(false);
   const [newChatPhone, setNewChatPhone] = React.useState('');
   const [newChatName, setNewChatName] = React.useState('');
+
+  const [viewMode, setViewMode] = React.useState('CHATS');
+  const [addContactOpen, setAddContactOpen] = React.useState(false);
+  const [csvImportOpen, setCsvImportOpen] = React.useState(false);
+  const [contactsRefreshKey, setContactsRefreshKey] = React.useState(0);
 
   const fileInputRef = React.useRef(null);
   const messagesEndRef = React.useRef(null);
@@ -404,6 +415,24 @@ export function MetaWhatsAppInbox() {
     }
   };
 
+  const handleStartChatFromDirectory = async (item) => {
+    try {
+      const created = await startInboxConversation({
+        phone: item.phone || undefined,
+        contactId: item.contactId || undefined,
+        leadId: item.leadId || undefined,
+        customerId: item.customerId || undefined,
+        profileName: item.name || undefined,
+        phoneNumberId: selectedPhoneNumberId || undefined,
+      });
+      setViewMode('CHATS');
+      await loadList(true);
+      setSelectedId(created.id);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not start WhatsApp chat');
+    }
+  };
+
   const displayName = (conv) =>
     conv?.profileName ||
     conv?.linkedCustomer?.companyName ||
@@ -464,13 +493,57 @@ export function MetaWhatsAppInbox() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('CHATS')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                viewMode === 'CHATS'
+                  ? 'bg-[#16A34A] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <MessageSquare className="size-3.5" />
+              Chats
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('CONTACTS')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                viewMode === 'CONTACTS'
+                  ? 'bg-[#16A34A] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Users className="size-3.5" />
+              Contacts
+            </button>
+          </div>
           <Link
             href="/admin/sections/meta-templates"
             className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"
           >
             Templates
           </Link>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setCsvImportOpen(true)}
+          >
+            <Upload className="size-3.5 mr-1.5" />
+            Import CSV
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAddContactOpen(true)}
+          >
+            <Plus className="size-3.5 mr-1.5" />
+            Add Contact
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -495,7 +568,16 @@ export function MetaWhatsAppInbox() {
         </div>
       </div>
 
-      {/* Three-Panel Inbox */}
+      {viewMode === 'CONTACTS' ? (
+        <WhatsAppContactDirectory
+          employees={employees}
+          refreshKey={contactsRefreshKey}
+          onStartChat={handleStartChatFromDirectory}
+          onOpenAddContact={() => setAddContactOpen(true)}
+          onOpenImportCsv={() => setCsvImportOpen(true)}
+        />
+      ) : (
+      /* Three-Panel Inbox */
       <div className="grid grid-cols-1 lg:grid-cols-12 rounded-xl border border-slate-200 bg-white overflow-hidden min-h-[620px] lg:h-[calc(100vh-210px)]">
         {/* LEFT PANEL: Chats */}
         <div
@@ -1049,6 +1131,7 @@ export function MetaWhatsAppInbox() {
           </div>
         )}
       </div>
+      )}
 
       {/* New Chat Modal */}
       {newChatOpen && (
@@ -1091,6 +1174,18 @@ export function MetaWhatsAppInbox() {
           </form>
         </div>
       )}
+
+      <WhatsAppContactModal
+        open={addContactOpen}
+        onClose={() => setAddContactOpen(false)}
+        onSaved={() => setContactsRefreshKey((k) => k + 1)}
+      />
+
+      <WhatsAppCsvImportModal
+        open={csvImportOpen}
+        onClose={() => setCsvImportOpen(false)}
+        onImported={() => setContactsRefreshKey((k) => k + 1)}
+      />
     </div>
   );
 }

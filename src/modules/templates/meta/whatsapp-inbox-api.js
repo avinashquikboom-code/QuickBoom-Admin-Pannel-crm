@@ -126,3 +126,40 @@ export async function listInboxEmployees() {
   if (Array.isArray(raw)) return raw;
   return [];
 }
+
+export async function listInboxContacts(params = {}) {
+  const res = await api.get('/whatsapp/inbox/contacts', { params });
+  return unwrap(res);
+}
+
+export async function createInboxContact(payload) {
+  const res = await api.post('/whatsapp/inbox/contacts', payload);
+  return unwrap(res);
+}
+
+export async function updateInboxContact(id, payload) {
+  const res = await api.patch(`/whatsapp/inbox/contacts/${id}`, payload);
+  return unwrap(res);
+}
+
+export async function deleteInboxContact(id) {
+  const res = await api.delete(`/whatsapp/inbox/contacts/${id}`);
+  return unwrap(res);
+}
+
+export async function previewInboxCsvImport(file, mapping = {}) {
+  const form = new FormData();
+  form.append('file', file);
+  Object.entries(mapping || {}).forEach(([k, v]) => {
+    if (v) form.append(k, String(v));
+  });
+  const res = await api.post('/whatsapp/inbox/contacts/import/preview', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return unwrap(res);
+}
+
+export async function commitInboxCsvImport(payload) {
+  const res = await api.post('/whatsapp/inbox/contacts/import/commit', payload);
+  return unwrap(res);
+}
