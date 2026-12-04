@@ -62,8 +62,10 @@ function useAuthenticatedMedia(msg) {
   const [permanentUnavailable, setPermanentUnavailable] = React.useState(false);
   const [reloadTick, setReloadTick] = React.useState(0);
 
+  const isPreMarkedPermanent = msg?.mediaStatus === 'PERMANENTLY_UNAVAILABLE' && !msg?.mediaUrl;
   const shouldFetch = Boolean(
-    msg?.id &&
+    !isPreMarkedPermanent &&
+      msg?.id &&
       (msg.hasMedia ||
         msg.mediaAccessUrl ||
         msg.mediaUrl ||
@@ -73,6 +75,12 @@ function useAuthenticatedMedia(msg) {
   );
 
   React.useEffect(() => {
+    if (isPreMarkedPermanent) {
+      setPermanentUnavailable(true);
+      setError('Media unavailable – Meta no longer has this file.');
+      setLoading(false);
+      return;
+    }
     if (!shouldFetch) return;
     let cancelled = false;
     let createdUrl = '';
@@ -117,9 +125,13 @@ function useAuthenticatedMedia(msg) {
           status === 404 ||
           status === 410 ||
           reloadTick >= 2 ||
-          /expired|no longer exists|no longer available/i.test(errMsg);
+          /expired|no longer has this file|no longer exists|no longer available/i.test(errMsg);
         setPermanentUnavailable(isPerm);
-        setError(errMsg);
+        setError(
+          isPerm
+            ? 'Media unavailable – Meta no longer has this file.'
+            : errMsg,
+        );
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -130,10 +142,23 @@ function useAuthenticatedMedia(msg) {
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [msg?.id, msg?.mediaAccessUrl, msg?.mediaUrl, shouldFetch, reloadTick]);
+  }, [msg?.id, msg?.mediaAccessUrl, msg?.mediaUrl, isPreMarkedPermanent, shouldFetch, reloadTick]);
 
-  const retry = () => {
-    if (permanentUnavailable) return;
+  const retry = async () => {
+    if (permanentUnavailable || !msg?.id) return;
+    setLoading(true);
+    try {
+      const res = await api.post(`/whatsapp/inbox/messages/${msg.id}/media/retry`);
+      const updated = res?.data?.data || res?.data;
+      if (updated?.mediaStatus === 'PERMANENTLY_UNAVAILABLE') {
+        setPermanentUnavailable(true);
+        setError('Media unavailable – Meta no longer has this file.');
+        setLoading(false);
+        return;
+      }
+    } catch {
+      // fall through to blob reload
+    }
     setReloadTick((t) => t + 1);
   };
 
@@ -269,32 +294,47 @@ function PdfPreviewModal({ src, title, onClose, onDownload }) {
   );
 }
 
-function MediaErrorFallback({ error, onRetry, permanentUnavailable, isOut }) {
+function MediaErrorFallback({ error, onRetry, permanentUnavailable, onAskResend, msg, isOut }) {
   return (
     <div
-      className={`flex items-center justify-between gap-2 rounded-lg p-2 text-[11px] ${
-        isOut ? 'bg-emerald-700/40 text-emerald-50' : 'bg-slate-100 text-slate-600'
+      className={`rounded-lg p-2.5 text-[11px] space-y-1.5 ${
+        isOut ? 'bg-emerald-700/40 text-emerald-50' : 'bg-slate-100 text-slate-700 border border-slate-200'
       }`}
     >
-      <div className="flex items-center gap-1.5 min-w-0">
-        <AlertCircle className="size-3.5 shrink-0" />
-        <span className="truncate">{error || 'Media unavailable'}</span>
+      <div className="flex items-start gap-1.5 min-w-0">
+        <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
+        <span className="leading-snug">
+          {permanentUnavailable
+            ? 'Media unavailable – Meta no longer has this file.'
+            : error || 'Media unavailable'}
+        </span>
       </div>
-      {!permanentUnavailable && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="inline-flex items-center gap-1 font-semibold underline shrink-0"
-        >
-          <RefreshCw className="size-3" />
-          Retry
-        </button>
-      )}
+      <div className="flex items-center gap-2">
+        {!permanentUnavailable && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex items-center gap-1 font-semibold underline shrink-0"
+          >
+            <RefreshCw className="size-3" />
+            Retry
+          </button>
+        )}
+        {permanentUnavailable && !isOut && onAskResend && (
+          <button
+            type="button"
+            onClick={() => onAskResend(msg)}
+            className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-[#16A34A] border border-emerald-200 hover:bg-emerald-50"
+          >
+            Ask customer to resend
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-export function WhatsAppMediaMessage({ msg, isOut }) {
+export function WhatsAppMediaMessage({ msg, isOut, onAskResend }) {
   const type = String(msg?.type || '').toLowerCase();
   const isMedia = ['image', 'document', 'video', 'audio', 'voice', 'sticker'].includes(type);
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
@@ -310,7 +350,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
         {loading ? (
           <div className="h-36 w-52 animate-pulse rounded-lg bg-slate-200/60" />
         ) : error ? (
-          <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} isOut={isOut} />
+          <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} onAskResend={onAskResend} msg={msg} isOut={isOut} />
         ) : blobUrl ? (
           <div className="relative group">
             <img
@@ -346,7 +386,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
     return loading ? (
       <div className="h-28 w-28 animate-pulse rounded-lg bg-slate-200/50" />
     ) : error ? (
-      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} isOut={isOut} />
+      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} onAskResend={onAskResend} msg={msg} isOut={isOut} />
     ) : blobUrl ? (
       <img
         src={blobUrl}
@@ -367,7 +407,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
         <Film className="size-6 text-slate-400" />
       </div>
     ) : error ? (
-      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} isOut={isOut} />
+      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} onAskResend={onAskResend} msg={msg} isOut={isOut} />
     ) : blobUrl ? (
       <div className="space-y-1">
         <video
@@ -395,7 +435,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
     return loading ? (
       <div className="h-10 w-56 animate-pulse rounded-lg bg-slate-200/60" />
     ) : error ? (
-      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} isOut={isOut} />
+      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} onAskResend={onAskResend} msg={msg} isOut={isOut} />
     ) : blobUrl ? (
       <div className="space-y-1 min-w-[220px]">
         <div className={`flex items-center gap-1.5 text-[10px] font-semibold uppercase ${isOut ? 'text-emerald-100' : 'text-slate-500'}`}>
