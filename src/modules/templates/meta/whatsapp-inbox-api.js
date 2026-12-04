@@ -98,8 +98,8 @@ export async function getInboxConnection() {
   return unwrap(res);
 }
 
-export async function listApprovedInboxTemplates() {
-  const res = await api.get('/whatsapp/inbox/templates/approved');
+export async function listApprovedInboxTemplates(params = {}) {
+  const res = await api.get('/whatsapp/inbox/templates/approved', { params });
   const data = unwrap(res);
   return Array.isArray(data) ? data : [];
 }

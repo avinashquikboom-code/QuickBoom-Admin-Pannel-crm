@@ -41,7 +41,7 @@ const EMPTY_FORM = {
   countryCode: '+91',
   email: '',
   companyName: '',
-  whatsappOptIn: true,
+  whatsappOptIn: false,
   tagsText: '',
   notes: '',
 };
