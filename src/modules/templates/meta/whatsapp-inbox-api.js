@@ -88,6 +88,11 @@ export async function updateInboxStatus(conversationId, status) {
   return unwrap(res);
 }
 
+export async function deleteInboxConversation(conversationId) {
+  const res = await api.delete(`/whatsapp/inbox/conversations/${conversationId}`);
+  return unwrap(res);
+}
+
 export async function linkInboxCrm(conversationId, payload) {
   const res = await api.patch(`/whatsapp/inbox/conversations/${conversationId}/link`, payload);
   return unwrap(res);
