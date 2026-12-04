@@ -67,6 +67,7 @@ import {
   uploadInboxMedia,
   listInboxEmployees,
   deleteInboxContact,
+  deleteInboxConversation,
 } from './whatsapp-inbox-api';
 import WhatsAppContactDirectory, {
   WhatsAppContactModal,
@@ -180,6 +181,8 @@ export function MetaWhatsAppInbox() {
   const [chatEditContact, setChatEditContact] = React.useState(null);
   const [chatDeleteContact, setChatDeleteContact] = React.useState(null);
   const [chatDeletingBusy, setChatDeletingBusy] = React.useState(false);
+  const [convToDelete, setConvToDelete] = React.useState(null);
+  const [deletingConvBusy, setDeletingConvBusy] = React.useState(false);
 
   const [soundEnabled, setSoundEnabled] = React.useState(() => loadSoundPreference());
   const [desktopNotifyEnabled, setDesktopNotifyEnabled] = React.useState(() => loadDesktopNotifyPreference());
@@ -858,6 +861,27 @@ export function MetaWhatsAppInbox() {
     }
   };
 
+  const handleConfirmDeleteConversation = async () => {
+    if (!convToDelete?.id || deletingConvBusy) return;
+    setDeletingConvBusy(true);
+    const targetId = convToDelete.id;
+    try {
+      await deleteInboxConversation(targetId);
+      toast.success('Conversation deleted');
+      setConvToDelete(null);
+      setConversations((prev) => prev.filter((c) => c.id !== targetId));
+      if (Number(selectedId) === Number(targetId)) {
+        setSelectedId(null);
+        setActiveConv(null);
+      }
+      await loadList(true);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not delete conversation');
+    } finally {
+      setDeletingConvBusy(false);
+    }
+  };
+
   const messages = Array.isArray(activeConv?.messages) ? activeConv.messages : [];
 
   return (
@@ -1079,11 +1103,15 @@ export function MetaWhatsAppInbox() {
                 const isSelected = conv.id === selectedId;
                 const name = displayName(conv);
                 return (
-                  <button
+                  <div
                     key={conv.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedId(conv.id)}
-                    className={`w-full text-left px-3 py-2.5 flex items-start gap-2.5 transition-colors hover:bg-slate-50 ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') setSelectedId(conv.id);
+                    }}
+                    className={`group w-full text-left px-3 py-2.5 flex items-start gap-2.5 transition-colors cursor-pointer hover:bg-slate-50 ${
                       isSelected ? 'bg-emerald-50 border-l-4 border-l-[#16A34A]' : ''
                     }`}
                   >
@@ -1093,9 +1121,22 @@ export function MetaWhatsAppInbox() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-900 truncate">{name}</span>
-                        <span className="text-[10px] text-slate-400 shrink-0">
-                          {formatTime(conv.lastMessageAt)}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] text-slate-400">
+                            {formatTime(conv.lastMessageAt)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConvToDelete(conv);
+                            }}
+                            title="Delete chat"
+                            className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 opacity-80 group-hover:opacity-100 transition-colors"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
                       </div>
                       <div className="text-[11px] text-slate-500 truncate">+{conv.phone}</div>
                       <div className="flex items-center justify-between gap-2 mt-0.5">
@@ -1109,7 +1150,7 @@ export function MetaWhatsAppInbox() {
                         )}
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -1752,6 +1793,46 @@ export function MetaWhatsAppInbox() {
         onCancel={() => !chatDeletingBusy && setChatDeleteContact(null)}
         onConfirm={handleConfirmChatDelete}
       />
+
+      {convToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="rounded-full bg-rose-50 p-2 text-rose-600 shrink-0">
+                <Trash2 className="size-4" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-bold text-slate-900">Delete Conversation?</h3>
+                <p className="text-xs text-slate-600">
+                  Are you sure you want to delete this chat with{' '}
+                  <span className="font-semibold text-slate-800">{displayName(convToDelete)}</span> (+{convToDelete.phone})?
+                  CRM Leads and Customers will remain intact.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={deletingConvBusy}
+                onClick={() => setConvToDelete(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={deletingConvBusy}
+                onClick={handleConfirmDeleteConversation}
+                className="bg-rose-600 hover:bg-rose-700 text-white"
+              >
+                {deletingConvBusy ? 'Deleting...' : 'Delete Chat'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <WhatsAppCsvImportModal
         open={csvImportOpen}
