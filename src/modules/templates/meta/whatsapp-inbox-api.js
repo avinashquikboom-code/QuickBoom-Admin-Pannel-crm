@@ -1,9 +1,12 @@
 import api from '../../../../lib/api';
 
 const unwrap = (res) => {
-  const raw = res?.data;
+  let raw = res?.data;
   if (raw && typeof raw === 'object' && 'data' in raw && !Array.isArray(raw)) {
-    return raw.data;
+    raw = raw.data;
+  }
+  if (raw && typeof raw === 'object' && 'data' in raw && !Array.isArray(raw) && !('messages' in raw) && !('id' in raw)) {
+    raw = raw.data;
   }
   return raw;
 };
