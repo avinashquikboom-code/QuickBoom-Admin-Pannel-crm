@@ -31,7 +31,22 @@ import {
   Upload,
   Pencil,
   Trash2,
+  Volume2,
+  VolumeX,
+  Bell,
+  BellOff,
 } from 'lucide-react';
+import api from '../../../../lib/api';
+import {
+  getAuthToken,
+  loadSoundPreference,
+  saveSoundPreference,
+  loadDesktopNotifyPreference,
+  saveDesktopNotifyPreference,
+  unlockAudioContext,
+  playIncomingWhatsAppSound,
+  markMessageSoundPlayed,
+} from './whatsapp-notification-sound';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { toast } from '@/hooks/use-toast';
@@ -85,6 +100,18 @@ function formatDateSeparator(value) {
   if (diffDays === 0) return 'Today';
   if (diffDays === 1) return 'Yesterday';
   return d.toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function sortConversationsByLatest(list) {
+  if (!Array.isArray(list)) return [];
+  return [...list].sort((a, b) => {
+    const aMsg = a?.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+    const bMsg = b?.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+    if (aMsg !== bMsg) return bMsg - aMsg;
+    const aUpd = a?.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+    const bUpd = b?.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+    return bUpd - aUpd;
+  });
 }
 
 function formatRemainingWindow(remainingMs) {
@@ -153,8 +180,37 @@ export function MetaWhatsAppInbox() {
   const [chatDeleteContact, setChatDeleteContact] = React.useState(null);
   const [chatDeletingBusy, setChatDeletingBusy] = React.useState(false);
 
+  const [soundEnabled, setSoundEnabled] = React.useState(() => loadSoundPreference());
+  const [desktopNotifyEnabled, setDesktopNotifyEnabled] = React.useState(() => loadDesktopNotifyPreference());
+
   const fileInputRef = React.useRef(null);
   const messagesEndRef = React.useRef(null);
+  const initialListLoadedRef = React.useRef(false);
+  const soundEnabledRef = React.useRef(soundEnabled);
+  const desktopNotifyRef = React.useRef(desktopNotifyEnabled);
+  const selectedIdRef = React.useRef(selectedId);
+
+  React.useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  React.useEffect(() => {
+    desktopNotifyRef.current = desktopNotifyEnabled;
+  }, [desktopNotifyEnabled]);
+
+  React.useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  React.useEffect(() => {
+    const unlock = () => unlockAudioContext();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   React.useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300);
@@ -171,7 +227,34 @@ export function MetaWhatsAppInbox() {
         page,
         limit: 25,
       });
-      setConversations(res.items || []);
+      const sorted = sortConversationsByLatest(res.items || []);
+      if (!initialListLoadedRef.current) {
+        // Seed dedupe cache on first load so existing messages never trigger sound
+        for (const c of sorted) {
+          if (c.lastMessageAt) {
+            markMessageSoundPlayed(`${c.id}:${c.lastMessageId || c.lastMessageAt}`);
+          }
+        }
+        initialListLoadedRef.current = true;
+      } else {
+        for (const c of sorted) {
+          if (c.lastMessageDirection === 'INBOUND' && c.lastMessageAt) {
+            const key = `${c.id}:${c.lastMessageId || c.lastMessageAt}`;
+            const played = playIncomingWhatsAppSound({
+              enabled: soundEnabledRef.current,
+              dedupeKey: key,
+            });
+            if (played && desktopNotifyRef.current && typeof document !== 'undefined' && document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              try {
+                new Notification(c.profileName || `+${c.phone}`, {
+                  body: c.lastMessagePreview || 'New WhatsApp message',
+                });
+              } catch {}
+            }
+          }
+        }
+      }
+      setConversations(sorted);
       setMeta(res.meta || { total: 0, totalPages: 1 });
       setCounts(res.meta?.counts || {});
     } catch (err) {
@@ -260,6 +343,157 @@ export function MetaWhatsAppInbox() {
     }, 5000);
     return () => clearInterval(interval);
   }, [loadList, loadDetail, selectedId]);
+
+  // Real-time SSE stream for instant chat reordering & notification sound
+  React.useEffect(() => {
+    const token = getAuthToken();
+    const baseUrl = String(api?.defaults?.baseURL || '/api/v1').replace(/\/$/, '');
+    if (!token || typeof window === 'undefined' || typeof AbortController === 'undefined') return;
+
+    const controller = new AbortController();
+    let closed = false;
+
+    const handleSsePayload = (payload) => {
+      if (!payload || !payload.type) return;
+      if (payload.type === 'INCOMING_MESSAGE') {
+        const convId = payload.conversationId;
+        if (selectedPhoneNumberId && payload.phoneNumberId && payload.phoneNumberId !== selectedPhoneNumberId) {
+          return;
+        }
+        const key = `${convId}:${payload.messageId || payload.lastMessageAt}`;
+        const isCurrentOpen = Number(selectedIdRef.current) === Number(convId) && document.visibilityState === 'visible';
+        const played = playIncomingWhatsAppSound({
+          enabled: soundEnabledRef.current,
+          dedupeKey: key,
+        });
+        if (played && desktopNotifyRef.current && document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try {
+            new Notification(payload.profileName || `+${payload.phone}`, {
+              body: payload.lastMessagePreview || 'New WhatsApp message',
+            });
+          } catch {}
+        }
+
+        setConversations((prev) => {
+          const idx = prev.findIndex((c) => Number(c.id) === Number(convId));
+          if (idx === -1) {
+            loadList(true);
+            return prev;
+          }
+          const updated = {
+            ...prev[idx],
+            lastMessageAt: payload.lastMessageAt || new Date().toISOString(),
+            lastMessagePreview: payload.lastMessagePreview || prev[idx].lastMessagePreview,
+            lastMessageDirection: 'INBOUND',
+            lastMessageId: payload.messageId || prev[idx].lastMessageId,
+            unreadCount: isCurrentOpen ? 0 : (payload.unreadCount ?? (prev[idx].unreadCount || 0) + 1),
+            status: 'OPEN',
+            isWindowOpen: true,
+          };
+          const next = [updated, ...prev.filter((_, i) => i !== idx)];
+          return sortConversationsByLatest(next);
+        });
+
+        if (Number(selectedIdRef.current) === Number(convId)) {
+          if (isCurrentOpen) {
+            markInboxRead(convId).catch(() => {});
+          }
+          if (payload.message) {
+            setActiveConv((prev) => {
+              if (!prev || Number(prev.id) !== Number(convId)) return prev;
+              const exists = (prev.messages || []).some((m) => Number(m.id) === Number(payload.message.id));
+              if (exists) return prev;
+              return {
+                ...prev,
+                isWindowOpen: true,
+                lastCustomerMessageAt: payload.lastMessageAt || prev.lastCustomerMessageAt,
+                messages: [...(prev.messages || []), payload.message],
+              };
+            });
+          } else {
+            loadDetail(convId, true);
+          }
+        }
+      } else if (payload.type === 'MESSAGE_STATUS') {
+        const { conversationId, messageId, status } = payload;
+        if (Number(selectedIdRef.current) === Number(conversationId)) {
+          setActiveConv((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              messages: (prev.messages || []).map((m) =>
+                Number(m.id) === Number(messageId) ? { ...m, status } : m,
+              ),
+            };
+          });
+        }
+      }
+    };
+
+    (async () => {
+      try {
+        const res = await fetch(`${baseUrl}/whatsapp/inbox/events`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!closed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split('\n\n');
+          buffer = chunks.pop() || '';
+          for (const chunk of chunks) {
+            const dataLine = chunk.split('\n').find((l) => l.startsWith('data:'));
+            if (dataLine) {
+              try {
+                const parsed = JSON.parse(dataLine.slice(5).trim());
+                handleSsePayload(parsed);
+              } catch {}
+            }
+          }
+        }
+      } catch {
+        // SSE fallback handled by polling interval
+      }
+    })();
+
+    return () => {
+      closed = true;
+      controller.abort();
+    };
+  }, [selectedPhoneNumberId, loadList, loadDetail]);
+
+  const toggleSound = () => {
+    unlockAudioContext();
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    saveSoundPreference(next);
+    if (next) {
+      playIncomingWhatsAppSound({ enabled: true });
+      toast.success('Notification sound enabled');
+    } else {
+      toast.success('Notification sound muted');
+    }
+  };
+
+  const toggleDesktopNotify = async () => {
+    if (!desktopNotifyEnabled && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          toast.error('Browser notification permission was not granted');
+          return;
+        }
+      } catch {}
+    }
+    const next = !desktopNotifyEnabled;
+    setDesktopNotifyEnabled(next);
+    saveDesktopNotifyPreference(next);
+  };
 
   const liveWindow = React.useMemo(() => {
     if (!activeConv) return { isOpen: false, state: 'NEVER_CONTACTED', remainingMs: 0 };
@@ -708,6 +942,31 @@ export function MetaWhatsAppInbox() {
           >
             Templates
           </Link>
+          <button
+            type="button"
+            onClick={toggleSound}
+            title={soundEnabled ? 'Mute Notification Sound' : 'Enable Notification Sound'}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              soundEnabled
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+            }`}
+          >
+            {soundEnabled ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+            <span className="hidden sm:inline">{soundEnabled ? 'Sound On' : 'Muted'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleDesktopNotify}
+            title={desktopNotifyEnabled ? 'Disable Desktop Notifications' : 'Enable Desktop Notifications'}
+            className={`inline-flex items-center justify-center rounded-lg border p-1.5 transition-colors ${
+              desktopNotifyEnabled
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+            }`}
+          >
+            {desktopNotifyEnabled ? <Bell className="size-3.5" /> : <BellOff className="size-3.5" />}
+          </button>
           <Button
             type="button"
             variant="outline"
