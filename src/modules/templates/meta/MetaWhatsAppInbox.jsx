@@ -26,6 +26,13 @@ import {
   MessageSquare,
   Smile,
   Phone,
+  Tag,
+  StickyNote,
+  Archive,
+  CheckCircle2,
+  MailOpen,
+  Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
@@ -41,6 +48,11 @@ import {
   updateInboxStatus,
   linkInboxCrm,
   getInboxConnection,
+  markInboxUnread,
+  autoAssignInboxConversation,
+  addInboxTag,
+  removeInboxTag,
+  addInboxNote,
   listApprovedInboxTemplates,
   searchInboxCrm,
   uploadInboxMedia,
@@ -48,12 +60,13 @@ import {
 } from './whatsapp-inbox-api';
 
 const FILTERS = [
+  { key: 'OPEN', label: 'Open' },
+  { key: 'UNASSIGNED', label: 'Unassigned' },
+  { key: 'ASSIGNED_TO_ME', label: 'Assigned to Me' },
   { key: 'ALL', label: 'All' },
   { key: 'UNREAD', label: 'Unread' },
-  { key: 'ASSIGNED_TO_ME', label: 'Assigned to Me' },
-  { key: 'UNASSIGNED', label: 'Unassigned' },
-  { key: 'OPEN', label: 'Open' },
-  { key: 'CLOSED', label: 'Closed' },
+  { key: 'RESOLVED', label: 'Resolved' },
+  { key: 'ARCHIVED', label: 'Archived' },
 ];
 
 function formatTime(value) {
@@ -90,6 +103,13 @@ export function MetaWhatsAppInbox() {
   const [conversations, setConversations] = React.useState([]);
   const [counts, setCounts] = React.useState({});
   const [filter, setFilter] = React.useState('ALL');
+  const [filterEmployeeId, setFilterEmployeeId] = React.useState('');
+  const [selectedPhoneNumberId, setSelectedPhoneNumberId] = React.useState('');
+  const [dateFrom, setDateFrom] = React.useState('');
+  const [tagInput, setTagInput] = React.useState('');
+  const [showAllTags, setShowAllTags] = React.useState(false);
+  const [noteInput, setNoteInput] = React.useState('');
+  const [savingNote, setSavingNote] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const [debouncedSearch, setDebouncedSearch] = React.useState('');
   const [page, setPage] = React.useState(1);
@@ -137,6 +157,9 @@ export function MetaWhatsAppInbox() {
     try {
       const res = await listInboxConversations({
         filter,
+        assignedEmployeeId: filterEmployeeId || undefined,
+        phoneNumberId: selectedPhoneNumberId || undefined,
+        dateFrom: dateFrom || undefined,
         search: debouncedSearch.trim() || undefined,
         page,
         limit: 25,
@@ -149,7 +172,7 @@ export function MetaWhatsAppInbox() {
     } finally {
       if (!silent) setLoadingList(false);
     }
-  }, [filter, debouncedSearch, page]);
+  }, [filter, filterEmployeeId, selectedPhoneNumberId, dateFrom, debouncedSearch, page]);
 
   const loadDetail = React.useCallback(async (id, silent = false) => {
     if (!id) return;
@@ -366,15 +389,74 @@ export function MetaWhatsAppInbox() {
     }
   };
 
-  const handleToggleStatus = async () => {
+  const handleUpdateStatus = async (nextStatus) => {
     if (!activeConv) return;
-    const next = activeConv.status === 'CLOSED' ? 'OPEN' : 'CLOSED';
     try {
-      await updateInboxStatus(activeConv.id, next);
-      toast.success(`Conversation marked ${next.toLowerCase()}`);
+      await updateInboxStatus(activeConv.id, nextStatus);
+      toast.success(`Conversation marked ${nextStatus.toLowerCase()}`);
       await Promise.all([loadDetail(activeConv.id, true), loadList(true)]);
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Status update failed');
+    }
+  };
+
+  const handleMarkUnread = async () => {
+    if (!activeConv) return;
+    try {
+      await markInboxUnread(activeConv.id);
+      toast.success('Marked as unread');
+      await loadList(true);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not mark unread');
+    }
+  };
+
+  const handleAutoAssign = async () => {
+    if (!activeConv) return;
+    try {
+      await autoAssignInboxConversation(activeConv.id);
+      toast.success('Conversation auto-assigned');
+      await Promise.all([loadDetail(activeConv.id, true), loadList(true)]);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Auto-assign failed');
+    }
+  };
+
+  const handleAddTag = async (e) => {
+    e?.preventDefault();
+    if (!activeConv || !tagInput.trim()) return;
+    try {
+      await addInboxTag(activeConv.id, tagInput.trim());
+      setTagInput('');
+      await Promise.all([loadDetail(activeConv.id, true), loadList(true)]);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not add tag');
+    }
+  };
+
+  const handleRemoveTag = async (tag) => {
+    if (!activeConv) return;
+    try {
+      await removeInboxTag(activeConv.id, tag);
+      await Promise.all([loadDetail(activeConv.id, true), loadList(true)]);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not remove tag');
+    }
+  };
+
+  const handleAddNote = async (e) => {
+    e?.preventDefault();
+    if (!activeConv || !noteInput.trim() || savingNote) return;
+    setSavingNote(true);
+    try {
+      await addInboxNote(activeConv.id, noteInput.trim());
+      setNoteInput('');
+      toast.success('Internal note saved');
+      await loadDetail(activeConv.id, true);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not save note');
+    } finally {
+      setSavingNote(false);
     }
   };
 
@@ -500,6 +582,23 @@ export function MetaWhatsAppInbox() {
                 WABA ID: <span className="font-mono text-slate-700">{connection.wabaId}</span>
               </span>
             )}
+            {Array.isArray(connection.accounts) && connection.accounts.length > 1 && (
+              <select
+                value={selectedPhoneNumberId}
+                onChange={(e) => {
+                  setSelectedPhoneNumberId(e.target.value);
+                  setPage(1);
+                }}
+                className="h-7 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700"
+              >
+                <option value="">All Connected Numbers ({connection.accounts.length})</option>
+                {connection.accounts.map((acc) => (
+                  <option key={acc.phoneNumberId} value={acc.phoneNumberId}>
+                    {acc.verifiedName || acc.wabaName || 'WABA'} • {acc.displayPhoneNumber || acc.phoneNumberId}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -568,6 +667,33 @@ export function MetaWhatsAppInbox() {
                 );
               })}
             </div>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={filterEmployeeId}
+                onChange={(e) => {
+                  setFilterEmployeeId(e.target.value);
+                  setPage(1);
+                }}
+                className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+              >
+                <option value="">All Employees</option>
+                {employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {`${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setPage(1);
+                }}
+                className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[11px] text-slate-700"
+                title="Filter conversations from date"
+              />
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
@@ -612,8 +738,11 @@ export function MetaWhatsAppInbox() {
                       </div>
                       <div className="text-[11px] text-slate-500 truncate">{conv.phone}</div>
                       <div className="flex items-center justify-between gap-2 mt-1">
-                        <span className="text-[11px] text-slate-600 truncate">
-                          {conv.lastMessagePreview || 'No messages yet'}
+                        <span className="text-[11px] text-slate-600 truncate flex items-center gap-1">
+                          {conv.lastMessageDirection === 'OUTBOUND' && (
+                            <DeliveryStatusIcon status={conv.lastMessageStatus} />
+                          )}
+                          <span className="truncate">{conv.lastMessagePreview || 'No messages yet'}</span>
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
                           {conv.unreadCount > 0 && (
@@ -623,7 +752,9 @@ export function MetaWhatsAppInbox() {
                           )}
                           <span
                             className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
-                              conv.status === 'CLOSED'
+                              conv.status === 'RESOLVED'
+                                ? 'bg-sky-50 text-sky-700'
+                                : conv.status === 'ARCHIVED' || conv.status === 'CLOSED'
                                 ? 'bg-slate-100 text-slate-500'
                                 : 'bg-emerald-50 text-emerald-700'
                             }`}
@@ -632,6 +763,24 @@ export function MetaWhatsAppInbox() {
                           </span>
                         </div>
                       </div>
+                      {(conv.assignedEmployee || (Array.isArray(conv.tags) && conv.tags.length > 0)) && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                          {conv.assignedEmployee && (
+                            <span className="rounded bg-slate-100 text-slate-600 px-1.5 py-0.5 text-[9px] font-medium">
+                              {`${conv.assignedEmployee.firstName || ''} ${conv.assignedEmployee.lastName || ''}`.trim() ||
+                                conv.assignedEmployee.email}
+                            </span>
+                          )}
+                          {(conv.tags || []).slice(0, 2).map((tg) => (
+                            <span
+                              key={tg}
+                              className="rounded bg-emerald-50 text-emerald-700 px-1.5 py-0.5 text-[9px] font-medium"
+                            >
+                              #{tg}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </button>
                 );
@@ -728,15 +877,48 @@ export function MetaWhatsAppInbox() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={`tel:+${activeConv.phone}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 h-8 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    title="Call customer"
+                  >
+                    <Phone className="size-3.5 text-[#16A34A]" />
+                    <span className="hidden sm:inline">Call</span>
+                  </a>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={handleToggleStatus}
+                    onClick={handleMarkUnread}
+                    className="text-xs h-8 px-2.5"
+                    title="Mark as unread"
+                  >
+                    <MailOpen className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      handleUpdateStatus(activeConv.status === 'RESOLVED' ? 'OPEN' : 'RESOLVED')
+                    }
                     className="text-xs h-8"
                   >
-                    {activeConv.status === 'CLOSED' ? 'Reopen' : 'Close Chat'}
+                    <CheckCircle2 className="size-3.5 mr-1 text-[#16A34A]" />
+                    {activeConv.status === 'RESOLVED' ? 'Reopen' : 'Resolve'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      handleUpdateStatus(activeConv.status === 'ARCHIVED' ? 'OPEN' : 'ARCHIVED')
+                    }
+                    className="text-xs h-8 px-2.5"
+                    title={activeConv.status === 'ARCHIVED' ? 'Unarchive' : 'Archive conversation'}
+                  >
+                    <Archive className="size-3.5" />
                   </Button>
                   <Button
                     type="button"
@@ -1139,8 +1321,22 @@ export function MetaWhatsAppInbox() {
             </div>
 
             <div className="rounded-xl border border-slate-200 p-3 space-y-1.5 text-xs">
-              <div className="font-bold text-sm text-slate-900">{displayName(activeConv)}</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-sm text-slate-900 truncate">{displayName(activeConv)}</div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    activeConv.optInStatus !== false
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-rose-50 text-rose-700'
+                  }`}
+                >
+                  {activeConv.optInStatus !== false ? 'Opted In' : 'Opted Out'}
+                </span>
+              </div>
               <div className="text-slate-600">WhatsApp: +{activeConv.phone}</div>
+              {activeConv.waUserId && (
+                <div className="text-slate-500 font-mono text-[11px]">WA ID: {activeConv.waUserId}</div>
+              )}
               {(activeConv.linkedCustomer?.email || activeConv.linkedLead?.email) && (
                 <div className="text-slate-600 truncate">
                   Email: {activeConv.linkedCustomer?.email || activeConv.linkedLead?.email}
@@ -1150,10 +1346,20 @@ export function MetaWhatsAppInbox() {
 
             {/* Assignment */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <UserCheck className="size-3.5 text-[#16A34A]" />
-                Assigned Employee
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <UserCheck className="size-3.5 text-[#16A34A]" />
+                  Assigned Employee
+                </label>
+                <button
+                  type="button"
+                  onClick={handleAutoAssign}
+                  className="text-[11px] font-semibold text-[#16A34A] hover:underline inline-flex items-center gap-1"
+                >
+                  <Sparkles className="size-3" />
+                  Auto-Assign
+                </button>
+              </div>
               <select
                 value={activeConv.assignedEmployeeId || ''}
                 onChange={(e) => handleAssign(e.target.value)}
@@ -1188,15 +1394,21 @@ export function MetaWhatsAppInbox() {
               </div>
 
               {activeConv.linkedLead ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs space-y-1">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs space-y-1.5">
                   <div className="font-bold text-emerald-900">
                     Lead #{activeConv.linkedLead.id}:{' '}
                     {activeConv.linkedLead.companyName || activeConv.linkedLead.title}
                   </div>
                   <div className="text-emerald-700">Stage: {activeConv.linkedLead.status}</div>
+                  <Link
+                    href="/admin/crm/leads"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16A34A] hover:underline"
+                  >
+                    View Details <ExternalLink className="size-3" />
+                  </Link>
                 </div>
               ) : activeConv.linkedCustomer ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs space-y-1">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs space-y-1.5">
                   <div className="font-bold text-emerald-900">
                     Customer: {activeConv.linkedCustomer.companyName || activeConv.linkedCustomer.name}
                   </div>
@@ -1205,12 +1417,109 @@ export function MetaWhatsAppInbox() {
                       Team: {activeConv.linkedCustomer.assignedTeam.name}
                     </div>
                   )}
+                  <Link
+                    href="/admin/crm/customers"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16A34A] hover:underline"
+                  >
+                    View Details <ExternalLink className="size-3" />
+                  </Link>
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-slate-200 p-3 text-[11px] text-slate-500">
                   No CRM lead or customer linked yet.
                 </div>
               )}
+            </div>
+
+            {/* Contact Tags */}
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Tag className="size-3.5 text-[#16A34A]" />
+                Tags
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {((showAllTags ? activeConv.tags : (activeConv.tags || []).slice(0, 5)) || []).map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800"
+                  >
+                    {tag}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTag(tag)}
+                      className="hover:text-rose-600"
+                      title="Remove tag"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+                {(activeConv.tags || []).length > 5 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllTags((v) => !v)}
+                    className="text-[11px] font-semibold text-[#16A34A] hover:underline"
+                  >
+                    {showAllTags ? 'Show less' : `+${activeConv.tags.length - 5} more`}
+                  </button>
+                )}
+              </div>
+              <form onSubmit={handleAddTag} className="flex items-center gap-1.5">
+                <Input
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  placeholder="Add tag..."
+                  className="h-8 text-xs flex-1"
+                />
+                <Button type="submit" size="sm" variant="outline" className="h-8 px-2.5 text-xs">
+                  Add
+                </Button>
+              </form>
+            </div>
+
+            {/* Internal Notes (Never sent to customer) */}
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <StickyNote className="size-3.5 text-amber-600" />
+                  Internal Notes
+                </span>
+                <span className="text-[10px] text-slate-400">Private</span>
+              </div>
+              <form onSubmit={handleAddNote} className="space-y-1.5">
+                <Input
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value)}
+                  placeholder="Write an internal note..."
+                  className="h-8 text-xs"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={savingNote || !noteInput.trim()}
+                  className="w-full h-8 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs"
+                >
+                  {savingNote ? 'Saving...' : 'Save Internal Note'}
+                </Button>
+              </form>
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {(activeConv.notes || []).length === 0 ? (
+                  <p className="text-[11px] text-slate-400">No internal notes yet.</p>
+                ) : (
+                  (activeConv.notes || []).map((n) => (
+                    <div
+                      key={n.id}
+                      className="rounded-lg border border-amber-200/70 bg-amber-50/50 p-2.5 text-xs space-y-1"
+                    >
+                      <p className="text-slate-800 whitespace-pre-wrap">{n.content}</p>
+                      <div className="text-[10px] text-slate-500 flex items-center justify-between">
+                        <span>{n.authorName || 'Agent'}</span>
+                        <span>{formatDateSeparator(n.createdAt)} {formatTime(n.createdAt)}</span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         )}
