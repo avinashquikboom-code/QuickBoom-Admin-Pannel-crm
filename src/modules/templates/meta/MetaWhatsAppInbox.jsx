@@ -1334,7 +1334,16 @@ export function MetaWhatsAppInbox() {
                               </div>
                             )}
 
-                            <WhatsAppMediaMessage msg={msg} isOut={isOut} />
+                            <WhatsAppMediaMessage
+                              msg={msg}
+                              isOut={isOut}
+                              onAskResend={() => {
+                                setComposerText(
+                                  'Hi, could you please resend that attachment? It expired before we could download it.',
+                                );
+                                toast.success('Prepared resend request in composer');
+                              }}
+                            />
 
                             {msg.body &&
                               !(
