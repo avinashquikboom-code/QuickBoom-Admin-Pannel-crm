@@ -29,6 +29,8 @@ import {
   ExternalLink,
   Users,
   Upload,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
@@ -49,10 +51,12 @@ import {
   listApprovedInboxTemplates,
   uploadInboxMedia,
   listInboxEmployees,
+  deleteInboxContact,
 } from './whatsapp-inbox-api';
 import WhatsAppContactDirectory, {
   WhatsAppContactModal,
   WhatsAppCsvImportModal,
+  WhatsAppDeleteContactDialog,
 } from './WhatsAppContactDirectory';
 
 const FILTERS = [
@@ -145,6 +149,9 @@ export function MetaWhatsAppInbox() {
   const [addContactOpen, setAddContactOpen] = React.useState(false);
   const [csvImportOpen, setCsvImportOpen] = React.useState(false);
   const [contactsRefreshKey, setContactsRefreshKey] = React.useState(0);
+  const [chatEditContact, setChatEditContact] = React.useState(null);
+  const [chatDeleteContact, setChatDeleteContact] = React.useState(null);
+  const [chatDeletingBusy, setChatDeletingBusy] = React.useState(false);
 
   const fileInputRef = React.useRef(null);
   const messagesEndRef = React.useRef(null);
@@ -575,6 +582,47 @@ export function MetaWhatsAppInbox() {
     conv?.linkedLead?.title ||
     (conv?.phone ? `+${conv.phone}` : 'WhatsApp Contact');
 
+  const buildChatContactPayload = (conv) => {
+    if (!conv) return null;
+    const ct = conv.linkedContact;
+    const contactName = ct
+      ? `${ct.firstName || ''} ${ct.lastName || ''}`.trim() || ct.companyName || displayName(conv)
+      : displayName(conv);
+    return {
+      contactId: conv.linkedContactId || ct?.id || null,
+      name: contactName,
+      phone: conv.phone ? `+${conv.phone}` : '',
+      countryCode: ct?.countryCode || '+91',
+      email: ct?.email || conv.linkedCustomer?.email || conv.linkedLead?.email || '',
+      companyName: ct?.companyName || conv.linkedCustomer?.companyName || conv.linkedLead?.companyName || '',
+      whatsappOptIn: conv.whatsappOptIn !== undefined && conv.whatsappOptIn !== null ? Boolean(conv.whatsappOptIn) : Boolean(ct?.whatsappOptIn),
+      tags: Array.isArray(conv.tags) ? conv.tags : [],
+      notes: ct?.notes || '',
+      assignedEmployeeId: conv.assignedEmployeeId || null,
+      assignedToId: ct?.assignedToId || null,
+      leadId: conv.linkedLeadId || null,
+      customerId: conv.linkedCustomerId || null,
+    };
+  };
+
+  const handleConfirmChatDelete = async () => {
+    if (!chatDeleteContact?.contactId || chatDeletingBusy) return;
+    setChatDeletingBusy(true);
+    try {
+      await deleteInboxContact(chatDeleteContact.contactId);
+      toast.success('Contact deleted');
+      setChatDeleteContact(null);
+      setContactsRefreshKey((k) => k + 1);
+      setSelectedId(null);
+      setActiveConv(null);
+      await loadList(true);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not delete contact');
+    } finally {
+      setChatDeletingBusy(false);
+    }
+  };
+
   const messages = Array.isArray(activeConv?.messages) ? activeConv.messages : [];
 
   return (
@@ -899,6 +947,17 @@ export function MetaWhatsAppInbox() {
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setChatEditContact(buildChatContactPayload(activeConv))}
+                    className="text-xs h-8"
+                    title="Edit Contact"
+                  >
+                    <Pencil className="size-3.5 mr-1 text-slate-600" />
+                    Edit
+                  </Button>
                   <a
                     href={`tel:+${activeConv.phone}`}
                     className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white size-8 text-slate-600 hover:bg-slate-50"
@@ -1258,6 +1317,30 @@ export function MetaWhatsAppInbox() {
                   View CRM Record <ExternalLink className="size-3" />
                 </Link>
               )}
+              <div className="flex items-center gap-2 pt-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs flex-1"
+                  onClick={() => setChatEditContact(buildChatContactPayload(activeConv))}
+                >
+                  <Pencil className="size-3 mr-1" />
+                  Edit Contact
+                </Button>
+                {(activeConv.linkedContactId || activeConv.linkedContact?.id) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs text-rose-600 border-rose-200 hover:bg-rose-50"
+                    onClick={() => setChatDeleteContact(buildChatContactPayload(activeConv))}
+                  >
+                    <Trash2 className="size-3 mr-1" />
+                    Delete
+                  </Button>
+                )}
+              </div>
             </div>
 
             {/* Assigned Employee */}
@@ -1401,8 +1484,30 @@ export function MetaWhatsAppInbox() {
 
       <WhatsAppContactModal
         open={addContactOpen}
+        employees={employees}
         onClose={() => setAddContactOpen(false)}
         onSaved={() => setContactsRefreshKey((k) => k + 1)}
+      />
+
+      <WhatsAppContactModal
+        open={Boolean(chatEditContact)}
+        initialContact={chatEditContact}
+        employees={employees}
+        onClose={() => setChatEditContact(null)}
+        onSaved={async () => {
+          setContactsRefreshKey((k) => k + 1);
+          if (activeConv?.id) {
+            await Promise.all([loadDetail(activeConv.id, true), loadList(true)]);
+          }
+        }}
+      />
+
+      <WhatsAppDeleteContactDialog
+        open={Boolean(chatDeleteContact)}
+        contact={chatDeleteContact}
+        deleting={chatDeletingBusy}
+        onCancel={() => !chatDeletingBusy && setChatDeleteContact(null)}
+        onConfirm={handleConfirmChatDelete}
       />
 
       <WhatsAppCsvImportModal

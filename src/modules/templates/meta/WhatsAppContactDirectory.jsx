@@ -44,11 +44,13 @@ const EMPTY_FORM = {
   whatsappOptIn: false,
   tagsText: '',
   notes: '',
+  assignedEmployeeId: '',
 };
 
 export function WhatsAppContactModal({
   open,
   initialContact,
+  employees = [],
   onClose,
   onSaved,
 }) {
@@ -60,20 +62,26 @@ export function WhatsAppContactModal({
     if (!open) return;
     setDuplicateConflict(null);
     if (initialContact) {
+      let matchedEmpId = initialContact.assignedEmployeeId ? String(initialContact.assignedEmployeeId) : '';
+      if (!matchedEmpId && initialContact.assignedToId && Array.isArray(employees)) {
+        const found = employees.find((e) => Number(e.userId) === Number(initialContact.assignedToId));
+        if (found) matchedEmpId = String(found.id);
+      }
       setForm({
         name: initialContact.name || '',
         mobile: initialContact.phone || '',
-        countryCode: '+91',
+        countryCode: initialContact.countryCode || '+91',
         email: initialContact.email || '',
         companyName: initialContact.companyName || '',
-        whatsappOptIn: initialContact.whatsappOptIn !== false,
+        whatsappOptIn: Boolean(initialContact.whatsappOptIn),
         tagsText: Array.isArray(initialContact.tags) ? initialContact.tags.join(', ') : '',
         notes: initialContact.notes || '',
+        assignedEmployeeId: matchedEmpId,
       });
     } else {
       setForm(EMPTY_FORM);
     }
-  }, [open, initialContact]);
+  }, [open, initialContact, employees]);
 
   if (!open) return null;
 
@@ -91,6 +99,7 @@ export function WhatsAppContactModal({
       .map((t) => t.trim())
       .filter(Boolean),
     notes: form.notes.trim() || undefined,
+    assignedEmployeeId: form.assignedEmployeeId ? Number(form.assignedEmployeeId) : null,
     updateExisting,
   });
 
@@ -236,6 +245,22 @@ export function WhatsAppContactModal({
           </div>
 
           <div>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Assigned Employee</label>
+            <select
+              value={form.assignedEmployeeId}
+              onChange={(e) => setForm((f) => ({ ...f, assignedEmployeeId: e.target.value }))}
+              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+            >
+              <option value="">Unassigned</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {`${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
             <label className="block text-[11px] font-semibold text-slate-700 mb-1">Notes</label>
             <textarea
               value={form.notes}
@@ -257,7 +282,7 @@ export function WhatsAppContactModal({
           </label>
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            <Button type="button" variant="outline" size="sm" disabled={saving} onClick={onClose}>
               Cancel
             </Button>
             <Button
@@ -270,6 +295,56 @@ export function WhatsAppContactModal({
             </Button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+export function WhatsAppDeleteContactDialog({
+  open,
+  contact,
+  deleting = false,
+  onCancel,
+  onConfirm,
+}) {
+  if (!open || !contact) return null;
+  const isLinkedCrm = Boolean(contact.leadId || contact.customerId);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl p-5 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="rounded-full bg-rose-50 p-2 text-rose-600 shrink-0">
+            <Trash2 className="size-4" />
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-bold text-slate-900">Delete Contact?</h3>
+            <p className="text-xs text-slate-600">
+              Are you sure you want to delete this contact? This action cannot be undone.
+            </p>
+            <div className="text-xs font-medium text-slate-800 pt-0.5">
+              {contact.name || 'Unnamed Contact'} {contact.phone ? `(${contact.phone})` : ''}
+            </div>
+            {isLinkedCrm && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                This contact is linked to a CRM Lead or Customer. Only the WhatsApp contact entry will be deleted; the underlying CRM Lead, Customer, Subscriptions, and WhatsApp message history will remain intact.
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <Button type="button" variant="outline" size="sm" disabled={deleting} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={deleting}
+            onClick={onConfirm}
+            className="bg-rose-600 hover:bg-rose-700 text-white"
+          >
+            {deleting ? 'Deleting...' : 'Delete Contact'}
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -604,6 +679,8 @@ export default function WhatsAppContactDirectory({
   const [meta, setMeta] = React.useState({ total: 0, totalPages: 1, counts: {} });
 
   const [editingContact, setEditingContact] = React.useState(null);
+  const [deletingContact, setDeletingContact] = React.useState(null);
+  const [deletingBusy, setDeletingBusy] = React.useState(false);
 
   const loadDirectory = React.useCallback(async () => {
     setLoading(true);
@@ -641,15 +718,23 @@ export default function WhatsAppContactDirectory({
     return () => clearTimeout(t);
   }, [loadDirectory, refreshKey]);
 
-  const handleDelete = async (item) => {
+  const handleDelete = (item) => {
     if (!item?.contactId) return;
-    if (!window.confirm(`Delete contact "${item.name || item.phone}"?`)) return;
+    setDeletingContact(item);
+  };
+
+  const confirmDelete = async () => {
+    if (!deletingContact?.contactId || deletingBusy) return;
+    setDeletingBusy(true);
     try {
-      await deleteInboxContact(item.contactId);
+      await deleteInboxContact(deletingContact.contactId);
       toast.success('Contact deleted');
+      setDeletingContact(null);
       loadDirectory();
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Could not delete contact');
+    } finally {
+      setDeletingBusy(false);
     }
   };
 
@@ -947,8 +1032,17 @@ export default function WhatsAppContactDirectory({
       <WhatsAppContactModal
         open={Boolean(editingContact)}
         initialContact={editingContact}
+        employees={employees}
         onClose={() => setEditingContact(null)}
         onSaved={loadDirectory}
+      />
+
+      <WhatsAppDeleteContactDialog
+        open={Boolean(deletingContact)}
+        contact={deletingContact}
+        deleting={deletingBusy}
+        onCancel={() => !deletingBusy && setDeletingContact(null)}
+        onConfirm={confirmDelete}
       />
     </div>
   );
