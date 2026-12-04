@@ -59,6 +59,7 @@ function useAuthenticatedMedia(msg) {
   const [blobUrl, setBlobUrl] = React.useState('');
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [permanentUnavailable, setPermanentUnavailable] = React.useState(false);
   const [reloadTick, setReloadTick] = React.useState(0);
 
   const shouldFetch = Boolean(
@@ -83,11 +84,26 @@ function useAuthenticatedMedia(msg) {
         const endpoint = msg.mediaAccessUrl || `/whatsapp/inbox/messages/${msg.id}/media`;
         const res = await api.get(endpoint, { responseType: 'blob' });
         if (cancelled) return;
-        createdUrl = URL.createObjectURL(res.data);
+        const blob = res?.data;
+        if (!(blob instanceof Blob) || blob.size === 0) {
+          throw new Error('Empty media response');
+        }
+        const bType = String(blob.type || '').toLowerCase();
+        if (bType.includes('text/html') || bType.includes('application/json')) {
+          let parsedMsg = 'Invalid media response';
+          try {
+            const parsed = JSON.parse(await blob.text());
+            if (parsed?.message) parsedMsg = parsed.message;
+          } catch {}
+          throw new Error(parsedMsg);
+        }
+        createdUrl = URL.createObjectURL(blob);
         setBlobUrl(createdUrl);
+        setPermanentUnavailable(false);
       } catch (err) {
         if (cancelled) return;
-        let errMsg = 'Media unavailable';
+        const status = err?.response?.status;
+        let errMsg = err?.message || 'Media unavailable';
         if (err?.response?.data instanceof Blob) {
           try {
             const txt = await err.response.data.text();
@@ -97,6 +113,12 @@ function useAuthenticatedMedia(msg) {
         } else if (err?.response?.data?.message) {
           errMsg = err.response.data.message;
         }
+        const isPerm =
+          status === 404 ||
+          status === 410 ||
+          reloadTick >= 2 ||
+          /expired|no longer exists|no longer available/i.test(errMsg);
+        setPermanentUnavailable(isPerm);
         setError(errMsg);
       } finally {
         if (!cancelled) setLoading(false);
@@ -110,7 +132,10 @@ function useAuthenticatedMedia(msg) {
     };
   }, [msg?.id, msg?.mediaAccessUrl, msg?.mediaUrl, shouldFetch, reloadTick]);
 
-  const retry = () => setReloadTick((t) => t + 1);
+  const retry = () => {
+    if (permanentUnavailable) return;
+    setReloadTick((t) => t + 1);
+  };
 
   const downloadFile = async () => {
     try {
@@ -135,7 +160,7 @@ function useAuthenticatedMedia(msg) {
     }
   };
 
-  return { blobUrl, loading, error, retry, downloadFile };
+  return { blobUrl, loading, error, permanentUnavailable, retry, downloadFile };
 }
 
 function ImageLightbox({ src, alt, onClose, onDownload }) {
@@ -244,7 +269,7 @@ function PdfPreviewModal({ src, title, onClose, onDownload }) {
   );
 }
 
-function MediaErrorFallback({ error, onRetry, isOut }) {
+function MediaErrorFallback({ error, onRetry, permanentUnavailable, isOut }) {
   return (
     <div
       className={`flex items-center justify-between gap-2 rounded-lg p-2 text-[11px] ${
@@ -255,14 +280,16 @@ function MediaErrorFallback({ error, onRetry, isOut }) {
         <AlertCircle className="size-3.5 shrink-0" />
         <span className="truncate">{error || 'Media unavailable'}</span>
       </div>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="inline-flex items-center gap-1 font-semibold underline shrink-0"
-      >
-        <RefreshCw className="size-3" />
-        Retry
-      </button>
+      {!permanentUnavailable && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex items-center gap-1 font-semibold underline shrink-0"
+        >
+          <RefreshCw className="size-3" />
+          Retry
+        </button>
+      )}
     </div>
   );
 }
@@ -273,7 +300,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
   const [pdfPreviewOpen, setPdfPreviewOpen] = React.useState(false);
 
-  const { blobUrl, loading, error, retry, downloadFile } = useAuthenticatedMedia(msg);
+  const { blobUrl, loading, error, permanentUnavailable, retry, downloadFile } = useAuthenticatedMedia(msg);
 
   if (!isMedia && !msg?.mediaUrl && !msg?.hasMedia) return null;
 
@@ -283,7 +310,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
         {loading ? (
           <div className="h-36 w-52 animate-pulse rounded-lg bg-slate-200/60" />
         ) : error ? (
-          <MediaErrorFallback error={error} onRetry={retry} isOut={isOut} />
+          <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} isOut={isOut} />
         ) : blobUrl ? (
           <div className="relative group">
             <img
@@ -319,7 +346,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
     return loading ? (
       <div className="h-28 w-28 animate-pulse rounded-lg bg-slate-200/50" />
     ) : error ? (
-      <MediaErrorFallback error={error} onRetry={retry} isOut={isOut} />
+      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} isOut={isOut} />
     ) : blobUrl ? (
       <img
         src={blobUrl}
@@ -340,7 +367,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
         <Film className="size-6 text-slate-400" />
       </div>
     ) : error ? (
-      <MediaErrorFallback error={error} onRetry={retry} isOut={isOut} />
+      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} isOut={isOut} />
     ) : blobUrl ? (
       <div className="space-y-1">
         <video
@@ -368,7 +395,7 @@ export function WhatsAppMediaMessage({ msg, isOut }) {
     return loading ? (
       <div className="h-10 w-56 animate-pulse rounded-lg bg-slate-200/60" />
     ) : error ? (
-      <MediaErrorFallback error={error} onRetry={retry} isOut={isOut} />
+      <MediaErrorFallback error={error} onRetry={retry} permanentUnavailable={permanentUnavailable} isOut={isOut} />
     ) : blobUrl ? (
       <div className="space-y-1 min-w-[220px]">
         <div className={`flex items-center gap-1.5 text-[10px] font-semibold uppercase ${isOut ? 'text-emerald-100' : 'text-slate-500'}`}>
