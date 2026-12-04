@@ -76,6 +76,7 @@ const routeRegistry = {
     'email-templates': { category: 'EMAIL MARKETING', title: 'Email Templates', icon: faEnvelope },
     'meta-templates': { category: 'WHATSAPP MARKETING', title: 'WhatsApp Templates', icon: faMessage },
     'meta-inbox': { category: 'WHATSAPP MARKETING', title: 'WhatsApp Inbox', icon: faMessage },
+    'whatsapp-inbox': { category: 'SETTINGS & INTEGRATIONS', title: 'WhatsApp Inbox', icon: faMessage },
     'stage-notifications': { category: 'TEMPLATES & ASSETS', title: 'Stage Notifications', icon: faDiagramProject },
     'stage-management': { category: 'SALES & CRM', title: 'Stage Management', icon: faDiagramProject },
 

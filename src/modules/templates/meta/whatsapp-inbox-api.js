@@ -32,6 +32,37 @@ export async function markInboxRead(id) {
   return unwrap(res);
 }
 
+export async function markInboxUnread(id) {
+  const res = await api.patch(`/whatsapp/inbox/conversations/${id}/unread`);
+  return unwrap(res);
+}
+
+export async function autoAssignInboxConversation(id) {
+  const res = await api.post(`/whatsapp/inbox/conversations/${id}/auto-assign`);
+  return unwrap(res);
+}
+
+export async function addInboxTag(id, tag) {
+  const res = await api.post(`/whatsapp/inbox/conversations/${id}/tags`, { tag });
+  return unwrap(res);
+}
+
+export async function removeInboxTag(id, tag) {
+  const res = await api.delete(`/whatsapp/inbox/conversations/${id}/tags/${encodeURIComponent(tag)}`);
+  return unwrap(res);
+}
+
+export async function listInboxNotes(id) {
+  const res = await api.get(`/whatsapp/inbox/conversations/${id}/notes`);
+  const data = unwrap(res);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function addInboxNote(id, content) {
+  const res = await api.post(`/whatsapp/inbox/conversations/${id}/notes`, { content });
+  return unwrap(res);
+}
+
 export async function sendInboxMessage(conversationId, payload) {
   const res = await api.post(`/whatsapp/inbox/conversations/${conversationId}/messages`, payload);
   return unwrap(res);
