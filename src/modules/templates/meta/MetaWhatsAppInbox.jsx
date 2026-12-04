@@ -124,6 +124,96 @@ function formatRemainingWindow(remainingMs) {
   return `${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m`;
 }
 
+const avatarStatusCache = new Map();
+
+function getContactInitials(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return 'W';
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return clean[0].toUpperCase();
+}
+
+function ContactAvatar({
+  src,
+  name,
+  sizeClass = 'size-9',
+  textClass = 'text-xs',
+  onClick,
+  title,
+}) {
+  const normalizedSrc = typeof src === 'string' ? src.trim() : '';
+  const cachedStatus = normalizedSrc ? avatarStatusCache.get(normalizedSrc) : 'error';
+  const [status, setStatus] = React.useState(
+    !normalizedSrc ? 'empty' : cachedStatus || 'loading',
+  );
+
+  React.useEffect(() => {
+    if (!normalizedSrc) {
+      setStatus('empty');
+      return;
+    }
+    const known = avatarStatusCache.get(normalizedSrc);
+    if (known) {
+      setStatus(known);
+      return;
+    }
+    setStatus('loading');
+  }, [normalizedSrc]);
+
+  const showImage = Boolean(normalizedSrc) && status !== 'error' && status !== 'empty';
+  const initials = getContactInitials(name);
+
+  const inner = (
+    <div
+      className={`relative shrink-0 ${sizeClass} rounded-full overflow-hidden flex items-center justify-center font-bold ${textClass} ${
+        showImage
+          ? 'bg-emerald-50 border border-slate-200'
+          : 'bg-emerald-100 text-[#16A34A]'
+      }`}
+    >
+      {status === 'loading' && showImage && (
+        <span className="absolute inset-0 bg-emerald-100/70 animate-pulse" aria-hidden="true" />
+      )}
+      {showImage ? (
+        <img
+          src={normalizedSrc}
+          alt={name || 'Contact avatar'}
+          className={`size-full object-cover transition-opacity duration-150 ${
+            status === 'loaded' ? 'opacity-100' : 'opacity-0'
+          }`}
+          onLoad={() => {
+            avatarStatusCache.set(normalizedSrc, 'loaded');
+            setStatus('loaded');
+          }}
+          onError={() => {
+            avatarStatusCache.set(normalizedSrc, 'error');
+            setStatus('error');
+          }}
+        />
+      ) : (
+        <span>{initials}</span>
+      )}
+    </div>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        title={title || 'View profile picture'}
+        className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-[#16A34A]/40 hover:opacity-90 transition-opacity"
+      >
+        {inner}
+      </button>
+    );
+  }
+  return inner;
+}
+
 function DeliveryStatusIcon({ status }) {
   const s = String(status || '').toUpperCase();
   if (s === 'SENDING') return <Clock className="size-3.5 text-emerald-200" title="Sending" />;
@@ -150,6 +240,7 @@ export function MetaWhatsAppInbox() {
   const [loadingDetail, setLoadingDetail] = React.useState(false);
   const [detailError, setDetailError] = React.useState('');
   const [showDetails, setShowDetails] = React.useState(false);
+  const [avatarPreviewOpen, setAvatarPreviewOpen] = React.useState(false);
 
   const [composerText, setComposerText] = React.useState('');
   const [attachment, setAttachment] = React.useState(null);
@@ -1115,9 +1206,12 @@ export function MetaWhatsAppInbox() {
                       isSelected ? 'bg-emerald-50 border-l-4 border-l-[#16A34A]' : ''
                     }`}
                   >
-                    <div className="shrink-0 size-9 rounded-full bg-emerald-100 text-[#16A34A] font-bold text-xs flex items-center justify-center">
-                      {String(name[0] || 'W').toUpperCase()}
-                    </div>
+                    <ContactAvatar
+                      src={conv.profilePictureUrl}
+                      name={name}
+                      sizeClass="size-9"
+                      textClass="text-xs"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-900 truncate">{name}</span>
@@ -1224,6 +1318,14 @@ export function MetaWhatsAppInbox() {
                   >
                     <ArrowLeft className="size-4" />
                   </button>
+                  <ContactAvatar
+                    src={activeConv.profilePictureUrl}
+                    name={displayName(activeConv)}
+                    sizeClass="size-9"
+                    textClass="text-xs"
+                    onClick={() => setAvatarPreviewOpen(true)}
+                    title="View contact profile"
+                  />
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate">
                       {displayName(activeConv)}
@@ -1848,6 +1950,45 @@ export function MetaWhatsAppInbox() {
         onClose={() => setCsvImportOpen(false)}
         onImported={() => setContactsRefreshKey((k) => k + 1)}
       />
+
+      {avatarPreviewOpen && activeConv && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={() => setAvatarPreviewOpen(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl border border-slate-200 bg-white shadow-xl p-5 flex flex-col items-center text-center space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ContactAvatar
+              src={activeConv.profilePictureUrl}
+              name={displayName(activeConv)}
+              sizeClass="size-24"
+              textClass="text-2xl"
+            />
+            <div className="space-y-0.5 min-w-0 w-full">
+              <h3 className="text-base font-bold text-slate-900 truncate">
+                {displayName(activeConv)}
+              </h3>
+              <p className="text-xs text-slate-500">+{activeConv.phone}</p>
+            </div>
+            {!activeConv.profilePictureUrl && (
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                WhatsApp Cloud API does not provide external contacts&apos; WhatsApp profile photos; displaying initials fallback.
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAvatarPreviewOpen(false)}
+              className="w-full"
+            >
+              Close
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
