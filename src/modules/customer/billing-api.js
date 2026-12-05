@@ -229,6 +229,21 @@ export function deleteCoupon(id) {
   return api.delete(`/admin/coupons/${id}`);
 }
 
+export async function loadSubscriptionNotifications(subscriptionId, customerId) {
+  const res = await api.get(`/admin/subscriptions/${subscriptionId}/notifications`, {
+    params: customerId ? { customerId } : undefined,
+  });
+  return res?.data?.data || res?.data || [];
+}
+
+export function retrySubscriptionNotification(subscriptionId, notificationId, customerId) {
+  return api.post(
+    `/admin/subscriptions/${subscriptionId}/notifications/${notificationId}/retry`,
+    {},
+    { params: customerId ? { customerId } : undefined },
+  );
+}
+
 export const billingGaps = {
   coupons: 'A coupon record exists in the database, but there is no coupon list, create, update, or delete API. Banner coupon codes are a different marketing feature.',
   invoiceTotals: 'Invoice totals are stored by the invoice API. This screen sends the amounts you enter and does not recalculate tax or balance.',

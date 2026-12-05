@@ -48,6 +48,8 @@ import {
   changeSubscriptionPlan,
   deleteSubscription,
   bulkDeleteSubscriptions,
+  loadSubscriptionNotifications,
+  retrySubscriptionNotification,
   sessionCan,
   billingError,
 } from '@/modules/customer/billing-api';
@@ -186,6 +188,46 @@ export function SubscriptionsScreen() {
   // Modals & Drawers
   const [detailDrawerOpen, setDetailDrawerOpen] = React.useState(false);
   const [selectedSub, setSelectedSub] = React.useState(null);
+  const [subNotifications, setSubNotifications] = React.useState([]);
+  const [loadingSubNotifications, setLoadingSubNotifications] = React.useState(false);
+  const [retryingSubNotifId, setRetryingSubNotifId] = React.useState(null);
+
+  React.useEffect(() => {
+    if (!detailDrawerOpen || !selectedSub?.id) {
+      setSubNotifications([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingSubNotifications(true);
+    loadSubscriptionNotifications(selectedSub.id, selectedSub.customerId)
+      .then((list) => {
+        if (!cancelled) setSubNotifications(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setSubNotifications([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSubNotifications(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detailDrawerOpen, selectedSub?.id, selectedSub?.customerId]);
+
+  const handleRetrySubNotification = async (notif) => {
+    if (!selectedSub?.id || !notif?.id || retryingSubNotifId) return;
+    setRetryingSubNotifId(notif.id);
+    try {
+      await retrySubscriptionNotification(selectedSub.id, notif.id, selectedSub.customerId);
+      const refreshed = await loadSubscriptionNotifications(selectedSub.id, selectedSub.customerId);
+      setSubNotifications(Array.isArray(refreshed) ? refreshed : []);
+      toast.success('Notification retry completed');
+    } catch (err) {
+      toast.error(billingError(err));
+    } finally {
+      setRetryingSubNotifId(null);
+    }
+  };
   const [planModalOpen, setPlanModalOpen] = React.useState(false);
   const [subToChangePlan, setSubToChangePlan] = React.useState(null);
   const [selectedNewPlanId, setSelectedNewPlanId] = React.useState('');
@@ -1081,6 +1123,84 @@ export function SubscriptionsScreen() {
                   </Button>
                 )}
               </div>
+            </div>
+
+            {/* Purchase & Calendar PDF Notification History */}
+            <div className="p-4 rounded-2xl border border-[#E2E8E5] bg-white space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h5 className="font-bold text-[#163A2E] flex items-center gap-1.5 uppercase text-[11px] tracking-wider">
+                  <Mail className="size-3.5 text-[#107569]" />
+                  Notification History
+                </h5>
+                <span className="text-[10px] font-semibold text-slate-400">
+                  {subNotifications.length} event(s)
+                </span>
+              </div>
+              {loadingSubNotifications ? (
+                <p className="text-slate-400 text-[11px]">Loading notification history...</p>
+              ) : subNotifications.length === 0 ? (
+                <p className="text-slate-400 text-[11px]">
+                  No plan purchase notifications recorded for this subscription yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {subNotifications.map((n, idx) => {
+                    const status = String(n.status || 'PENDING').toUpperCase();
+                    const canRetry = allowed && (status === 'FAILED' || status === 'SKIPPED') && n.id;
+                    return (
+                      <div
+                        key={n.id || n.idempotencyKey || idx}
+                        className="p-2.5 rounded-xl border border-[#E2E8E5] bg-[#F8FAFC] space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#163A2E] text-[11px]">
+                            {n.notificationType === 'CALENDAR_SCHEDULE_PDF'
+                              ? 'Calendar Schedule PDF'
+                              : 'Plan Purchase Confirmation'}{' '}
+                            · {n.channel}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                status === 'SENT' || status === 'DELIVERED'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : status === 'FAILED'
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : status === 'SKIPPED'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {status}
+                            </span>
+                            {canRetry && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={retryingSubNotifId === n.id}
+                                onClick={() => handleRetrySubNotification(n)}
+                                className="h-6 px-2 text-[10px]"
+                              >
+                                {retryingSubNotifId === n.id ? 'Retrying...' : 'Retry'}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                          <span>Recipient: {n.recipient || '—'}</span>
+                          {n.templateName && <span>Template: {n.templateName}</span>}
+                          {n.pdfFilename && <span>PDF: {n.pdfFilename}</span>}
+                          {n.sentAt && <span>Sent: {new Date(n.sentAt).toLocaleString()}</span>}
+                        </div>
+                        {n.errorResponse && (
+                          <p className="text-[11px] text-rose-600">Error: {n.errorResponse}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
