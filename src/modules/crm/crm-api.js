@@ -233,6 +233,20 @@ export const removeCustomer = (id, reason) => api.delete(`/customers/${id}`, { d
   notifyCustomersChanged();
   return res;
 });
+export const loadDeletedCustomers = (params = {}) =>
+  api.get('/customers/recycle-bin', { params }).then((res) => res.data?.data && Array.isArray(res.data.data) ? res.data : res.data?.data || res.data);
+export const getDeletedCustomerDetails = (id) =>
+  api.get(`/customers/${id}`, { params: { includeDeleted: 'true' } }).then((res) => res.data?.data || res.data);
+export const restoreCustomer = (id) =>
+  api.post(`/customers/${id}/restore`).then((res) => {
+    notifyCustomersChanged();
+    return res.data?.data || res.data;
+  });
+export const permanentDeleteCustomer = (id, reason) =>
+  api.delete(`/customers/${id}/permanent`, { data: { reason } }).then((res) => {
+    notifyCustomersChanged();
+    return res.data?.data || res.data;
+  });
 export const backfillWonLeads = (body = {}) =>
   api.post('/customers/backfill-won-leads', body).then((res) => {
     notifyCustomersChanged();
