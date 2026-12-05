@@ -190,12 +190,12 @@ export default function AccountDeletionRequestsPage() {
   };
 
   const cards = [
-    ['Total Requests', summary.total],
     ['Pending', summary.pending],
     ['Approved', summary.approved],
     ['Rejected', summary.rejected],
-    ['Completed Deletions', summary.completed],
-    ['Failed Deletions', summary.failed],
+    ['Processing', summary.processing],
+    ['Completed', summary.completed],
+    ['Failed', summary.failed],
   ];
   const policy = approveTarget?.retentionPolicy;
   const impact = approveTarget?.impact || {};
@@ -297,7 +297,7 @@ export default function AccountDeletionRequestsPage() {
                         <Button type="button" variant="outline" onClick={() => openDetail(r)} className="h-8 rounded-lg border-slate-200 px-2.5 text-xs font-semibold"><Eye className="mr-1 size-3.5" />View</Button>
                         {isSuperAdmin && r.status === 'PENDING' ? (
                           <>
-                            <Button type="button" variant="outline" onClick={() => openApprove(r)} className="h-8 rounded-lg border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">Approve</Button>
+                            <Button type="button" variant="outline" onClick={() => openApprove(r)} className="h-8 rounded-lg border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">Approve &amp; Permanently Delete</Button>
                             <Button type="button" variant="outline" onClick={() => { setRejectReason(''); setRejectTarget(r); }} className="h-8 rounded-lg border-slate-200 px-2.5 text-xs font-semibold">Reject</Button>
                           </>
                         ) : null}
