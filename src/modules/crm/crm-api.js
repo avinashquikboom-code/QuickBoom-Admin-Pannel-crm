@@ -233,6 +233,11 @@ export const removeCustomer = (id, reason) => api.delete(`/customers/${id}`, { d
   notifyCustomersChanged();
   return res;
 });
+export const backfillWonLeads = (body = {}) =>
+  api.post('/customers/backfill-won-leads', body).then((res) => {
+    notifyCustomersChanged();
+    return res.data?.data || res.data;
+  });
 
 export function assignCustomerTeam(customerId, teamId, reassignPendingTasks = false) {
   return api
