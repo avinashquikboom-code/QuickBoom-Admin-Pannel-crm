@@ -1,10 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
 import {
   AlertTriangle,
-  ArrowLeft,
   Building2,
   Calendar,
   Eye,
@@ -209,16 +207,6 @@ export default function CustomerRecycleBinPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/admin/crm/customers">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 rounded-xl border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
-            >
-              <ArrowLeft className="mr-2 size-4" />
-              Back to Customers
-            </Button>
-          </Link>
           <Button
             type="button"
             onClick={fetchRecycleBin}
