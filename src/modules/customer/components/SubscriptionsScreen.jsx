@@ -1146,7 +1146,7 @@ export function SubscriptionsScreen() {
                 <div className="space-y-2">
                   {subNotifications.map((n, idx) => {
                     const status = String(n.status || 'PENDING').toUpperCase();
-                    const canRetry = allowed && (status === 'FAILED' || status === 'SKIPPED') && n.id;
+                    const canRetry = allowed && status === 'FAILED' && n.id;
                     return (
                       <div
                         key={n.id || n.idempotencyKey || idx}
@@ -1191,7 +1191,12 @@ export function SubscriptionsScreen() {
                           <span>Recipient: {n.recipient || '—'}</span>
                           {n.templateName && <span>Template: {n.templateName}</span>}
                           {n.pdfFilename && <span>PDF: {n.pdfFilename}</span>}
-                          {n.sentAt && <span>Sent: {new Date(n.sentAt).toLocaleString()}</span>}
+                          {n.pdfS3Key && <span>S3: {n.pdfS3Key}</span>}
+                          {n.providerMessageId && <span>Provider ID: {n.providerMessageId}</span>}
+                          {n.providerHttpStatus && <span>HTTP: {n.providerHttpStatus}</span>}
+                          {n.createdAt && <span>Created: {new Date(n.createdAt).toLocaleString()}</span>}
+                          {n.sentAt && <span>Accepted: {new Date(n.sentAt).toLocaleString()}</span>}
+                          {n.deliveredAt && <span>Delivered: {new Date(n.deliveredAt).toLocaleString()}</span>}
                         </div>
                         {n.errorResponse && (
                           <p className="text-[11px] text-rose-600">Error: {n.errorResponse}</p>
