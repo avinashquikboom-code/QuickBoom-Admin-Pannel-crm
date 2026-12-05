@@ -21,6 +21,7 @@ import {
   removeCustomer,
   saveCustomer,
   sessionCan,
+  sessionIsSuperAdmin,
   subscribeCustomerRefresh,
 } from '@/modules/crm/crm-api';
 import { loadTeams } from '@/modules/hrm/hrm-api';
@@ -82,6 +83,8 @@ export default function CustomersRoute() {
   const [assignModalCustomer, setAssignModalCustomer] = React.useState(null);
   const [pendingDelete, setPendingDelete] = React.useState(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
+  const [deletionReason, setDeletionReason] = React.useState('');
+  const [canDeleteCustomers, setCanDeleteCustomers] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [refreshToken, setRefreshToken] = React.useState(0);
   const [selectedCustomers, setSelectedCustomers] = React.useState([]);
@@ -103,6 +106,7 @@ export default function CustomersRoute() {
 
   React.useEffect(() => {
     setAllowed(sessionCan('CUSTOMER') || sessionCan('CRM'));
+    setCanDeleteCustomers(sessionIsSuperAdmin());
     loadEmployees()
       .then(setEmployees)
       .catch(() => setEmployees([]));
@@ -136,7 +140,7 @@ export default function CustomersRoute() {
     if (!pendingDelete || deleting) return;
     setDeleting(true);
     try {
-      await removeCustomer(pendingDelete.id);
+      await removeCustomer(pendingDelete.id, deletionReason.trim());
       toast.success(`Customer "${pendingDelete.name}" deleted successfully`);
       setPendingDelete(null);
       setRefreshToken((value) => value + 1);
@@ -152,8 +156,8 @@ export default function CustomersRoute() {
     setDeleting(true);
     try {
       const ids = selectedCustomers.map((c) => c.id);
-      const res = await bulkDeleteCustomers(ids);
-      const count = res?.deletedCount ?? ids.length;
+      const res = await bulkDeleteCustomers(ids, deletionReason.trim());
+      const count = res?.archivedCount ?? ids.length;
       toast.success(`${count} customer${count === 1 ? '' : 's'} deleted successfully`);
       clearSelectionRef.current?.();
       setSelectedCustomers([]);
@@ -727,10 +731,10 @@ export default function CustomersRoute() {
                   label: 'Toggle Active',
                   onSelect: (row) => handleToggleActive(row),
                 },
-                {
+                  ...(canDeleteCustomers ? [{
                   label: 'Delete',
                   onSelect: (row) => setPendingDelete(row),
-                },
+                  }] : []),
               ]
             : []
         }
@@ -743,7 +747,7 @@ export default function CustomersRoute() {
         )}
         toolbar={({ selected, clearSelection }) => {
           clearSelectionRef.current = clearSelection;
-          if (!selected?.length || !allowed) return null;
+          if (!selected?.length || !allowed || !canDeleteCustomers) return null;
           return (
             <AdminBulkSelectionToolbar count={selected.length} noun="customers" onClear={clearSelection}>
               <AdminBulkDeleteButton
@@ -770,11 +774,26 @@ export default function CustomersRoute() {
       <PermanentDeleteDialog
         open={Boolean(pendingDelete)}
         onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
+          if (!open) {
+            setPendingDelete(null);
+            setDeletionReason('');
+          } else {
+            setDeletionReason('');
+          }
         }}
+        title="Delete Customer Permanently?"
+        description="This action will remove the customer from active customer lists, subscriptions, calendars, employee tasks, follow-ups, and other operational modules. Related financial and audit records may be retained according to applicable retention requirements."
         recordName={pendingDelete?.name}
         noun="customer"
-        warningNote="All related data owned by this customer will be permanently removed."
+        warningNote="Completed tasks and financial history are retained. Pending operational work is cancelled."
+        confirmLabel="Delete Customer"
+        note={{
+          label: 'Deletion reason',
+          value: deletionReason,
+          onChange: setDeletionReason,
+          placeholder: 'Enter the reason for deleting this customer',
+          required: true,
+        }}
         loading={deleting}
         onConfirm={confirmDelete}
       />
@@ -792,10 +811,24 @@ export default function CustomersRoute() {
 
       <PermanentDeleteDialog
         open={bulkDeleteOpen}
-        onOpenChange={setBulkDeleteOpen}
+        onOpenChange={(open) => {
+          setBulkDeleteOpen(open);
+          if (!open) setDeletionReason('');
+          else setDeletionReason('');
+        }}
         count={selectedCustomers.length}
         noun="customer"
-        warningNote="Selected customers and all their related data will be permanently removed."
+        title="Delete Selected Customers Permanently?"
+        description="Selected customers will be removed from active customer lists, subscriptions, calendars, employee tasks, follow-ups, and other operational modules. Financial and audit history will be retained according to applicable retention requirements."
+        warningNote="Completed tasks and financial history are retained. Pending operational work is cancelled."
+        confirmLabel="Delete Customers"
+        note={{
+          label: 'Deletion reason',
+          value: deletionReason,
+          onChange: setDeletionReason,
+          placeholder: 'Enter the reason for deleting these customers',
+          required: true,
+        }}
         loading={deleting}
         onConfirm={confirmBulkDelete}
       />

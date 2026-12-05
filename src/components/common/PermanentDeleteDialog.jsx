@@ -25,6 +25,9 @@ export function PermanentDeleteDialog({
   count = 1,
   noun = 'record',
   warningNote,
+  description: customDescription,
+  confirmLabel: customConfirmLabel,
+  note,
   loading = false,
   onConfirm,
 }) {
@@ -33,15 +36,16 @@ export function PermanentDeleteDialog({
     ? `Permanently delete ${count} selected ${noun}s?`
     : `Delete ${recordName ? `“${recordName}”` : `this ${noun}`} permanently?`);
 
-  const description = isBulk
+  const description = customDescription || (isBulk
     ? `This action is irreversible. ${count} selected ${noun}s will be permanently removed from the database along with eligible dependent records.`
-    : `This action cannot be undone. ${recordName ? `“${recordName}”` : `The selected ${noun}`} and its eligible dependent data will be permanently deleted from the database.`;
+    : `This action cannot be undone. ${recordName ? `“${recordName}”` : `The selected ${noun}`} and its eligible dependent data will be permanently deleted from the database.`);
 
   const confirmLabel = loading
     ? 'Deleting…'
-    : isBulk
+    : customConfirmLabel || (
+    isBulk
       ? `Permanently Delete ${count} ${noun}s`
-      : 'Permanently Delete';
+      : 'Permanently Delete');
 
   return (
     <ConfirmDialog
@@ -59,6 +63,7 @@ export function PermanentDeleteDialog({
           {warningNote}
         </div>
       ) : null}
+      note={note}
       onConfirm={onConfirm}
     />
   );
