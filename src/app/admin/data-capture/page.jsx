@@ -42,6 +42,7 @@ import {
   UsersRound,
   XCircle,
 } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { AdminBulkSelectionToolbar } from '@/components/admin/bulk-selection';
 import { sessionCanAction } from '@/modules/hrm/hrm-api';
@@ -322,14 +323,16 @@ export default function DataCapturePage() {
           {
             header: 'Category',
             className: 'min-w-[130px]',
-            cell: (row) =>
-              row.category ? (
+            cell: (row) => {
+              const category = readableCategory(row.category || row.rawData?.primaryTypeDisplayName || row.rawData?.primaryType || row.rawData?.businessTypes);
+              return category ? (
                 <span className="inline-flex max-w-[160px] truncate items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                  {row.category}
+                  {category}
                 </span>
               ) : (
                 <span className="text-slate-400 font-medium">—</span>
-              ),
+              );
+            },
           },
           {
             header: 'Phone',
@@ -634,34 +637,19 @@ function GooglePlaceIdBadge({ placeId }) {
 }
 
 function LocationCell({ row }) {
-  const hasCoords =
-    row.latitude && row.longitude && !isNaN(Number(row.latitude)) && !isNaN(Number(row.longitude));
-  const mapsUrl =
-    row.googleMapsUrl ||
-    (hasCoords ? `https://www.google.com/maps?q=${row.latitude},${row.longitude}` : null);
+  const lat = Number(row?.latitude);
+  const lng = Number(row?.longitude);
+  const hasCoords = row?.latitude !== null && row?.latitude !== undefined && row?.longitude !== null && row?.longitude !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+  const suppliedUrl = typeof row?.googleMapsUrl === 'string' && /^https:\/\/(?:www\.)?google\.com\/maps\/|https:\/\/maps\.google\.com\//i.test(row.googleMapsUrl) ? row.googleMapsUrl : null;
+  const mapsUrl = suppliedUrl || (hasCoords ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : row?.address && row.address !== 'N/A' ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(row.address)}` : null);
+  if (!mapsUrl) return <span className="text-slate-300" aria-label="Location unavailable">—</span>;
+  return <TooltipProvider delay={150}><Tooltip><TooltipTrigger render={<a href={mapsUrl} target="_blank" rel="noopener noreferrer" aria-label="View on Google Maps" onClick={(event) => event.stopPropagation()} className="inline-flex size-8 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50 hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600" />}><MapPin className="size-4" /></TooltipTrigger><TooltipContent>View on Google Maps</TooltipContent></Tooltip></TooltipProvider>;
+}
 
-  if (!row.address && !mapsUrl) return <span className="text-slate-400 font-medium">—</span>;
-
-  return (
-    <div className="flex items-center gap-1.5 max-w-[240px]">
-      <span className="truncate text-xs text-slate-600" title={row.address || '—'}>
-        {row.address || 'View location on map'}
-      </span>
-      {mapsUrl && (
-        <a
-          href={mapsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="text-emerald-600 hover:text-emerald-800 shrink-0 p-0.5"
-          title="Open in Google Maps"
-          aria-label="Open in Google Maps"
-        >
-          <ExternalLink className="size-3" />
-        </a>
-      )}
-    </div>
-  );
+function readableCategory(value) {
+  const raw = Array.isArray(value) ? value.find((item) => typeof item === 'string' && item.trim()) : value;
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  return raw.replace(/_/g, ' ').split(/\s+/).map((part) => part ? part[0].toUpperCase() + part.slice(1) : '').join(' ');
 }
 
 function SocialAndWebsiteCell({ row }) {
