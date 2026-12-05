@@ -44,6 +44,7 @@ import {
   loadEmployees,
   loadLeads,
   logFollowUp,
+  rescheduleFollowUp,
   personName,
   sessionCan,
   crmError,
@@ -593,20 +594,46 @@ export default function FollowUpsRoute() {
   // Submit Reschedule
   const handleSaveReschedule = async (e) => {
     e.preventDefault();
-    if (!rescheduleLead) return;
+    if (!rescheduleLead || savingReschedule) return;
     if (!rescheduleDate) {
       toast.error('Please select a rescheduled follow-up date.');
       return;
     }
 
+    const parsedTime = (() => {
+      const m = String(rescheduleTime || '').trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+      if (!m) return { hours: 10, minutes: 0 };
+      let h = Number(m[1]);
+      const min = Number(m[2]);
+      const period = (m[3] || '').toUpperCase();
+      if (period === 'PM' && h !== 12) h += 12;
+      if (period === 'AM' && h === 12) h = 0;
+      return { hours: Math.min(23, Math.max(0, h)), minutes: Math.min(59, Math.max(0, min)) };
+    })();
+    const [y, mo, d] = rescheduleDate.split('-').map(Number);
+    const localScheduled = new Date(y, mo - 1, d, parsedTime.hours, parsedTime.minutes);
+    if (Number.isNaN(localScheduled.getTime()) || localScheduled.getTime() <= Date.now()) {
+      toast.error('Please choose a future follow-up date and time.');
+      return;
+    }
+
     setSavingReschedule(true);
     try {
-      await logFollowUp(rescheduleLead.id, {
-        schedule: true,
-        nextFollowUpDate: rescheduleDate,
-        nextFollowUpTime: rescheduleTime || undefined,
-        notes: rescheduleNotes?.trim() || 'Rescheduled follow-up slot',
-      });
+      if (rescheduleLead.nextFollowUpDate) {
+        await rescheduleFollowUp(rescheduleLead.id, {
+          nextFollowUpDate: rescheduleDate,
+          nextFollowUpTime: rescheduleTime?.trim() || undefined,
+          scheduledAt: localScheduled.toISOString(),
+          reason: rescheduleNotes?.trim() || undefined,
+        });
+      } else {
+        await logFollowUp(rescheduleLead.id, {
+          schedule: true,
+          nextFollowUpDate: rescheduleDate,
+          nextFollowUpTime: rescheduleTime || undefined,
+          notes: rescheduleNotes?.trim() || 'Rescheduled follow-up slot',
+        });
+      }
       toast.success(`Follow-up for "${leadLabel(rescheduleLead)}" rescheduled`);
       setRescheduleLead(null);
       setRefresh((v) => v + 1);

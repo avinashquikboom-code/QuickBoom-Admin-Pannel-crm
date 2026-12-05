@@ -187,6 +187,7 @@ export const convertLead = (id, values) => api.post(`/leads/${id}/convert`, valu
 export const loadLeadNotes = async (id) => listFrom(await api.get(`/leads/${id}/notes`));
 export const addLeadNote = (id, content) => api.post(`/leads/${id}/notes`, { content });
 export const logFollowUp = (id, values) => api.post(`/leads/${id}/follow-ups`, values);
+export const rescheduleFollowUp = (id, values) => api.patch(`/leads/${id}/follow-ups/reschedule`, values);
 
 export async function loadCustomers(params = {}) {
   const normalized = { ...params };
