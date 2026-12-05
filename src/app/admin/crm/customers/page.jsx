@@ -11,6 +11,7 @@ import { CustomerPasswordDrawer } from '@/modules/crm/components/CustomerPasswor
 import { faKey } from '@fortawesome/free-solid-svg-icons';
 import {
   assignCustomerTeam,
+  backfillWonLeads,
   bulkDeleteCustomers,
   crmError,
   customerRelations,
@@ -86,6 +87,7 @@ export default function CustomersRoute() {
   const [deletionReason, setDeletionReason] = React.useState('');
   const [canDeleteCustomers, setCanDeleteCustomers] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [syncingWon, setSyncingWon] = React.useState(false);
   const [refreshToken, setRefreshToken] = React.useState(0);
   const [selectedCustomers, setSelectedCustomers] = React.useState([]);
   const [passwordDrawerOpen, setPasswordDrawerOpen] = React.useState(false);
@@ -135,6 +137,25 @@ export default function CustomersRoute() {
       }),
     []
   );
+
+  const handleSyncWonLeads = async () => {
+    if (syncingWon) return;
+    setSyncingWon(true);
+    try {
+      const res = await backfillWonLeads();
+      const created = Number(res?.createdCount || 0);
+      const linked = Number(res?.linkedCount || 0);
+      const total = Number(res?.totalWonLeads || 0);
+      toast.success(
+        `Synced ${total} WON lead(s): ${created} created, ${linked} linked.`,
+      );
+      setRefreshToken((v) => v + 1);
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSyncingWon(false);
+    }
+  };
 
   const confirmDelete = async () => {
     if (!pendingDelete || deleting) return;
@@ -276,15 +297,27 @@ export default function CustomersRoute() {
         canCreate={allowed}
         extraHeaderActions={
           allowed ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 rounded-xl border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
-              onClick={openImport}
-            >
-              <Upload className="mr-2 size-4" />
-              Import Customers
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={syncingWon}
+                className="h-10 rounded-xl border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
+                onClick={handleSyncWonLeads}
+              >
+                <CheckCircle2 className="mr-2 size-4 text-[#16A34A]" />
+                {syncingWon ? 'Syncing WON...' : 'Sync WON Leads'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-10 rounded-xl border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
+                onClick={openImport}
+              >
+                <Upload className="mr-2 size-4" />
+                Import Customers
+              </Button>
+            </div>
           ) : null
         }
         load={load}
