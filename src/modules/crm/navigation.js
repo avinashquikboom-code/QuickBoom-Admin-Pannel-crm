@@ -13,6 +13,7 @@ import {
     faTrophy,
     faUserCheck,
     faUserGroup,
+    faUserXmark,
     faUsers,
 } from '@fortawesome/free-solid-svg-icons';
 
@@ -20,6 +21,7 @@ export const navigation = [
     { name: 'Dashboard', href: '/admin/crm', matchExact: true, icon: faGauge },
     { name: 'Leads', href: '/admin/crm/leads', icon: faUsers },
     { name: 'Customers', href: '/admin/crm/customers', icon: faUserGroup },
+    { name: 'Account Deletion Requests', href: '/admin/customers/deletion-requests', icon: faUserXmark },
     { name: 'Hot Leads', href: '/admin/crm/hot-leads', icon: faHandshake },
     { name: 'Follow-ups', href: '/admin/crm/follow-ups', icon: faClock },
     { name: 'Send Details', href: '/admin/crm/send-details', icon: faPaperPlane },

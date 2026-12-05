@@ -233,6 +233,19 @@ export const removeCustomer = (id, reason) => api.delete(`/customers/${id}`, { d
   notifyCustomersChanged();
   return res;
 });
+// ── Customer account deletion requests (customer-initiated, Super Admin approval) ──
+export const loadAccountDeletionRequests = (params = {}) =>
+  api.get('/admin/account-deletion-requests', { params }).then((res) => res.data);
+export const getAccountDeletionRequest = (id) =>
+  api.get(`/admin/account-deletion-requests/${id}`).then((res) => res.data?.data || res.data);
+export const approveAccountDeletionRequest = (id) =>
+  api.post(`/admin/account-deletion-requests/${id}/approve`, { confirm: true }).then((res) => res.data?.data || res.data);
+export const rejectAccountDeletionRequest = (id, reason) =>
+  api.post(`/admin/account-deletion-requests/${id}/reject`, { reason }).then((res) => res.data?.data || res.data);
+export const retryAccountDeletionRequest = (id) =>
+  api.post(`/admin/account-deletion-requests/${id}/retry`).then((res) => res.data?.data || res.data);
+export const getAccountDeletionRetentionPolicy = () =>
+  api.get('/admin/account-deletion-requests/retention-policy').then((res) => res.data?.data || res.data);
 export const loadDeletedCustomers = (params = {}) =>
   api.get('/customers/recycle-bin', { params }).then((res) => res.data?.data && Array.isArray(res.data.data) ? res.data : res.data?.data || res.data);
 export const getDeletedCustomerDetails = (id) =>
