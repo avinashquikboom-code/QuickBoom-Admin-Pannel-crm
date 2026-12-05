@@ -1,7 +1,7 @@
 import api from '../../../lib/api';
-import { hrmError, listFrom, loadEmployees, sessionCan } from '@/modules/hrm/hrm-api';
+import { hrmError, listFrom, loadEmployees, sessionCan, sessionIsSuperAdmin } from '@/modules/hrm/hrm-api';
 
-export { hrmError as crmError, sessionCan, loadEmployees };
+export { hrmError as crmError, sessionCan, sessionIsSuperAdmin, loadEmployees };
 
 function bodyOf(payload) {
   if (payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data)) return payload.data;
@@ -229,7 +229,7 @@ export function saveCustomer(values, id) {
   });
 }
 
-export const removeCustomer = (id) => api.delete(`/customers/${id}`).then((res) => {
+export const removeCustomer = (id, reason) => api.delete(`/customers/${id}`, { data: { reason } }).then((res) => {
   notifyCustomersChanged();
   return res;
 });
@@ -250,11 +250,10 @@ export function getCustomerAssignedTeam(customerId) {
   return api.get(`/customers/${customerId}/assign-team`).then((res) => res.data?.data || res.data);
 }
 
-export const bulkDeleteCustomers = async (ids = []) => {
-  const results = await Promise.allSettled(ids.map((id) => api.delete(`/customers/${id}`)));
+export const bulkDeleteCustomers = async (ids = [], reason) => {
+  const response = await api.post('/customers/bulk-delete', { ids, reason });
   notifyCustomersChanged();
-  const successful = results.filter((r) => r.status === 'fulfilled').length;
-  return { deletedCount: successful };
+  return response.data?.data || response.data || {};
 };
 
 export const customerRelations = async (id) => {
