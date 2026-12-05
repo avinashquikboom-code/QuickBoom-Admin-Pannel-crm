@@ -188,6 +188,8 @@ export const loadLeadNotes = async (id) => listFrom(await api.get(`/leads/${id}/
 export const addLeadNote = (id, content) => api.post(`/leads/${id}/notes`, { content });
 export const logFollowUp = (id, values) => api.post(`/leads/${id}/follow-ups`, values);
 export const rescheduleFollowUp = (id, values) => api.patch(`/leads/${id}/follow-ups/reschedule`, values);
+export const retryRescheduleNotification = (id, timelineId, channel) =>
+  api.post(`/leads/${id}/follow-ups/reschedule-notifications/${timelineId}/retry`, { channel });
 
 export async function loadCustomers(params = {}) {
   const normalized = { ...params };

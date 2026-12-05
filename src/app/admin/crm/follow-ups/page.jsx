@@ -45,6 +45,7 @@ import {
   loadLeads,
   logFollowUp,
   rescheduleFollowUp,
+  retryRescheduleNotification,
   personName,
   sessionCan,
   crmError,
@@ -345,6 +346,7 @@ export default function FollowUpsRoute() {
   const [rescheduleTime, setRescheduleTime] = React.useState('');
   const [rescheduleNotes, setRescheduleNotes] = React.useState('');
   const [savingReschedule, setSavingReschedule] = React.useState(false);
+  const [retryingNotifKey, setRetryingNotifKey] = React.useState('');
 
   // Detail View Drawer
   const [detailLead, setDetailLead] = React.useState(null);
@@ -641,6 +643,35 @@ export default function FollowUpsRoute() {
       toast.error(crmError(err));
     } finally {
       setSavingReschedule(false);
+    }
+  };
+
+  const handleRetryRescheduleNotif = async (leadId, timelineId, channel) => {
+    const key = `${timelineId}:${channel}`;
+    if (retryingNotifKey) return;
+    setRetryingNotifKey(key);
+    try {
+      const res = await retryRescheduleNotification(leadId, timelineId, channel);
+      const payload = res?.data || res;
+      setDetailLead((prev) => {
+        if (!prev || prev.id !== leadId) return prev;
+        const nextList = (prev.rescheduleNotifications || []).map((entry) =>
+          entry.timelineId === timelineId
+            ? {
+                ...entry,
+                emailNotification: payload?.emailNotification ?? entry.emailNotification,
+                whatsappNotification: payload?.whatsappNotification ?? entry.whatsappNotification,
+              }
+            : entry,
+        );
+        return { ...prev, rescheduleNotifications: nextList };
+      });
+      toast.success(`${channel === 'EMAIL' ? 'Email' : 'WhatsApp'} notification retried`);
+      setRefresh((v) => v + 1);
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setRetryingNotifKey('');
     }
   };
 
@@ -1713,6 +1744,118 @@ export default function FollowUpsRoute() {
                 )}
               </p>
             </div>
+
+            {/* Reschedule Notification History */}
+            {Array.isArray(detailLead.rescheduleNotifications) &&
+              detailLead.rescheduleNotifications.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <h4 className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                      <Mail className="size-3.5 text-[#20C466]" />
+                      <span>Reschedule Notification History</span>
+                    </h4>
+                    <span className="text-[10px] font-semibold text-slate-400">
+                      {detailLead.rescheduleNotifications.length} reschedule(s)
+                    </span>
+                  </div>
+
+                  {detailLead.rescheduleNotifications.map((entry) => {
+                    const renderChannel = (channel, label, notif) => {
+                      const status = String(notif?.status || 'PENDING').toUpperCase();
+                      const badgeCls =
+                        status === 'SENT' || status === 'DELIVERED'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : status === 'FAILED'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : status === 'SKIPPED'
+                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200';
+                      const canRetry =
+                        allowed && (status === 'FAILED' || status === 'SKIPPED');
+                      const isRetrying =
+                        retryingNotifKey === `${entry.timelineId}:${channel}`;
+
+                      return (
+                        <div
+                          key={channel}
+                          className="p-2.5 rounded-lg border border-slate-200/80 bg-slate-50/50 space-y-1 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-800">{label}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'px-2 py-0.5 rounded-full text-[10px] font-bold border',
+                                  badgeCls,
+                                )}
+                              >
+                                {status}
+                              </span>
+                              {canRetry && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={Boolean(retryingNotifKey)}
+                                  onClick={() =>
+                                    handleRetryRescheduleNotif(
+                                      detailLead.id,
+                                      entry.timelineId,
+                                      channel,
+                                    )
+                                  }
+                                  className="h-6 px-2 text-[10px]"
+                                >
+                                  {isRetrying ? 'Retrying...' : 'Retry'}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                            <span>Recipient: {notif?.recipient || '—'}</span>
+                            {notif?.templateName && (
+                              <span>Template: {notif.templateName}</span>
+                            )}
+                            {notif?.timestamp && (
+                              <span>
+                                {new Date(notif.timestamp).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                          {notif?.failureReason && (
+                            <p className="text-[11px] text-rose-600">
+                              Reason: {notif.failureReason}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    };
+
+                    return (
+                      <div
+                        key={entry.timelineId}
+                        className="p-3 rounded-xl border border-slate-200 bg-white space-y-2"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span>
+                            {entry.previousDate || '—'} {entry.previousTime || ''} →{' '}
+                            <strong className="text-slate-800">
+                              {entry.nextFollowUpDate || '—'} {entry.nextFollowUpTime || ''}
+                            </strong>
+                          </span>
+                          {entry.reason && (
+                            <span className="italic truncate max-w-[180px]">
+                              {entry.reason}
+                            </span>
+                          )}
+                        </div>
+                        {renderChannel('EMAIL', 'Email Notification', entry.emailNotification)}
+                        {renderChannel('WHATSAPP', 'WhatsApp Notification', entry.whatsappNotification)}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
             {/* Completed Follow-up History Timeline */}
             <div className="space-y-3">
