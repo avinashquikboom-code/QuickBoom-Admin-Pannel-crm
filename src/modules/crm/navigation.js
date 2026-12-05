@@ -13,6 +13,7 @@ import {
     faTrophy,
     faUserCheck,
     faUserGroup,
+    faUserXmark,
     faUsers,
 } from '@fortawesome/free-solid-svg-icons';
 
@@ -32,4 +33,5 @@ export const navigation = [
     { name: 'Tasks', href: '/admin/crm/tasks', icon: faListCheck },
     { name: 'Activities', href: '/admin/crm/activities', icon: faChartLine },
     { name: 'Recycle Bin', href: '/admin/crm/recycle-bin', icon: faTrashCan },
+    { name: 'Account Deletion Requests', href: '/admin/crm/account-deletion', icon: faUserXmark },
 ];
