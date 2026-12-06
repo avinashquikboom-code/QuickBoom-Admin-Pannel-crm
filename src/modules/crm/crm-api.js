@@ -329,6 +329,11 @@ export async function loadLeadStages() {
   return listFrom(payload).map((stage) => ({ ...stage, type: 'Lead', order: stage.sortOrder ?? stage.order ?? 0 }));
 }
 
+export async function loadStageVariableFields() {
+  const payload = await api.get('/leads/stages/variable-fields');
+  return bodyOf(payload);
+}
+
 export function saveLeadStage(values, id) {
   const body = {
     ...(values.name != null ? { name: String(values.name).trim() } : {}),
