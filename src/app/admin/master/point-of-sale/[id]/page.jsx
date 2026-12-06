@@ -7,18 +7,23 @@ import {
   AlertTriangle,
   ArrowLeft,
   Calendar,
+  Check,
   CheckCircle2,
   Download,
   FileText,
   Mail,
   MessageSquare,
   Phone,
+  Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   ShoppingCart,
   User,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { Input } from '@/components/common/Input';
 import { PageTitleCard } from '@/components/common/PageTitleCard';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
@@ -27,9 +32,13 @@ import {
   fetchPosProposalPdfBlob,
   getPosProposalById,
   getPosProposalDeliveryStatus,
+  retryPosProposalRecipients,
   sendPosProposal,
+  updatePosProposalRecipients,
 } from '@/modules/pos/pos-api';
 import { crmError } from '@/modules/crm/crm-api';
+
+const COUNTRY_CODES = ['+91', '+1', '+44', '+971', '+61', '+65'];
 
 function formatInr(amount) {
   return new Intl.NumberFormat('en-IN', {
@@ -47,16 +56,31 @@ function formatDate(v) {
     : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+function normalizePhoneFrontend(countryCode, rawNumber) {
+  const digits = String(rawNumber || '').replace(/\D/g, '');
+  if (!digits) return null;
+  if (String(rawNumber || '').trim().startsWith('+')) {
+    if (digits.length < 10 || digits.length > 15) return null;
+    return `+${digits}`;
+  }
+  const ccDigits = String(countryCode || '+91').replace(/\D/g, '');
+  const full = `${ccDigits}${digits}`;
+  if (full.length < 10 || full.length > 15) return null;
+  return `+${full}`;
+}
+
 function StatusPill({ status }) {
-  const upper = String(status || 'PENDING').toUpperCase();
+  const upper = String(status || 'NOT_SENT').toUpperCase();
   const cls =
     upper === 'DELIVERED' || upper === 'READ' || upper === 'SENT'
       ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
       : upper === 'FAILED'
         ? 'border-rose-200 bg-rose-50 text-rose-700'
-        : 'border-amber-200 bg-amber-50 text-amber-700';
+        : upper === 'PENDING'
+          ? 'border-amber-200 bg-amber-50 text-amber-700'
+          : 'border-slate-200 bg-slate-100 text-slate-600';
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${cls}`}>
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${cls}`}>
       {upper}
     </span>
   );
@@ -77,11 +101,32 @@ export default function PosProposalDetailsPage() {
   const [pdfPreviewLoading, setPdfPreviewLoading] = React.useState(false);
   const [pdfPreviewError, setPdfPreviewError] = React.useState('');
 
-  // Send Proposal Dialog
+  // Multi-Recipient Selection
+  const [selectedWa, setSelectedWa] = React.useState([]);
+  const [selectedEmails, setSelectedEmails] = React.useState([]);
+
+  // Add Number / Add Email Inline Forms
+  const [addingPhone, setAddingPhone] = React.useState(false);
+  const [newCountryCode, setNewCountryCode] = React.useState('+91');
+  const [newPhoneInput, setNewPhoneInput] = React.useState('');
+  const [addingEmail, setAddingEmail] = React.useState(false);
+  const [newEmailInput, setNewEmailInput] = React.useState('');
+  const [savingRecipients, setSavingRecipients] = React.useState(false);
+
+  // Send Confirmation Dialog
   const [sendOpen, setSendOpen] = React.useState(false);
-  const [sendWhatsapp, setSendWhatsapp] = React.useState(true);
-  const [sendEmail, setSendEmail] = React.useState(true);
+  const [sendDialogMode, setSendDialogMode] = React.useState('BOTH'); // BOTH | WHATSAPP | EMAIL
   const [sending, setSending] = React.useState(false);
+
+  const syncRecipientsFromStatus = React.useCallback((statusData) => {
+    if (!statusData) return;
+    const waList = (statusData.whatsappRecipients || []).map((r) => r.recipient).filter(Boolean);
+    const emailList = (statusData.emailRecipients || []).map((r) => r.recipient).filter(Boolean);
+    setSelectedWa((prev) => (prev.length > 0 ? prev.filter((p) => waList.includes(p)) : waList));
+    setSelectedEmails((prev) =>
+      prev.length > 0 ? prev.filter((e) => emailList.includes(e)) : emailList,
+    );
+  }, []);
 
   const loadProposalAndStatus = React.useCallback(async () => {
     if (!id) return;
@@ -93,13 +138,16 @@ export default function PosProposalDetailsPage() {
         getPosProposalDeliveryStatus(id).catch(() => null),
       ]);
       setProposal(propData);
-      if (statusData) setDelivery(statusData);
+      if (statusData) {
+        setDelivery(statusData);
+        syncRecipientsFromStatus(statusData);
+      }
     } catch (err) {
       setError(crmError(err));
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, syncRecipientsFromStatus]);
 
   React.useEffect(() => {
     loadProposalAndStatus();
@@ -146,22 +194,125 @@ export default function PosProposalDetailsPage() {
     }
   };
 
-  const openSendDialog = (opts = {}) => {
-    const hasPhone = Boolean(proposal?.customerPhone || proposal?.lead?.phone);
-    const hasEmail = Boolean(proposal?.customerEmail || proposal?.lead?.email);
-    setSendWhatsapp(opts.whatsapp !== undefined ? opts.whatsapp : hasPhone);
-    setSendEmail(opts.email !== undefined ? opts.email : hasEmail);
+  const primaryPhone = delivery?.primaryPhone || null;
+  const primaryEmail = delivery?.primaryEmail || null;
+  const extraWa = delivery?.savedRecipients?.whatsapp || [];
+  const extraEmails = delivery?.savedRecipients?.email || [];
+  const allWaRecipients = (delivery?.whatsappRecipients || []).map((r) => r.recipient);
+  const allEmailRecipients = (delivery?.emailRecipients || []).map((r) => r.recipient);
+
+  const handleAddPhone = async () => {
+    const normalized = normalizePhoneFrontend(newCountryCode, newPhoneInput);
+    if (!normalized) {
+      toast.error('Please enter a valid 10–15 digit international mobile number.');
+      return;
+    }
+    if (allWaRecipients.includes(normalized)) {
+      toast.error('This WhatsApp number is already in the recipient list.');
+      return;
+    }
+    setSavingRecipients(true);
+    try {
+      const updated = await updatePosProposalRecipients(proposal.id, {
+        whatsapp: [...extraWa, normalized],
+        email: extraEmails,
+      });
+      setDelivery(updated);
+      setSelectedWa((prev) => Array.from(new Set([...prev, normalized])));
+      setNewPhoneInput('');
+      setAddingPhone(false);
+      toast.success(`Added ${normalized} to WhatsApp recipients`);
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSavingRecipients(false);
+    }
+  };
+
+  const handleRemoveExtraPhone = async (phone) => {
+    if (phone === primaryPhone || savingRecipients) return;
+    setSavingRecipients(true);
+    try {
+      const updated = await updatePosProposalRecipients(proposal.id, {
+        whatsapp: extraWa.filter((p) => p !== phone),
+        email: extraEmails,
+      });
+      setDelivery(updated);
+      setSelectedWa((prev) => prev.filter((p) => p !== phone));
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSavingRecipients(false);
+    }
+  };
+
+  const handleAddEmail = async () => {
+    const normalized = String(newEmailInput || '').trim().toLowerCase();
+    if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+      toast.error('Please enter a valid email address.');
+      return;
+    }
+    if (allEmailRecipients.some((e) => e.toLowerCase() === normalized)) {
+      toast.error('This email address is already in the recipient list.');
+      return;
+    }
+    setSavingRecipients(true);
+    try {
+      const updated = await updatePosProposalRecipients(proposal.id, {
+        whatsapp: extraWa,
+        email: [...extraEmails, normalized],
+      });
+      setDelivery(updated);
+      setSelectedEmails((prev) => Array.from(new Set([...prev, normalized])));
+      setNewEmailInput('');
+      setAddingEmail(false);
+      toast.success(`Added ${normalized} to Email recipients`);
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSavingRecipients(false);
+    }
+  };
+
+  const handleRemoveExtraEmail = async (emailAddr) => {
+    if (emailAddr.toLowerCase() === String(primaryEmail || '').toLowerCase() || savingRecipients) return;
+    setSavingRecipients(true);
+    try {
+      const updated = await updatePosProposalRecipients(proposal.id, {
+        whatsapp: extraWa,
+        email: extraEmails.filter((e) => e.toLowerCase() !== emailAddr.toLowerCase()),
+      });
+      setDelivery(updated);
+      setSelectedEmails((prev) => prev.filter((e) => e.toLowerCase() !== emailAddr.toLowerCase()));
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSavingRecipients(false);
+    }
+  };
+
+  const toggleWaSelection = (phone) => {
+    setSelectedWa((prev) => (prev.includes(phone) ? prev.filter((p) => p !== phone) : [...prev, phone]));
+  };
+
+  const toggleEmailSelection = (emailAddr) => {
+    setSelectedEmails((prev) =>
+      prev.includes(emailAddr) ? prev.filter((e) => e !== emailAddr) : [...prev, emailAddr],
+    );
+  };
+
+  const openSendDialog = (mode = 'BOTH') => {
+    setSendDialogMode(mode);
     setSendOpen(true);
   };
 
-  const handleConfirmSend = async (overrideChannels = null, resend = false) => {
+  const dialogWaList = sendDialogMode === 'EMAIL' ? [] : selectedWa;
+  const dialogEmailList = sendDialogMode === 'WHATSAPP' ? [] : selectedEmails;
+
+  const handleConfirmSend = async () => {
     if (!proposal || sending) return;
-    const channels = overrideChannels || [
-      ...(sendWhatsapp ? ['WHATSAPP'] : []),
-      ...(sendEmail ? ['EMAIL'] : []),
-    ];
-    if (channels.length === 0) {
-      toast.error('Please select at least one delivery channel (WhatsApp or Email).');
+    if (dialogWaList.length === 0 && dialogEmailList.length === 0) {
+      toast.error('Please select at least one recipient before sending.');
       return;
     }
 
@@ -169,9 +320,12 @@ export default function PosProposalDetailsPage() {
     try {
       const attemptKey = `send-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const res = await sendPosProposal(proposal.id, {
-        channels,
+        channels: {
+          whatsapp: dialogWaList,
+          email: dialogEmailList,
+        },
         attemptKey,
-        resend,
+        resend: true,
       });
       setDelivery(res);
       setProposal((prev) =>
@@ -179,13 +333,34 @@ export default function PosProposalDetailsPage() {
       );
       setSendOpen(false);
 
-      const waStatus = res?.whatsapp?.status;
-      const emailStatus = res?.email?.status;
-      if (waStatus === 'FAILED' || emailStatus === 'FAILED') {
-        toast.error('One or more channels failed to send. Check delivery status below.');
+      const anyFailed = [
+        ...(res?.whatsappRecipients || []),
+        ...(res?.emailRecipients || []),
+      ].some((r) => r.status === 'FAILED');
+      if (anyFailed) {
+        toast.error('One or more recipients failed. You can retry only the failed recipients below.');
       } else {
-        toast.success('Proposal sent successfully');
+        toast.success('Proposal sent to selected recipients');
       }
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleRetryRecipient = async (channel, recipient = undefined) => {
+    if (!proposal || sending) return;
+    setSending(true);
+    try {
+      const attemptKey = `retry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const res = await retryPosProposalRecipients(proposal.id, {
+        channel,
+        recipient,
+        attemptKey,
+      });
+      setDelivery(res);
+      toast.success('Retry attempt completed');
     } catch (err) {
       toast.error(crmError(err));
     } finally {
@@ -215,6 +390,9 @@ export default function PosProposalDetailsPage() {
   const pdfFilename = `Proposal-${proposal.proposalNumber}.pdf`;
   const waDelivery = delivery?.whatsapp || null;
   const emailDelivery = delivery?.email || null;
+  const waRecipients = delivery?.whatsappRecipients || [];
+  const emailRecipients = delivery?.emailRecipients || [];
+  const hasAnyFailed = [...waRecipients, ...emailRecipients].some((r) => r.status === 'FAILED');
 
   return (
     <div className="space-y-6">
@@ -238,11 +416,11 @@ export default function PosProposalDetailsPage() {
             </Button>
             <Button
               type="button"
-              onClick={() => openSendDialog()}
+              onClick={() => openSendDialog('BOTH')}
               className="h-10 rounded-xl bg-[#16A34A] px-4 text-sm font-bold text-white hover:bg-[#15803D]"
             >
               <Send className="mr-2 size-4" />
-              {waDelivery || emailDelivery ? 'Resend Proposal' : 'Send Proposal'}
+              Send to Selected Recipients
             </Button>
             <Link href="/admin/master/point-of-sale">
               <Button variant="outline" className="h-10 rounded-xl border-slate-200 bg-white px-3.5 text-sm font-semibold">
@@ -253,81 +431,334 @@ export default function PosProposalDetailsPage() {
         }
       />
 
-      {/* Delivery Status Card */}
+      {/* Multi-Recipient Delivery Status Card */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-800">Delivery Status</h2>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={loadProposalAndStatus}
-            className="h-8 rounded-lg border-slate-200 px-2.5 text-xs font-semibold"
-          >
-            <RefreshCw className="mr-1.5 size-3.5" /> Refresh Status
-          </Button>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Delivery Status & Recipients</h2>
+            <p className="text-xs text-slate-500">
+              Select or add WhatsApp numbers and email addresses. Sending tracks each recipient independently.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasAnyFailed ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sending}
+                onClick={() => handleRetryRecipient(undefined, undefined)}
+                className="h-8 rounded-lg border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+              >
+                <RotateCcw className="mr-1.5 size-3.5" /> Retry All Failed
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={loadProposalAndStatus}
+              className="h-8 rounded-lg border-slate-200 px-2.5 text-xs font-semibold"
+            >
+              <RefreshCw className="mr-1.5 size-3.5" /> Refresh Status
+            </Button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {/* WhatsApp Status */}
-          <div className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-                <MessageSquare className="size-4 text-[#16A34A]" />
-                <span>WhatsApp</span>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* WhatsApp Column */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                  <MessageSquare className="size-4 text-[#16A34A]" />
+                  <span>WhatsApp</span>
+                </div>
+                <StatusPill status={waDelivery?.status || 'NOT_SENT'} />
               </div>
-              <StatusPill status={waDelivery?.status || 'NOT_SENT'} />
-            </div>
-            <div className="text-xs text-slate-600">
-              Recipient: <span className="font-medium">{waDelivery?.recipient || proposal.customerPhone || 'Not provided'}</span>
-            </div>
-            {waDelivery?.errorMessage ? (
-              <div className="flex items-start gap-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                <span>{waDelivery.errorMessage}</span>
+
+              {/* WhatsApp Recipient Chips */}
+              <div>
+                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  WhatsApp Recipients
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {allWaRecipients.map((phone) => {
+                    const checked = selectedWa.includes(phone);
+                    const isPrimary = phone === primaryPhone;
+                    return (
+                      <div
+                        key={phone}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                          checked
+                            ? 'border-emerald-300 bg-emerald-50 text-[#15803D]'
+                            : 'border-slate-200 bg-white text-slate-600'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleWaSelection(phone)}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <Check className={`size-3.5 ${checked ? 'opacity-100' : 'opacity-25'}`} />
+                          <span>{phone}</span>
+                          {isPrimary ? (
+                            <span className="rounded bg-emerald-100 px-1 text-[9px] font-bold">PRIMARY</span>
+                          ) : null}
+                        </button>
+                        {!isPrimary ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveExtraPhone(phone)}
+                            className="ml-0.5 rounded-full p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title="Remove number"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => setAddingPhone((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#15803D] hover:bg-emerald-50"
+                  >
+                    <Plus className="size-3.5" /> Add Number
+                  </button>
+                </div>
+
+                {addingPhone ? (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-white p-2.5">
+                    <select
+                      value={newCountryCode}
+                      onChange={(e) => setNewCountryCode(e.target.value)}
+                      className="h-9 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs font-semibold"
+                    >
+                      {COUNTRY_CODES.map((cc) => (
+                        <option key={cc} value={cc}>
+                          {cc}
+                        </option>
+                      ))}
+                    </select>
+                    <Input
+                      value={newPhoneInput}
+                      onChange={(e) => setNewPhoneInput(e.target.value)}
+                      placeholder="10-digit mobile number"
+                      className="h-9 min-w-[140px] flex-1 rounded-lg border-slate-200 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      disabled={savingRecipients}
+                      onClick={handleAddPhone}
+                      className="h-9 rounded-lg bg-[#16A34A] px-3 text-xs font-semibold text-white hover:bg-[#15803D]"
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setAddingPhone(false)}
+                      className="h-9 rounded-lg border-slate-200 px-2.5 text-xs"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-            {waDelivery?.status === 'FAILED' ? (
+
+              {/* Per-recipient WhatsApp Delivery Rows */}
+              {waRecipients.length > 0 ? (
+                <div className="space-y-1.5 pt-1">
+                  {waRecipients.map((rec) => (
+                    <div
+                      key={rec.recipient}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-800">{rec.recipient}</div>
+                        {rec.errorMessage ? (
+                          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-rose-600">
+                            <AlertTriangle className="size-3 shrink-0" />
+                            <span className="break-words">{rec.errorMessage}</span>
+                          </div>
+                        ) : null}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <StatusPill status={rec.status} />
+                        {rec.status === 'FAILED' ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={sending}
+                            onClick={() => handleRetryRecipient('WHATSAPP', rec.recipient)}
+                            className="h-7 rounded-md border-emerald-200 bg-emerald-50 px-2 text-[11px] font-semibold text-[#15803D]"
+                          >
+                            Retry
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex justify-end border-t border-slate-200 pt-2.5">
               <Button
                 type="button"
                 variant="outline"
-                disabled={sending}
-                onClick={() => handleConfirmSend(['WHATSAPP'], false)}
-                className="mt-1 h-8 w-fit rounded-lg border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-[#15803D]"
+                disabled={sending || selectedWa.length === 0}
+                onClick={() => openSendDialog('WHATSAPP')}
+                className="h-8 rounded-lg border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-[#15803D] hover:bg-emerald-100"
               >
-                Retry WhatsApp Only
+                <Send className="mr-1.5 size-3.5" />
+                Send WhatsApp ({selectedWa.length})
               </Button>
-            ) : null}
+            </div>
           </div>
 
-          {/* Email Status */}
-          <div className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-                <Mail className="size-4 text-[#16A34A]" />
-                <span>Email</span>
+          {/* Email Column */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                  <Mail className="size-4 text-[#16A34A]" />
+                  <span>Email</span>
+                </div>
+                <StatusPill status={emailDelivery?.status || 'NOT_SENT'} />
               </div>
-              <StatusPill status={emailDelivery?.status || 'NOT_SENT'} />
-            </div>
-            <div className="text-xs text-slate-600">
-              Recipient: <span className="font-medium break-all">{emailDelivery?.recipient || proposal.customerEmail || 'Not provided'}</span>
-            </div>
-            {emailDelivery?.errorMessage ? (
-              <div className="flex items-start gap-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                <span>{emailDelivery.errorMessage}</span>
+
+              {/* Email Recipient Chips */}
+              <div>
+                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Email Recipients
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {allEmailRecipients.map((emailAddr) => {
+                    const checked = selectedEmails.includes(emailAddr);
+                    const isPrimary =
+                      emailAddr.toLowerCase() === String(primaryEmail || '').toLowerCase();
+                    return (
+                      <div
+                        key={emailAddr}
+                        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                          checked
+                            ? 'border-emerald-300 bg-emerald-50 text-[#15803D]'
+                            : 'border-slate-200 bg-white text-slate-600'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleEmailSelection(emailAddr)}
+                          className="inline-flex min-w-0 items-center gap-1"
+                        >
+                          <Check className={`size-3.5 shrink-0 ${checked ? 'opacity-100' : 'opacity-25'}`} />
+                          <span className="truncate">{emailAddr}</span>
+                          {isPrimary ? (
+                            <span className="shrink-0 rounded bg-emerald-100 px-1 text-[9px] font-bold">PRIMARY</span>
+                          ) : null}
+                        </button>
+                        {!isPrimary ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveExtraEmail(emailAddr)}
+                            className="ml-0.5 shrink-0 rounded-full p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title="Remove email"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => setAddingEmail((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#15803D] hover:bg-emerald-50"
+                  >
+                    <Plus className="size-3.5" /> Add Email
+                  </button>
+                </div>
+
+                {addingEmail ? (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-white p-2.5">
+                    <Input
+                      type="email"
+                      value={newEmailInput}
+                      onChange={(e) => setNewEmailInput(e.target.value)}
+                      placeholder="accounts@company.com"
+                      className="h-9 min-w-[180px] flex-1 rounded-lg border-slate-200 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      disabled={savingRecipients}
+                      onClick={handleAddEmail}
+                      className="h-9 rounded-lg bg-[#16A34A] px-3 text-xs font-semibold text-white hover:bg-[#15803D]"
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setAddingEmail(false)}
+                      className="h-9 rounded-lg border-slate-200 px-2.5 text-xs"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-            {emailDelivery?.status === 'FAILED' ? (
+
+              {/* Per-recipient Email Delivery Rows */}
+              {emailRecipients.length > 0 ? (
+                <div className="space-y-1.5 pt-1">
+                  {emailRecipients.map((rec) => (
+                    <div
+                      key={rec.recipient}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="break-all font-medium text-slate-800">{rec.recipient}</div>
+                        {rec.errorMessage ? (
+                          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-rose-600">
+                            <AlertTriangle className="size-3 shrink-0" />
+                            <span className="break-words">{rec.errorMessage}</span>
+                          </div>
+                        ) : null}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <StatusPill status={rec.status} />
+                        {rec.status === 'FAILED' ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={sending}
+                            onClick={() => handleRetryRecipient('EMAIL', rec.recipient)}
+                            className="h-7 rounded-md border-emerald-200 bg-emerald-50 px-2 text-[11px] font-semibold text-[#15803D]"
+                          >
+                            Retry
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex justify-end border-t border-slate-200 pt-2.5">
               <Button
                 type="button"
                 variant="outline"
-                disabled={sending}
-                onClick={() => handleConfirmSend(['EMAIL'], false)}
-                className="mt-1 h-8 w-fit rounded-lg border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-[#15803D]"
+                disabled={sending || selectedEmails.length === 0}
+                onClick={() => openSendDialog('EMAIL')}
+                className="h-8 rounded-lg border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-[#15803D] hover:bg-emerald-100"
               >
-                Retry Email Only
+                <Send className="mr-1.5 size-3.5" />
+                Send Email ({selectedEmails.length})
               </Button>
-            ) : null}
+            </div>
           </div>
         </div>
       </div>
@@ -518,7 +949,7 @@ export default function PosProposalDetailsPage() {
         </div>
       </div>
 
-      {/* Send Proposal Confirmation Dialog */}
+      {/* Multi-Recipient Send Confirmation Dialog */}
       <Dialog open={sendOpen} onOpenChange={(open) => !sending && setSendOpen(open)}>
         <DialogContent className="max-w-lg rounded-2xl border border-emerald-200 bg-white p-6">
           <div className="flex items-start gap-3">
@@ -527,73 +958,43 @@ export default function PosProposalDetailsPage() {
             </div>
             <div>
               <DialogTitle className="text-base font-bold text-slate-900">
-                Send Proposal PDF
+                Confirm Proposal Delivery
               </DialogTitle>
               <DialogDescription className="mt-1 text-xs text-slate-500">
-                Review customer details and select delivery channels for {proposal.proposalNumber}.
+                Proposal: <span className="font-mono font-bold text-slate-800">{proposal.proposalNumber}</span>
               </DialogDescription>
             </div>
           </div>
 
-          <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Customer / Lead:</span>
-              <span className="font-semibold text-slate-900">{proposal.customerName}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">WhatsApp Mobile:</span>
-              <span className="font-semibold text-slate-900">{proposal.customerPhone || '—'}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Email Address:</span>
-              <span className="font-semibold text-slate-900 break-all">{proposal.customerEmail || '—'}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Proposal Number:</span>
-              <span className="font-mono font-bold text-slate-900">{proposal.proposalNumber}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Proposal Date:</span>
-              <span className="font-semibold text-slate-900">{formatDate(proposal.posDate)}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Net Total:</span>
-              <span className="font-bold text-[#15803D]">{formatInr(proposal.netTotal)}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">PDF Attachment:</span>
+          <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+            {dialogWaList.length > 0 ? (
+              <div>
+                <div className="font-bold text-slate-700">WhatsApp ({dialogWaList.length}):</div>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
+                  {dialogWaList.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {dialogEmailList.length > 0 ? (
+              <div>
+                <div className="font-bold text-slate-700">Email ({dialogEmailList.length}):</div>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
+                  {dialogEmailList.map((e) => (
+                    <li key={e} className="break-all">{e}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+              <span className="text-slate-500">Attachment:</span>
               <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800">
                 <CheckCircle2 className="size-3.5 text-[#16A34A]" /> {pdfFilename}
               </span>
             </div>
-          </div>
-
-          <div className="mt-4 space-y-2">
-            <div className="text-xs font-bold text-slate-700">Select Delivery Channels</div>
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 hover:bg-emerald-50/40">
-              <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                <MessageSquare className="size-4 text-[#16A34A]" />
-                WhatsApp ({proposal.customerPhone || 'No number'})
-              </span>
-              <input
-                type="checkbox"
-                checked={sendWhatsapp}
-                onChange={(e) => setSendWhatsapp(e.target.checked)}
-                className="size-4 accent-[#16A34A]"
-              />
-            </label>
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 hover:bg-emerald-50/40">
-              <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                <Mail className="size-4 text-[#16A34A]" />
-                Email ({proposal.customerEmail || 'No email'})
-              </span>
-              <input
-                type="checkbox"
-                checked={sendEmail}
-                onChange={(e) => setSendEmail(e.target.checked)}
-                className="size-4 accent-[#16A34A]"
-              />
-            </label>
           </div>
 
           <div className="mt-5 flex justify-end gap-2">
@@ -608,8 +1009,8 @@ export default function PosProposalDetailsPage() {
             </Button>
             <Button
               type="button"
-              disabled={sending || (!sendWhatsapp && !sendEmail)}
-              onClick={() => handleConfirmSend(null, Boolean(waDelivery || emailDelivery))}
+              disabled={sending || (dialogWaList.length === 0 && dialogEmailList.length === 0)}
+              onClick={handleConfirmSend}
               className="rounded-xl bg-[#16A34A] px-5 font-bold text-white hover:bg-[#15803D]"
             >
               {sending ? 'Sending...' : 'Confirm & Send'}

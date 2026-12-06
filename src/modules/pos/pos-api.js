@@ -48,6 +48,12 @@ export const sendPosProposal = (id, payload) =>
 export const getPosProposalDeliveryStatus = (id) =>
   api.get(`/admin/pos/proposals/${id}/delivery-status`).then(unwrap);
 
+export const retryPosProposalRecipients = (id, payload) =>
+  api.post(`/admin/pos/proposals/${id}/retry`, payload).then(unwrap);
+
+export const updatePosProposalRecipients = (id, payload) =>
+  api.patch(`/admin/pos/proposals/${id}/recipients`, payload).then(unwrap);
+
 export const fetchPosProposalPdfBlob = async (id) => {
   const res = await api.get(`/admin/pos/proposals/${id}/pdf`, {
     responseType: 'blob',
