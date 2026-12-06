@@ -28,12 +28,72 @@ export function requiredVariables(template, kind) {
   return [...new Set(text.flatMap((part) => [...String(part || '').matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)].map((match) => match[1])))];
 }
 
+const CRM_EMAIL_SOURCES = [
+  ['leadName', 'Lead name'],
+  ['companyName', 'Company name'],
+  ['leadPhone', 'Customer phone'],
+  ['customerEmail', 'Customer email'],
+  ['assignedEmployeeName', 'Assigned employee name'],
+  ['stage', 'Lead stage'],
+];
+
+const CRM_WHATSAPP_SOURCES = [
+  ['leadName', 'Lead name'],
+  ['businessName', 'Business name'],
+  ['phone', 'Customer phone'],
+  ['assignedEmployeeName', 'Assigned employee name'],
+  ['assignedEmployeePhone', 'Assigned employee phone'],
+  ['companyName', 'Company name'],
+  ['stage', 'Lead stage'],
+];
+
+const POS_PROPOSAL_SOURCES = [
+  ['proposal_number', 'Proposal Number'],
+  ['customer_name', 'Customer Name'],
+  ['proposal_date', 'Proposal Date'],
+  ['package_name', 'Package Name'],
+  ['package_start_date', 'Package Start Date'],
+  ['package_end_date', 'Package End Date'],
+  ['subtotal', 'Subtotal'],
+  ['discount', 'Discount'],
+  ['net_total', 'Net Total'],
+  ['valid_until', 'Valid Until'],
+  ['proposal_pdf', 'Proposal PDF'],
+];
+
+const SAMPLE_PREVIEW_VALUES = {
+  leadName: 'Aarav Sharma',
+  businessName: 'Sharma Enterprises',
+  phone: '+91 9876543210',
+  leadPhone: '+91 9876543210',
+  customerEmail: 'aarav@example.com',
+  assignedEmployeeName: 'Riya Patel',
+  assignedEmployeePhone: '+91 9811122233',
+  companyName: 'Quik Boom Marketing Agency',
+  stage: 'Proposal Sent',
+  proposal_number: 'POS-20261206-4255',
+  customer_name: 'Aarav Sharma',
+  proposal_date: '06 Dec 2026',
+  package_name: 'QB Growth Plan',
+  package_start_date: '07 Dec 2026',
+  package_end_date: '06 Jan 2027',
+  subtotal: '₹15,000.00',
+  discount: '₹1,500.00',
+  net_total: '₹13,500.00',
+  valid_until: '13 Dec 2026',
+  proposal_pdf: 'Proposal-POS-20261206-4255.pdf (Document Attachment)',
+};
+
 export function VariableMapping({ template, kind, value, onChange, disabled }) {
   const variables = requiredVariables(template, kind);
   let mapping = {};
   try { mapping = value ? JSON.parse(value) : {}; } catch { /* Existing malformed data is reported on save. */ }
-  const sources = kind === 'email' ? [['leadName', 'Lead name'], ['companyName', 'Company name'], ['leadPhone', 'Customer phone'], ['customerEmail', 'Customer email'], ['assignedEmployeeName', 'Assigned employee name'], ['stage', 'Lead stage']] : [['leadName', 'Lead name'], ['businessName', 'Business name'], ['phone', 'Customer phone'], ['assignedEmployeeName', 'Assigned employee name'], ['assignedEmployeePhone', 'Assigned employee phone'], ['companyName', 'Company name'], ['stage', 'Lead stage']];
+  const crmSources = kind === 'email' ? CRM_EMAIL_SOURCES : CRM_WHATSAPP_SOURCES;
+  const posSources = kind === 'email' ? POS_PROPOSAL_SOURCES.filter(([id]) => id !== 'proposal_pdf') : POS_PROPOSAL_SOURCES;
+  const allKnownIds = new Set([...crmSources.map(([id]) => id), ...posSources.map(([id]) => id)]);
+  const isDocumentHeader = kind === 'whatsapp' && String(template?.headerType || '').toUpperCase() === 'DOCUMENT';
   const set = (key, source) => onChange(JSON.stringify({ ...mapping, [key]: source }, null, 2));
   if (!template) return null;
-  return <div className="space-y-2"><h4 className="text-sm font-semibold">Required variables</h4>{variables.length === 0 ? <p className="text-xs text-slate-500">No variables detected.</p> : variables.map((key) => { const source = mapping[key] || ''; const custom = source && !sources.some(([id]) => id === source); return <div key={key} className="grid gap-1 sm:grid-cols-[1fr_2fr] sm:items-center"><span className="text-sm font-mono">{`{{${key}}}`}</span><div><select aria-label={`Mapping for ${key}`} disabled={disabled} className="h-10 w-full rounded-md border border-[#E2E8E5] bg-white px-2 text-sm" value={custom ? '__custom' : source} onChange={(event) => set(key, event.target.value === '__custom' ? ' ' : event.target.value)}><option value="">Select a field</option>{sources.map(([id, label]) => <option value={id} key={id}>{label}</option>)}<option value="__custom">Custom value</option></select>{custom && <input aria-label={`Custom value for ${key}`} disabled={disabled} className="mt-1 h-10 w-full rounded-md border px-2 text-sm" value={source} onChange={(event) => set(key, event.target.value || ' ')} placeholder="Enter a value" />}</div></div>; })}</div>;
+  const mappingRows = isDocumentHeader ? [...variables, ...(variables.includes('header_document') ? [] : ['header_document'])] : variables;
+  return <div className="space-y-3"><h4 className="text-sm font-semibold">Required variables</h4>{mappingRows.length === 0 ? <p className="text-xs text-slate-500">No variables detected.</p> : mappingRows.map((key) => { const isHeaderDoc = key === 'header_document'; const source = mapping[key] || ''; const custom = !isHeaderDoc && source && !allKnownIds.has(source); return <div key={key} className="grid gap-1 sm:grid-cols-[1fr_2fr] sm:items-center"><span className="text-sm font-mono">{isHeaderDoc ? 'Header Document' : `{{${key}}}`}</span><div><select aria-label={isHeaderDoc ? 'Mapping for Header Document' : `Mapping for ${key}`} disabled={disabled} className="h-10 w-full rounded-md border border-[#E2E8E5] bg-white px-2 text-sm" value={custom ? '__custom' : source} onChange={(event) => set(key, event.target.value === '__custom' ? ' ' : event.target.value)}><option value="">{isHeaderDoc ? 'Select document attachment' : 'Select a field'}</option>{isHeaderDoc ? <optgroup label="POS / Proposal Fields"><option value="proposal_pdf">Proposal PDF (Document Header)</option></optgroup> : <><optgroup label="CRM / Lead Fields">{crmSources.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</optgroup><optgroup label="POS / Proposal Fields">{posSources.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</optgroup><option value="__custom">Custom value</option></>}</select>{custom && <input aria-label={`Custom value for ${key}`} disabled={disabled} className="mt-1 h-10 w-full rounded-md border px-2 text-sm" value={source} onChange={(event) => set(key, event.target.value || ' ')} placeholder="Enter a value" />}</div></div>; })}{mappingRows.some((key) => mapping[key]) && <div className="rounded-md border border-[#E2E8E5] bg-slate-50/80 p-2.5 text-xs text-slate-600"><p className="mb-1 font-semibold text-slate-700">Sample Resolved Preview</p><div className="space-y-0.5 font-mono">{mappingRows.filter((key) => mapping[key]).map((key) => { const target = mapping[key]; const sample = SAMPLE_PREVIEW_VALUES[target] || String(target || '').trim(); return <div key={key} className="truncate"><span className="text-slate-500">{key === 'header_document' ? 'Header Document' : `{{${key}}}`}:</span> <span className="text-slate-800">{sample || '—'}</span></div>; })}</div></div>}</div>;
 }
