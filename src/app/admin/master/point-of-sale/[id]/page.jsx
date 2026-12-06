@@ -72,13 +72,15 @@ function normalizePhoneFrontend(countryCode, rawNumber) {
 function StatusPill({ status }) {
   const upper = String(status || 'NOT_SENT').toUpperCase();
   const cls =
-    upper === 'DELIVERED' || upper === 'READ' || upper === 'SENT'
+    upper === 'DELIVERED' || upper === 'READ'
       ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
-      : upper === 'FAILED'
-        ? 'border-rose-200 bg-rose-50 text-rose-700'
-        : upper === 'PENDING'
-          ? 'border-amber-200 bg-amber-50 text-amber-700'
-          : 'border-slate-200 bg-slate-100 text-slate-600';
+      : upper === 'SENT'
+        ? 'border-sky-200 bg-sky-50 text-sky-700'
+        : upper === 'FAILED'
+          ? 'border-rose-200 bg-rose-50 text-rose-700'
+          : upper === 'PENDING'
+            ? 'border-amber-200 bg-amber-50 text-amber-700'
+            : 'border-slate-200 bg-slate-100 text-slate-600';
   return (
     <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${cls}`}>
       {upper}
