@@ -32,3 +32,24 @@ export const listPosProposals = (params = {}) =>
 
 export const getPosProposalById = (id) =>
   api.get(`/admin/pos/proposals/${id}`).then(unwrap);
+
+export const sendPosProposal = (id, payload) =>
+  api.post(`/admin/pos/proposals/${id}/send`, payload).then(unwrap);
+
+export const getPosProposalDeliveryStatus = (id) =>
+  api.get(`/admin/pos/proposals/${id}/delivery-status`).then(unwrap);
+
+export const downloadPosProposalPdf = async (id, filename) => {
+  const res = await api.get(`/admin/pos/proposals/${id}/pdf`, {
+    responseType: 'blob',
+  });
+  const blob = new Blob([res.data], { type: 'application/pdf' });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || `Proposal-${id}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+};

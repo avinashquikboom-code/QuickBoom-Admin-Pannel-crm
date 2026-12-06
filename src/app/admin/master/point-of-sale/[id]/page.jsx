@@ -3,10 +3,31 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Calendar, CheckCircle2, FileText, Mail, Phone, ShoppingCart, User } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Download,
+  FileText,
+  Mail,
+  MessageSquare,
+  Phone,
+  RefreshCw,
+  Send,
+  ShoppingCart,
+  User,
+} from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { PageTitleCard } from '@/components/common/PageTitleCard';
-import { getPosProposalById } from '@/modules/pos/pos-api';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { toast } from '@/hooks/use-toast';
+import {
+  downloadPosProposalPdf,
+  getPosProposalById,
+  getPosProposalDeliveryStatus,
+  sendPosProposal,
+} from '@/modules/pos/pos-api';
 import { crmError } from '@/modules/crm/crm-api';
 
 function formatInr(amount) {
@@ -25,31 +46,120 @@ function formatDate(v) {
     : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+function StatusPill({ status }) {
+  const upper = String(status || 'PENDING').toUpperCase();
+  const cls =
+    upper === 'DELIVERED' || upper === 'READ' || upper === 'SENT'
+      ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
+      : upper === 'FAILED'
+        ? 'border-rose-200 bg-rose-50 text-rose-700'
+        : 'border-amber-200 bg-amber-50 text-amber-700';
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${cls}`}>
+      {upper}
+    </span>
+  );
+}
+
 export default function PosProposalDetailsPage() {
   const params = useParams();
   const id = params?.id;
+
   const [proposal, setProposal] = React.useState(null);
+  const [delivery, setDelivery] = React.useState(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
 
-  React.useEffect(() => {
+  // PDF Download
+  const [downloading, setDownloading] = React.useState(false);
+
+  // Send Proposal Dialog
+  const [sendOpen, setSendOpen] = React.useState(false);
+  const [sendWhatsapp, setSendWhatsapp] = React.useState(true);
+  const [sendEmail, setSendEmail] = React.useState(true);
+  const [sending, setSending] = React.useState(false);
+
+  const loadProposalAndStatus = React.useCallback(async () => {
     if (!id) return;
-    let active = true;
     setLoading(true);
-    getPosProposalById(id)
-      .then((data) => {
-        if (active) setProposal(data);
-      })
-      .catch((err) => {
-        if (active) setError(crmError(err));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    setError('');
+    try {
+      const [propData, statusData] = await Promise.all([
+        getPosProposalById(id),
+        getPosProposalDeliveryStatus(id).catch(() => null),
+      ]);
+      setProposal(propData);
+      if (statusData) setDelivery(statusData);
+    } catch (err) {
+      setError(crmError(err));
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
+
+  React.useEffect(() => {
+    loadProposalAndStatus();
+  }, [loadProposalAndStatus]);
+
+  const handleDownloadPdf = async () => {
+    if (!proposal || downloading) return;
+    setDownloading(true);
+    try {
+      await downloadPosProposalPdf(proposal.id, `Proposal-${proposal.proposalNumber}.pdf`);
+      toast.success('Proposal PDF downloaded');
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const openSendDialog = (opts = {}) => {
+    const hasPhone = Boolean(proposal?.customerPhone || proposal?.lead?.phone);
+    const hasEmail = Boolean(proposal?.customerEmail || proposal?.lead?.email);
+    setSendWhatsapp(opts.whatsapp !== undefined ? opts.whatsapp : hasPhone);
+    setSendEmail(opts.email !== undefined ? opts.email : hasEmail);
+    setSendOpen(true);
+  };
+
+  const handleConfirmSend = async (overrideChannels = null, resend = false) => {
+    if (!proposal || sending) return;
+    const channels = overrideChannels || [
+      ...(sendWhatsapp ? ['WHATSAPP'] : []),
+      ...(sendEmail ? ['EMAIL'] : []),
+    ];
+    if (channels.length === 0) {
+      toast.error('Please select at least one delivery channel (WhatsApp or Email).');
+      return;
+    }
+
+    setSending(true);
+    try {
+      const attemptKey = `send-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const res = await sendPosProposal(proposal.id, {
+        channels,
+        attemptKey,
+        resend,
+      });
+      setDelivery(res);
+      setProposal((prev) =>
+        prev ? { ...prev, status: res?.proposalStatus || prev.status } : prev,
+      );
+      setSendOpen(false);
+
+      const waStatus = res?.whatsapp?.status;
+      const emailStatus = res?.email?.status;
+      if (waStatus === 'FAILED' || emailStatus === 'FAILED') {
+        toast.error('One or more channels failed to send. Check delivery status below.');
+      } else {
+        toast.success('Proposal sent successfully');
+      }
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSending(false);
+    }
+  };
 
   if (loading) {
     return <div className="p-8 text-center text-sm text-slate-500">Loading POS proposal...</div>;
@@ -70,6 +180,10 @@ export default function PosProposalDetailsPage() {
     );
   }
 
+  const pdfFilename = `Proposal-${proposal.proposalNumber}.pdf`;
+  const waDelivery = delivery?.whatsapp || null;
+  const emailDelivery = delivery?.email || null;
+
   return (
     <div className="space-y-6">
       <PageTitleCard
@@ -79,14 +193,114 @@ export default function PosProposalDetailsPage() {
         icon={ShoppingCart}
         badge={proposal.status}
         actions={
-          <Link href="/admin/master/point-of-sale">
-            <Button className="rounded-xl bg-[#16A34A] text-white hover:bg-[#15803D]">
-              <ArrowLeft className="mr-2 size-4" /> New POS Proposal
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={downloading}
+              onClick={handleDownloadPdf}
+              className="h-10 rounded-xl border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
+            >
+              <Download className="mr-2 size-4 text-[#16A34A]" />
+              {downloading ? 'Downloading...' : 'Download PDF'}
             </Button>
-          </Link>
+            <Button
+              type="button"
+              onClick={() => openSendDialog()}
+              className="h-10 rounded-xl bg-[#16A34A] px-4 text-sm font-bold text-white hover:bg-[#15803D]"
+            >
+              <Send className="mr-2 size-4" />
+              {waDelivery || emailDelivery ? 'Resend Proposal' : 'Send Proposal'}
+            </Button>
+            <Link href="/admin/master/point-of-sale">
+              <Button variant="outline" className="h-10 rounded-xl border-slate-200 bg-white px-3.5 text-sm font-semibold">
+                <ArrowLeft className="mr-2 size-4" /> Point of Sale
+              </Button>
+            </Link>
+          </div>
         }
       />
 
+      {/* Delivery Status Card */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-800">Delivery Status</h2>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={loadProposalAndStatus}
+            className="h-8 rounded-lg border-slate-200 px-2.5 text-xs font-semibold"
+          >
+            <RefreshCw className="mr-1.5 size-3.5" /> Refresh Status
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {/* WhatsApp Status */}
+          <div className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                <MessageSquare className="size-4 text-[#16A34A]" />
+                <span>WhatsApp</span>
+              </div>
+              <StatusPill status={waDelivery?.status || 'NOT_SENT'} />
+            </div>
+            <div className="text-xs text-slate-600">
+              Recipient: <span className="font-medium">{waDelivery?.recipient || proposal.customerPhone || 'Not provided'}</span>
+            </div>
+            {waDelivery?.errorMessage ? (
+              <div className="flex items-start gap-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <span>{waDelivery.errorMessage}</span>
+              </div>
+            ) : null}
+            {waDelivery?.status === 'FAILED' ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sending}
+                onClick={() => handleConfirmSend(['WHATSAPP'], false)}
+                className="mt-1 h-8 w-fit rounded-lg border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-[#15803D]"
+              >
+                Retry WhatsApp Only
+              </Button>
+            ) : null}
+          </div>
+
+          {/* Email Status */}
+          <div className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                <Mail className="size-4 text-[#16A34A]" />
+                <span>Email</span>
+              </div>
+              <StatusPill status={emailDelivery?.status || 'NOT_SENT'} />
+            </div>
+            <div className="text-xs text-slate-600">
+              Recipient: <span className="font-medium break-all">{emailDelivery?.recipient || proposal.customerEmail || 'Not provided'}</span>
+            </div>
+            {emailDelivery?.errorMessage ? (
+              <div className="flex items-start gap-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <span>{emailDelivery.errorMessage}</span>
+              </div>
+            ) : null}
+            {emailDelivery?.status === 'FAILED' ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sending}
+                onClick={() => handleConfirmSend(['EMAIL'], false)}
+                className="mt-1 h-8 w-fit rounded-lg border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-[#15803D]"
+              >
+                Retry Email Only
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* Customer & Schedule Cards */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="min-w-0 space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
@@ -135,8 +349,8 @@ export default function PosProposalDetailsPage() {
         </div>
       </div>
 
+      {/* Items Table & Totals */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        {/* Desktop & Tablet Table */}
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[600px] border-collapse text-left text-sm">
             <thead>
@@ -162,7 +376,6 @@ export default function PosProposalDetailsPage() {
           </table>
         </div>
 
-        {/* Mobile Cards */}
         <div className="divide-y divide-slate-100 md:hidden">
           {(proposal.items || []).map((item) => (
             <div key={item.id} className="space-y-2 p-4">
@@ -215,6 +428,106 @@ export default function PosProposalDetailsPage() {
           </div>
         </div>
       </div>
+
+      {/* Send Proposal Confirmation Dialog */}
+      <Dialog open={sendOpen} onOpenChange={(open) => !sending && setSendOpen(open)}>
+        <DialogContent className="max-w-lg rounded-2xl border border-emerald-200 bg-white p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#16A34A]">
+              <Send className="size-5" />
+            </div>
+            <div>
+              <DialogTitle className="text-base font-bold text-slate-900">
+                Send Proposal PDF
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-xs text-slate-500">
+                Review customer details and select delivery channels for {proposal.proposalNumber}.
+              </DialogDescription>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Customer / Lead:</span>
+              <span className="font-semibold text-slate-900">{proposal.customerName}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">WhatsApp Mobile:</span>
+              <span className="font-semibold text-slate-900">{proposal.customerPhone || '—'}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Email Address:</span>
+              <span className="font-semibold text-slate-900 break-all">{proposal.customerEmail || '—'}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Proposal Number:</span>
+              <span className="font-mono font-bold text-slate-900">{proposal.proposalNumber}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Proposal Date:</span>
+              <span className="font-semibold text-slate-900">{formatDate(proposal.posDate)}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Net Total:</span>
+              <span className="font-bold text-[#15803D]">{formatInr(proposal.netTotal)}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">PDF Attachment:</span>
+              <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800">
+                <CheckCircle2 className="size-3.5 text-[#16A34A]" /> {pdfFilename}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-2">
+            <div className="text-xs font-bold text-slate-700">Select Delivery Channels</div>
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 hover:bg-emerald-50/40">
+              <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                <MessageSquare className="size-4 text-[#16A34A]" />
+                WhatsApp ({proposal.customerPhone || 'No number'})
+              </span>
+              <input
+                type="checkbox"
+                checked={sendWhatsapp}
+                onChange={(e) => setSendWhatsapp(e.target.checked)}
+                className="size-4 accent-[#16A34A]"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 hover:bg-emerald-50/40">
+              <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                <Mail className="size-4 text-[#16A34A]" />
+                Email ({proposal.customerEmail || 'No email'})
+              </span>
+              <input
+                type="checkbox"
+                checked={sendEmail}
+                onChange={(e) => setSendEmail(e.target.checked)}
+                className="size-4 accent-[#16A34A]"
+              />
+            </label>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={sending}
+              onClick={() => setSendOpen(false)}
+              className="rounded-xl border-slate-200"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={sending || (!sendWhatsapp && !sendEmail)}
+              onClick={() => handleConfirmSend(null, Boolean(waDelivery || emailDelivery))}
+              className="rounded-xl bg-[#16A34A] px-5 font-bold text-white hover:bg-[#15803D]"
+            >
+              {sending ? 'Sending...' : 'Confirm & Send'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
