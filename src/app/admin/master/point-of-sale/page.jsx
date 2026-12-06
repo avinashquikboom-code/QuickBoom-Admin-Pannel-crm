@@ -18,7 +18,6 @@ import {
   ShoppingCart,
   Trash2,
   User,
-  X,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
@@ -375,32 +374,6 @@ export default function PointOfSalePage() {
         onSubmit={handleSubmit}
         className="overflow-hidden rounded-2xl border border-[#E2E8E5] bg-white shadow-xs"
       >
-        {/* A. Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#F8FAF9] px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-[#15803D]">
-              <Plus className="size-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-extrabold tracking-wide text-slate-900 sm:text-lg">
-                POINT OF SALE
-              </h2>
-              <p className="text-xs text-slate-500 sm:text-sm">Fill in the details below</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={resetForm}
-              title="Reset / Close"
-              className="inline-flex size-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        </div>
-
         <div className="space-y-6 p-4 sm:p-6">
           {/* B. Load from Package */}
           <div className="overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/40">
