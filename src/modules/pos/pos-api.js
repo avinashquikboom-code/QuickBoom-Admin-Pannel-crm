@@ -33,6 +33,15 @@ export const listPosProposals = (params = {}) =>
 export const getPosProposalById = (id) =>
   api.get(`/admin/pos/proposals/${id}`).then(unwrap);
 
+export const getPosProposalSummary = () =>
+  api.get('/admin/pos/proposals/summary').then(unwrap);
+
+export const deletePosProposal = (id) =>
+  api.delete(`/admin/pos/proposals/${id}`).then(unwrap);
+
+export const duplicatePosProposal = (id) =>
+  api.post(`/admin/pos/proposals/${id}/duplicate`).then(unwrap);
+
 export const sendPosProposal = (id, payload) =>
   api.post(`/admin/pos/proposals/${id}/send`, payload).then(unwrap);
 
