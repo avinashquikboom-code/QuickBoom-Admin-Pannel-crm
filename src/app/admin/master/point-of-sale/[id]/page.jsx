@@ -333,12 +333,15 @@ export default function PosProposalDetailsPage() {
       );
       setSendOpen(false);
 
-      const anyFailed = [
+      const failedItems = [
         ...(res?.whatsappRecipients || []),
         ...(res?.emailRecipients || []),
-      ].some((r) => r.status === 'FAILED');
-      if (anyFailed) {
-        toast.error('One or more recipients failed. You can retry only the failed recipients below.');
+      ].filter((r) => r.status === 'FAILED');
+      if (failedItems.length > 0) {
+        const firstErr = failedItems[0]?.errorMessage || 'Delivery failed';
+        toast.error(
+          `${failedItems.length} recipient(s) failed (${failedItems[0].recipient}: ${firstErr}).`,
+        );
       } else {
         toast.success('Proposal sent to selected recipients');
       }
