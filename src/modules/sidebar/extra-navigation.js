@@ -53,6 +53,7 @@ export const masterNavigation = [
     { name: 'Work Types', href: '/admin/sections/work-types', icon: faListCheck },
     { name: 'Task Status', href: '/admin/sections/task-status', icon: faListCheck },
     { name: 'Subscription Plans', href: '/admin/sections/subscription-plans', icon: faLayerGroup },
+    { name: 'Point of Sale', href: '/admin/master/point-of-sale', icon: faCartShopping },
     { name: 'Expense Categories', href: '/admin/sections/expense-categories', icon: faTags },
     { name: 'Loan Types', href: '/admin/sections/loan-types', icon: faMoneyBill },
     { name: 'Payment Methods', href: '/admin/sections/payment-methods', icon: faCreditCard },

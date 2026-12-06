@@ -1,0 +1,909 @@
+'use client';
+
+import * as React from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import {
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  IndianRupee,
+  Mail,
+  Package,
+  Phone,
+  Plus,
+  Search,
+  ShoppingCart,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/common/Button';
+import { Input } from '@/components/common/Input';
+import { Label } from '@/components/common/Label';
+import { toast } from '@/hooks/use-toast';
+import { crmError } from '@/modules/crm/crm-api';
+import {
+  createPosProposal,
+  fetchPosEligibleLeads,
+  fetchPosPlans,
+} from '@/modules/pos/pos-api';
+
+const PLAN_TYPES = [
+  { value: 'MONTHLY', label: 'Monthly', months: 1 },
+  { value: 'QUARTERLY', label: 'Quarterly', months: 3 },
+  { value: 'YEARLY', label: 'Yearly', months: 12 },
+];
+
+function round2(v) {
+  return Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
+}
+
+function formatInr(amount) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(Number(amount || 0));
+}
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function addMonthsIso(startIso, months) {
+  if (!startIso) return '';
+  const d = new Date(startIso);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setMonth(d.getMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+function priceForPlanType(plan, planType) {
+  if (!plan) return 0;
+  if (planType === 'YEARLY') return round2(plan.yearlyPrice ?? plan.monthlyPrice * 12);
+  if (planType === 'QUARTERLY') return round2(plan.quarterlyPrice ?? plan.monthlyPrice * 3);
+  return round2(plan.monthlyPrice ?? 0);
+}
+
+function createEmptyRow() {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    planId: '',
+    planName: '',
+    planType: 'MONTHLY',
+    quantity: 1,
+    unitPrice: 0,
+  };
+}
+
+export default function PointOfSalePage() {
+  const router = useRouter();
+
+  // Plans & Load from Package
+  const [plans, setPlans] = React.useState([]);
+  const [plansLoading, setPlansLoading] = React.useState(true);
+  const [packageOpen, setPackageOpen] = React.useState(false);
+
+  // Lead Autocomplete
+  const [leadQuery, setLeadQuery] = React.useState('');
+  const [leads, setLeads] = React.useState([]);
+  const [leadsLoading, setLeadsLoading] = React.useState(false);
+  const [leadDropdownOpen, setLeadDropdownOpen] = React.useState(false);
+  const [selectedLead, setSelectedLead] = React.useState(null);
+  const leadBoxRef = React.useRef(null);
+
+  // Customer Details
+  const [customerName, setCustomerName] = React.useState('');
+  const [customerPhone, setCustomerPhone] = React.useState('');
+  const [customerEmail, setCustomerEmail] = React.useState('');
+
+  // Dates
+  const [posDate, setPosDate] = React.useState(todayIso);
+  const [packageStartDate, setPackageStartDate] = React.useState(todayIso);
+  const [packageEndDate, setPackageEndDate] = React.useState(() => addMonthsIso(todayIso(), 1));
+
+  // Items
+  const [items, setItems] = React.useState([createEmptyRow()]);
+
+  // Discount & Notes
+  const [discountType, setDiscountType] = React.useState('PERCENTAGE');
+  const [discountValue, setDiscountValue] = React.useState('0');
+  const [notes, setNotes] = React.useState('');
+
+  // Submission & Idempotency
+  const [submitting, setSubmitting] = React.useState(false);
+  const [idempotencyKey, setIdempotencyKey] = React.useState(() => `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+
+  React.useEffect(() => {
+    let active = true;
+    setPlansLoading(true);
+    fetchPosPlans()
+      .then((list) => {
+        if (active) setPlans(list);
+      })
+      .catch((err) => {
+        if (active) toast.error(crmError(err));
+      })
+      .finally(() => {
+        if (active) setPlansLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setLeadsLoading(true);
+      fetchPosEligibleLeads(leadQuery)
+        .then((list) => setLeads(list))
+        .catch(() => setLeads([]))
+        .finally(() => setLeadsLoading(false));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [leadQuery]);
+
+  React.useEffect(() => {
+    const onDocClick = (e) => {
+      if (leadBoxRef.current && !leadBoxRef.current.contains(e.target)) {
+        setLeadDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  // Totals
+  const subtotal = React.useMemo(
+    () =>
+      round2(
+        items.reduce((sum, row) => sum + round2(Number(row.quantity || 0) * Number(row.unitPrice || 0)), 0),
+      ),
+    [items],
+  );
+
+  const numericDiscount = Math.max(0, Number(discountValue) || 0);
+  const discountAmount = React.useMemo(() => {
+    if (discountType === 'PERCENTAGE') {
+      return round2((subtotal * Math.min(100, numericDiscount)) / 100);
+    }
+    return round2(Math.min(subtotal, numericDiscount));
+  }, [subtotal, discountType, numericDiscount]);
+
+  const netTotal = React.useMemo(
+    () => round2(Math.max(0, subtotal - discountAmount)),
+    [subtotal, discountAmount],
+  );
+
+  const discountError = React.useMemo(() => {
+    if (numericDiscount < 0) return 'Discount cannot be negative.';
+    if (discountType === 'PERCENTAGE' && numericDiscount > 100) {
+      return 'Percentage discount must be between 0 and 100.';
+    }
+    if (discountType === 'FIXED' && numericDiscount > subtotal) {
+      return 'Fixed discount cannot exceed subtotal.';
+    }
+    return '';
+  }, [discountType, numericDiscount, subtotal]);
+
+  const dateError = React.useMemo(() => {
+    if (packageStartDate && packageEndDate && packageEndDate < packageStartDate) {
+      return 'Package End Date cannot be earlier than Package Start Date.';
+    }
+    return '';
+  }, [packageStartDate, packageEndDate]);
+
+  const handleSelectLead = (lead) => {
+    setSelectedLead(lead);
+    setCustomerName(lead.name || '');
+    setCustomerPhone(lead.phone || '');
+    setCustomerEmail(lead.email || '');
+    setLeadQuery(lead.name || '');
+    setLeadDropdownOpen(false);
+  };
+
+  const handleLoadPackage = (plan) => {
+    const price = priceForPlanType(plan, 'MONTHLY');
+    const newRow = {
+      key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      planId: String(plan.id),
+      planName: plan.name,
+      planType: 'MONTHLY',
+      quantity: 1,
+      unitPrice: price,
+    };
+    setItems((prev) => {
+      const hasOnlyBlank = prev.length === 1 && !prev[0].planName.trim() && Number(prev[0].unitPrice) === 0;
+      return hasOnlyBlank ? [newRow] : [...prev, newRow];
+    });
+    if (packageStartDate) {
+      setPackageEndDate(addMonthsIso(packageStartDate, 1));
+    }
+    toast.success(`Added "${plan.name}" to POS items`);
+  };
+
+  const updateRow = (key, patch) => {
+    setItems((prev) =>
+      prev.map((row) => {
+        if (row.key !== key) return row;
+        const next = { ...row, ...patch };
+        if (patch.planId !== undefined) {
+          const found = plans.find((p) => String(p.id) === String(patch.planId));
+          if (found) {
+            next.planName = found.name;
+            next.unitPrice = priceForPlanType(found, next.planType);
+          }
+        } else if (patch.planType !== undefined && next.planId) {
+          const found = plans.find((p) => String(p.id) === String(next.planId));
+          if (found) {
+            next.unitPrice = priceForPlanType(found, patch.planType);
+          }
+        }
+        return next;
+      }),
+    );
+  };
+
+  const removeRow = (key) => {
+    setItems((prev) => (prev.length <= 1 ? [createEmptyRow()] : prev.filter((r) => r.key !== key)));
+  };
+
+  const resetForm = () => {
+    setSelectedLead(null);
+    setLeadQuery('');
+    setCustomerName('');
+    setCustomerPhone('');
+    setCustomerEmail('');
+    setPosDate(todayIso());
+    setPackageStartDate(todayIso());
+    setPackageEndDate(addMonthsIso(todayIso(), 1));
+    setItems([createEmptyRow()]);
+    setDiscountType('PERCENTAGE');
+    setDiscountValue('0');
+    setNotes('');
+    setIdempotencyKey(`pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    if (!selectedLead?.id) {
+      toast.error('Please search and select an eligible lead (DETAILS_SENT or later).');
+      return;
+    }
+    if (!customerName.trim()) {
+      toast.error('Customer Name is required.');
+      return;
+    }
+    if (!posDate) {
+      toast.error('POS Date is required.');
+      return;
+    }
+    if (dateError) {
+      toast.error(dateError);
+      return;
+    }
+    if (discountError) {
+      toast.error(discountError);
+      return;
+    }
+
+    const validItems = items.filter((r) => r.planName.trim());
+    if (validItems.length === 0) {
+      toast.error('Please add at least one item row with a Plan Name.');
+      return;
+    }
+    for (let i = 0; i < validItems.length; i++) {
+      if (!Number.isInteger(Number(validItems[i].quantity)) || Number(validItems[i].quantity) <= 0) {
+        toast.error(`Row ${i + 1}: Quantity must be at least 1.`);
+        return;
+      }
+      if (Number(validItems[i].unitPrice) < 0 || Number.isNaN(Number(validItems[i].unitPrice))) {
+        toast.error(`Row ${i + 1}: Unit Price must be 0 or greater.`);
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      const created = await createPosProposal({
+        leadId: selectedLead.id,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim() || undefined,
+        customerEmail: customerEmail.trim() || undefined,
+        posDate,
+        packageStartDate: packageStartDate || undefined,
+        packageEndDate: packageEndDate || undefined,
+        discountType,
+        discountValue: numericDiscount,
+        notes: notes.trim() || undefined,
+        idempotencyKey,
+        items: validItems.map((r) => ({
+          planId: r.planId ? Number(r.planId) : null,
+          planName: r.planName.trim(),
+          planType: r.planType,
+          quantity: Number(r.quantity),
+          unitPrice: round2(r.unitPrice),
+        })),
+      });
+
+      toast.success(`Proposal ${created?.proposalNumber || ''} created successfully`);
+      if (created?.id) {
+        router.push(`/admin/master/point-of-sale/${created.id}`);
+      } else {
+        resetForm();
+      }
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5 p-3 sm:p-5 md:p-6">
+      <form
+        onSubmit={handleSubmit}
+        className="overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-sm"
+      >
+        {/* A. Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-100 bg-gradient-to-r from-[#16A34A] to-[#22C55E] px-4 py-4 text-white sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/20">
+              <Plus className="size-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-extrabold tracking-wide sm:text-xl">POINT OF SALE</h1>
+              <p className="text-xs text-emerald-50 sm:text-sm">Fill in the details below</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={resetForm}
+              title="Reset / Close"
+              className="inline-flex size-9 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
+            >
+              <X className="size-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-6 p-4 sm:p-6">
+          {/* B. Load from Package */}
+          <div className="overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/40">
+            <button
+              type="button"
+              onClick={() => setPackageOpen((o) => !o)}
+              className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-emerald-50"
+            >
+              <div className="flex items-center gap-2.5">
+                <Package className="size-4 text-[#16A34A]" />
+                <span className="text-sm font-bold text-slate-800">Load from Package</span>
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-[#15803D]">
+                  {plans.length} Plans
+                </span>
+              </div>
+              {packageOpen ? (
+                <ChevronUp className="size-4 text-slate-500" />
+              ) : (
+                <ChevronDown className="size-4 text-slate-500" />
+              )}
+            </button>
+
+            {packageOpen ? (
+              <div className="border-t border-emerald-100 bg-white p-4">
+                {plansLoading ? (
+                  <p className="text-sm text-slate-500">Loading active subscription plans...</p>
+                ) : plans.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    No active subscription plans found. Create plans under Master → Subscription Plans.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {plans.map((plan) => (
+                      <div
+                        key={plan.id}
+                        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 transition hover:border-emerald-300 hover:bg-emerald-50/30"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="font-bold text-slate-900">{plan.name}</h3>
+                            <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#15803D]">
+                              {plan.code}
+                            </span>
+                          </div>
+                          <div className="mt-2 space-y-1 text-xs text-slate-600">
+                            <div>Monthly: <span className="font-semibold text-slate-900">{formatInr(plan.monthlyPrice)}</span></div>
+                            <div>Quarterly: <span className="font-semibold text-slate-900">{formatInr(plan.quarterlyPrice)}</span></div>
+                            <div>Yearly: <span className="font-semibold text-slate-900">{formatInr(plan.yearlyPrice)}</span></div>
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          onClick={() => handleLoadPackage(plan)}
+                          className="mt-3 h-8 w-full rounded-lg bg-[#16A34A] text-xs font-semibold text-white hover:bg-[#15803D]"
+                        >
+                          <Plus className="mr-1 size-3.5" />
+                          Load Package
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
+
+          {/* C & D. Customer Selection & Date Information */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Customer Selection */}
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                <User className="size-4 text-[#16A34A]" />
+                <span>Customer Selection (Eligible Leads: DETAILS_SENT+)</span>
+              </div>
+
+              <div ref={leadBoxRef} className="relative">
+                <Label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Search Lead / Customer <span className="text-rose-600">*</span>
+                </Label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    value={leadQuery}
+                    onFocus={() => setLeadDropdownOpen(true)}
+                    onChange={(e) => {
+                      setLeadQuery(e.target.value);
+                      setLeadDropdownOpen(true);
+                    }}
+                    placeholder="Search by name, mobile, or email..."
+                    className="h-10 rounded-xl border-slate-200 bg-white pl-9"
+                  />
+                </div>
+
+                {leadDropdownOpen ? (
+                  <div className="absolute z-30 mt-1.5 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                    {leadsLoading ? (
+                      <div className="p-3 text-xs text-slate-500">Searching eligible leads...</div>
+                    ) : leads.length === 0 ? (
+                      <div className="p-3 text-xs text-slate-500">
+                        No eligible leads found at DETAILS_SENT stage or later.
+                      </div>
+                    ) : (
+                      leads.map((lead) => (
+                        <button
+                          key={lead.id}
+                          type="button"
+                          onClick={() => handleSelectLead(lead)}
+                          className="flex w-full flex-col gap-0.5 border-b border-slate-100 px-3.5 py-2.5 text-left transition last:border-b-0 hover:bg-emerald-50"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-slate-900">{lead.name}</span>
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+                              {lead.stageName || lead.stageKey}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                            {lead.phone ? (
+                              <span className="inline-flex items-center gap-1">
+                                <Phone className="size-3" /> {lead.phone}
+                              </span>
+                            ) : null}
+                            {lead.email ? (
+                              <span className="inline-flex items-center gap-1">
+                                <Mail className="size-3" /> {lead.email}
+                              </span>
+                            ) : null}
+                            {lead.linkedCustomerId ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                <CheckCircle2 className="size-3" /> Converted Customer #{lead.linkedCustomerId}
+                              </span>
+                            ) : null}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <Label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Customer Name <span className="text-rose-600">*</span>
+                  </Label>
+                  <Input
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Customer Name"
+                    className="h-10 rounded-xl border-slate-200 bg-white"
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-slate-700">Mobile Number</Label>
+                  <Input
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="Mobile Number"
+                    className="h-10 rounded-xl border-slate-200 bg-white"
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-slate-700">Email (Optional)</Label>
+                  <Input
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="Email address"
+                    className="h-10 rounded-xl border-slate-200 bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Date Information */}
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                <Calendar className="size-4 text-[#16A34A]" />
+                <span>Date Information</span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <Label className="mb-1 block text-xs font-semibold text-slate-700">
+                    POS Date <span className="text-rose-600">*</span>
+                  </Label>
+                  <Input
+                    type="date"
+                    value={posDate}
+                    onChange={(e) => setPosDate(e.target.value)}
+                    className="h-10 rounded-xl border-slate-200 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Package Start Date
+                  </Label>
+                  <Input
+                    type="date"
+                    value={packageStartDate}
+                    onChange={(e) => setPackageStartDate(e.target.value)}
+                    className="h-10 rounded-xl border-slate-200 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Package End Date
+                  </Label>
+                  <Input
+                    type="date"
+                    value={packageEndDate}
+                    onChange={(e) => setPackageEndDate(e.target.value)}
+                    className="h-10 rounded-xl border-slate-200 bg-white"
+                  />
+                </div>
+              </div>
+
+              {dateError ? (
+                <p className="text-xs font-semibold text-rose-600">{dateError}</p>
+              ) : null}
+            </div>
+          </div>
+
+          {/* E. Items Table */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                <ShoppingCart className="size-4 text-[#16A34A]" />
+                <span>Items</span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setItems((prev) => [...prev, createEmptyRow()])}
+                className="h-9 rounded-xl border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-[#15803D] hover:bg-emerald-100"
+              >
+                <Plus className="mr-1.5 size-3.5" />
+                Add Row
+              </Button>
+            </div>
+
+            {/* Desktop / Tablet Table */}
+            <div className="hidden overflow-x-auto rounded-xl border border-slate-200 md:block">
+              <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-emerald-50/70 text-xs font-bold uppercase text-slate-600">
+                    <th className="px-3 py-3">Plan Name</th>
+                    <th className="w-24 px-3 py-3">Qty</th>
+                    <th className="w-36 px-3 py-3">Plan Type</th>
+                    <th className="w-36 px-3 py-3">Unit Price (₹)</th>
+                    <th className="w-36 px-3 py-3 text-right">Total</th>
+                    <th className="w-16 px-3 py-3 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {items.map((row) => {
+                    const rowTotal = round2(Number(row.quantity || 0) * Number(row.unitPrice || 0));
+                    return (
+                      <tr key={row.key} className="bg-white">
+                        <td className="px-3 py-2.5">
+                          <select
+                            value={row.planId}
+                            onChange={(e) => updateRow(row.key, { planId: e.target.value })}
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-800"
+                          >
+                            <option value="">Select plan or enter custom below</option>
+                            {plans.map((p) => (
+                              <option key={p.id} value={String(p.id)}>
+                                {p.name} ({p.code})
+                              </option>
+                            ))}
+                          </select>
+                          {!row.planId ? (
+                            <Input
+                              value={row.planName}
+                              onChange={(e) => updateRow(row.key, { planName: e.target.value })}
+                              placeholder="Custom plan / service name"
+                              className="mt-1.5 h-8 rounded-lg border-slate-200 text-xs"
+                            />
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Input
+                            type="number"
+                            min={1}
+                            value={row.quantity}
+                            onChange={(e) =>
+                              updateRow(row.key, { quantity: Math.max(1, parseInt(e.target.value || '1', 10) || 1) })
+                            }
+                            className="h-9 rounded-lg border-slate-200"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <select
+                            value={row.planType}
+                            onChange={(e) => updateRow(row.key, { planType: e.target.value })}
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-800"
+                          >
+                            {PLAN_TYPES.map((t) => (
+                              <option key={t.value} value={t.value}>
+                                {t.label}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={row.unitPrice}
+                            onChange={(e) =>
+                              updateRow(row.key, { unitPrice: Math.max(0, Number(e.target.value) || 0) })
+                            }
+                            className="h-9 rounded-lg border-slate-200"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-semibold text-slate-900">
+                          {formatInr(rowTotal)}
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => removeRow(row.key)}
+                            className="inline-flex size-8 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50"
+                            title="Remove row"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Cards */}
+            <div className="space-y-3 md:hidden">
+              {items.map((row, idx) => {
+                const rowTotal = round2(Number(row.quantity || 0) * Number(row.unitPrice || 0));
+                return (
+                  <div key={row.key} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-600">Item #{idx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeRow(row.key)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600"
+                      >
+                        <Trash2 className="size-3.5" /> Remove
+                      </button>
+                    </div>
+                    <div>
+                      <Label className="mb-1 block text-xs font-semibold text-slate-600">Plan Name</Label>
+                      <select
+                        value={row.planId}
+                        onChange={(e) => updateRow(row.key, { planId: e.target.value })}
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                      >
+                        <option value="">Select plan or custom</option>
+                        {plans.map((p) => (
+                          <option key={p.id} value={String(p.id)}>
+                            {p.name} ({p.code})
+                          </option>
+                        ))}
+                      </select>
+                      {!row.planId ? (
+                        <Input
+                          value={row.planName}
+                          onChange={(e) => updateRow(row.key, { planName: e.target.value })}
+                          placeholder="Custom plan / service name"
+                          className="mt-2 h-9 rounded-xl border-slate-200 bg-white text-sm"
+                        />
+                      ) : null}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <Label className="mb-1 block text-xs font-semibold text-slate-600">Qty</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={row.quantity}
+                          onChange={(e) =>
+                            updateRow(row.key, { quantity: Math.max(1, parseInt(e.target.value || '1', 10) || 1) })
+                          }
+                          className="h-9 rounded-xl border-slate-200 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <Label className="mb-1 block text-xs font-semibold text-slate-600">Plan Type</Label>
+                        <select
+                          value={row.planType}
+                          onChange={(e) => updateRow(row.key, { planType: e.target.value })}
+                          className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm"
+                        >
+                          {PLAN_TYPES.map((t) => (
+                            <option key={t.value} value={t.value}>
+                              {t.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 items-end gap-2.5">
+                      <div>
+                        <Label className="mb-1 block text-xs font-semibold text-slate-600">Unit Price (₹)</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={row.unitPrice}
+                          onChange={(e) =>
+                            updateRow(row.key, { unitPrice: Math.max(0, Number(e.target.value) || 0) })
+                          }
+                          className="h-9 rounded-xl border-slate-200 bg-white"
+                        />
+                      </div>
+                      <div className="rounded-xl bg-emerald-50 px-3 py-2 text-right">
+                        <div className="text-[11px] font-semibold text-slate-500">Total</div>
+                        <div className="text-sm font-bold text-[#15803D]">{formatInr(rowTotal)}</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* F & G. Notes + Discount & Net Total */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* G. Notes */}
+            <div className="lg:col-span-7">
+              <Label className="mb-1.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-700">
+                <FileText className="size-4 text-[#16A34A]" />
+                Notes (Optional)
+              </Label>
+              <textarea
+                rows={4}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Enter additional proposal or sale information..."
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 outline-none focus:border-[#16A34A]"
+              />
+            </div>
+
+            {/* F. Discount & Total */}
+            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 lg:col-span-5">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-slate-600">Subtotal</span>
+                <span className="font-bold text-slate-900">{formatInr(subtotal)}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-slate-600">Discount Type</Label>
+                  <select
+                    value={discountType}
+                    onChange={(e) => setDiscountType(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
+                  >
+                    <option value="PERCENTAGE">Percentage (%)</option>
+                    <option value="FIXED">Fixed Amount (₹)</option>
+                  </select>
+                </div>
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-slate-600">
+                    Discount ({discountType === 'PERCENTAGE' ? '%' : '₹'})
+                  </Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(e.target.value)}
+                    className="h-9 rounded-lg border-slate-200 bg-white"
+                  />
+                </div>
+              </div>
+
+              {discountError ? (
+                <p className="text-xs font-semibold text-rose-600">{discountError}</p>
+              ) : null}
+
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-slate-600">Discount Amount</span>
+                <span className="font-semibold text-rose-600">- {formatInr(discountAmount)}</span>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-emerald-200 pt-3">
+                <span className="flex items-center gap-1 text-base font-extrabold text-slate-900">
+                  <IndianRupee className="size-4 text-[#16A34A]" />
+                  Net Total
+                </span>
+                <span className="text-xl font-extrabold text-[#15803D]">{formatInr(netTotal)}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* H. Actions */}
+          <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <Link
+              href="/admin/crm/proposals"
+              className="text-center text-xs font-semibold text-[#15803D] hover:underline sm:text-left"
+            >
+              View CRM Proposal History →
+            </Link>
+
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submitting}
+                onClick={resetForm}
+                className="h-10 rounded-xl border-slate-200 px-5 text-sm font-semibold text-slate-700"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={submitting || Boolean(discountError) || Boolean(dateError)}
+                className="h-10 rounded-xl bg-[#16A34A] px-6 text-sm font-bold text-white hover:bg-[#15803D] disabled:opacity-50"
+              >
+                {submitting ? 'Creating Proposal...' : 'Create Proposal'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
