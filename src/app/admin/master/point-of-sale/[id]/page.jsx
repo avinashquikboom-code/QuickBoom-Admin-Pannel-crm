@@ -3,8 +3,9 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Calendar, CheckCircle2, FileText, Mail, Phone, User } from 'lucide-react';
+import { ArrowLeft, Calendar, CheckCircle2, FileText, Mail, Phone, ShoppingCart, User } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { PageTitleCard } from '@/components/common/PageTitleCard';
 import { getPosProposalById } from '@/modules/pos/pos-api';
 import { crmError } from '@/modules/crm/crm-api';
 
@@ -70,26 +71,21 @@ export default function PosProposalDetailsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl font-extrabold text-slate-900">{proposal.proposalNumber}</h1>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-[#15803D]">
-              <CheckCircle2 className="size-3.5" /> {proposal.status}
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Created on {formatDate(proposal.createdAt)} • Proposal only (no payment or subscription activated yet)
-          </p>
-        </div>
-
-        <Link href="/admin/master/point-of-sale">
-          <Button className="rounded-xl bg-[#16A34A] text-white hover:bg-[#15803D]">
-            <ArrowLeft className="mr-2 size-4" /> New POS Proposal
-          </Button>
-        </Link>
-      </div>
+    <div className="space-y-6">
+      <PageTitleCard
+        moduleName="MASTER MANAGEMENT"
+        title={proposal.proposalNumber}
+        description={`Created on ${formatDate(proposal.createdAt)} • Proposal only (no payment or subscription activated yet)`}
+        icon={ShoppingCart}
+        badge={proposal.status}
+        actions={
+          <Link href="/admin/master/point-of-sale">
+            <Button className="rounded-xl bg-[#16A34A] text-white hover:bg-[#15803D]">
+              <ArrowLeft className="mr-2 size-4" /> New POS Proposal
+            </Button>
+          </Link>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

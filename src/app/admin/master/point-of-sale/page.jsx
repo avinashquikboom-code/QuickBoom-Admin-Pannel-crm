@@ -23,6 +23,7 @@ import {
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { Label } from '@/components/common/Label';
+import { PageTitleCard } from '@/components/common/PageTitleCard';
 import { toast } from '@/hooks/use-toast';
 import { crmError } from '@/modules/crm/crm-api';
 import {
@@ -349,20 +350,42 @@ export default function PointOfSalePage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-3 sm:p-5 md:p-6">
+    <div className="space-y-6">
+      <PageTitleCard
+        moduleName="MASTER MANAGEMENT"
+        title="Point of Sale"
+        description="Select an eligible CRM lead (DETAILS_SENT or later), load subscription packages, and generate a commercial proposal."
+        icon={ShoppingCart}
+        badge="POS"
+        actions={
+          <Link href="/admin/crm/proposals">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 rounded-xl border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
+            >
+              <FileText className="mr-2 size-4 text-[#16A34A]" />
+              Proposal History
+            </Button>
+          </Link>
+        }
+      />
+
       <form
         onSubmit={handleSubmit}
-        className="overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-sm"
+        className="overflow-hidden rounded-2xl border border-[#E2E8E5] bg-white shadow-xs"
       >
         {/* A. Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-100 bg-gradient-to-r from-[#16A34A] to-[#22C55E] px-4 py-4 text-white sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#F8FAF9] px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/20">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-[#15803D]">
               <Plus className="size-5" />
             </div>
             <div>
-              <h1 className="text-lg font-extrabold tracking-wide sm:text-xl">POINT OF SALE</h1>
-              <p className="text-xs text-emerald-50 sm:text-sm">Fill in the details below</p>
+              <h2 className="text-base font-extrabold tracking-wide text-slate-900 sm:text-lg">
+                POINT OF SALE
+              </h2>
+              <p className="text-xs text-slate-500 sm:text-sm">Fill in the details below</p>
             </div>
           </div>
 
@@ -371,9 +394,9 @@ export default function PointOfSalePage() {
               type="button"
               onClick={resetForm}
               title="Reset / Close"
-              className="inline-flex size-9 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
+              className="inline-flex size-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
             >
-              <X className="size-5" />
+              <X className="size-4" />
             </button>
           </div>
         </div>

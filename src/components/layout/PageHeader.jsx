@@ -4,6 +4,7 @@ import * as React from 'react';
 import { usePathname } from 'next/navigation';
 import {
     faLayerGroup,
+    faCartShopping,
     faIdBadge,
     faUsers,
     faCalendar,
@@ -61,6 +62,7 @@ const routeRegistry = {
     'activity-types': { category: 'MASTER MANAGEMENT', title: 'Activity Types', icon: faChartBar },
     'task-status': { category: 'MASTER MANAGEMENT', title: 'Task Status', icon: faListCheck },
     'subscription-plans': { category: 'MASTER MANAGEMENT', title: 'Subscription Plans', icon: faLayerGroup },
+    'point-of-sale': { category: 'MASTER MANAGEMENT', title: 'Point of Sale', icon: faCartShopping },
     'expense-categories': { category: 'MASTER MANAGEMENT', title: 'Expense Categories', icon: faTags },
     'loan-types': { category: 'MASTER MANAGEMENT', title: 'Loan Types', icon: faMoneyBill },
     'payment-methods': { category: 'MASTER MANAGEMENT', title: 'Payment Methods', icon: faCreditCard },
