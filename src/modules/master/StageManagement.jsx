@@ -41,7 +41,7 @@ import {
 } from '@/components/common/Select';
 import { toast } from '@/hooks/use-toast';
 import api from '../../../lib/api';
-import { bulkDealStages, crmError, loadDealStage, loadDealStages, loadLeadStage, loadLeadStages, reassignDealStage, reassignLeadStage, removeDealStage, removeLeadStage, saveDealStage, saveLeadStage } from '@/modules/crm/crm-api';
+import { bulkDealStages, crmError, loadDealStage, loadDealStages, loadLeadStage, loadLeadStages, loadStageVariableFields, reassignDealStage, reassignLeadStage, removeDealStage, removeLeadStage, saveDealStage, saveLeadStage } from '@/modules/crm/crm-api';
 import { envelope, rowsOf } from '@/modules/templates/template-shared';
 
 const STAGE_EMAIL_SAMPLE_VARS = {
@@ -58,6 +58,16 @@ const STAGE_EMAIL_SAMPLE_VARS = {
   phone: '919876543210',
   currentDate: '15/01/2025',
   currentTime: '10:30 AM',
+  proposal_number: 'POS-20261206-4255',
+  customer_name: 'Sample Lead',
+  proposal_date: '06 Dec 2026',
+  package_name: 'QB Growth Plan',
+  package_start_date: '07 Dec 2026',
+  package_end_date: '06 Jan 2027',
+  subtotal: '₹15,000.00',
+  discount: '₹1,500.00',
+  net_total: '₹13,500.00',
+  valid_until: '13 Dec 2026',
 };
 
 const STAGE_WHATSAPP_SAMPLE_VARS = {
@@ -71,6 +81,16 @@ const STAGE_WHATSAPP_SAMPLE_VARS = {
   assignedEmployeeName: 'CRM Executive',
   assignedEmployeePhone: '919876543210',
   stage: 'Current stage',
+  proposal_number: 'POS-20261206-4255',
+  customer_name: 'Sample Lead',
+  proposal_date: '06 Dec 2026',
+  package_name: 'QB Growth Plan',
+  package_start_date: '07 Dec 2026',
+  package_end_date: '06 Jan 2027',
+  subtotal: '₹15,000.00',
+  discount: '₹1,500.00',
+  net_total: '₹13,500.00',
+  valid_until: '13 Dec 2026',
 };
 
 const emptyForm = {
@@ -122,6 +142,7 @@ export function StageManagement() {
   const [validationError, setValidationError] = React.useState('');
   const [emailTemplates, setEmailTemplates] = React.useState([]);
   const [metaTemplates, setMetaTemplates] = React.useState([]);
+  const [variableFields, setVariableFields] = React.useState(null);
   const [emailPreview, setEmailPreview] = React.useState(null);
   const [emailPreviewLoading, setEmailPreviewLoading] = React.useState(false);
   const [emailTestSending, setEmailTestSending] = React.useState(false);
@@ -132,10 +153,14 @@ export function StageManagement() {
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [leadStages, dealStages] = await Promise.all([
+      const [leadStages, dealStages, registeredFields] = await Promise.all([
         loadLeadStages().catch(() => []),
         loadDealStages(false).then((result) => (result.stages || []).map((stage) => ({ ...stage, type: 'Deal' }))).catch(() => []),
+        loadStageVariableFields().catch(() => null),
       ]);
+      if (registeredFields && (registeredFields.whatsapp || registeredFields.email)) {
+        setVariableFields(registeredFields);
+      }
       const rows = [...leadStages, ...dealStages];
       setStages(rows);
       setSelected((current) => current.filter((key) => rows.some((stage) => keyOf(stage) === key)));
@@ -1197,7 +1222,7 @@ export function StageManagement() {
               {form.whatsappTemplateId && waTemplateUnusable(selectedMetaTemplate) ? (
                 <p className="text-xs text-rose-600">The mapped template is not approved on Meta (local placeholder or unapproved). Select a Meta-synced APPROVED template and save, or run Meta Templates → Sync.</p>
               ) : null}
-              <VariableMapping template={selectedMetaTemplate} kind="whatsapp" value={form.whatsappVariableMappingJson} disabled={viewing} onChange={(value) => setForm({ ...form, whatsappVariableMappingJson: value })} />
+              <VariableMapping template={selectedMetaTemplate} kind="whatsapp" value={form.whatsappVariableMappingJson} disabled={viewing} fieldRegistry={variableFields} onChange={(value) => setForm({ ...form, whatsappVariableMappingJson: value })} />
               <p className="text-xs text-[#718078]">When a lead enters this stage, the approved template is sent with mapped lead fields. Details Send also triggers the Send Details package when configured.</p>
               {!viewing && (
                 <div className="flex flex-wrap gap-2 pt-1">
