@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { toast } from '@/hooks/use-toast';
 import {
   downloadPosProposalPdf,
+  fetchPosProposalPdfBlob,
   getPosProposalById,
   getPosProposalDeliveryStatus,
   sendPosProposal,
@@ -70,8 +71,11 @@ export default function PosProposalDetailsPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
 
-  // PDF Download
+  // PDF Download & Preview
   const [downloading, setDownloading] = React.useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = React.useState('');
+  const [pdfPreviewLoading, setPdfPreviewLoading] = React.useState(false);
+  const [pdfPreviewError, setPdfPreviewError] = React.useState('');
 
   // Send Proposal Dialog
   const [sendOpen, setSendOpen] = React.useState(false);
@@ -100,6 +104,34 @@ export default function PosProposalDetailsPage() {
   React.useEffect(() => {
     loadProposalAndStatus();
   }, [loadProposalAndStatus]);
+
+  const loadPdfPreview = React.useCallback(async () => {
+    if (!id) return;
+    setPdfPreviewLoading(true);
+    setPdfPreviewError('');
+    try {
+      const blob = await fetchPosProposalPdfBlob(id);
+      const nextUrl = window.URL.createObjectURL(blob);
+      setPdfPreviewUrl((prev) => {
+        if (prev) window.URL.revokeObjectURL(prev);
+        return nextUrl;
+      });
+    } catch (err) {
+      setPdfPreviewError(crmError(err));
+    } finally {
+      setPdfPreviewLoading(false);
+    }
+  }, [id]);
+
+  React.useEffect(() => {
+    loadPdfPreview();
+    return () => {
+      setPdfPreviewUrl((prev) => {
+        if (prev) window.URL.revokeObjectURL(prev);
+        return '';
+      });
+    };
+  }, [loadPdfPreview]);
 
   const handleDownloadPdf = async () => {
     if (!proposal || downloading) return;
@@ -426,6 +458,63 @@ export default function PosProposalDetailsPage() {
               <span>{formatInr(proposal.netTotal)}</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* PDF Preview */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+            <FileText className="size-4 text-[#16A34A]" />
+            <span>Proposal PDF Preview ({pdfFilename})</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={loadPdfPreview}
+              disabled={pdfPreviewLoading}
+              className="h-8 rounded-lg border-slate-200 px-2.5 text-xs font-semibold"
+            >
+              <RefreshCw className={`mr-1.5 size-3.5 ${pdfPreviewLoading ? 'animate-spin' : ''}`} />
+              Reload Preview
+            </Button>
+            <Button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={downloading}
+              className="h-8 rounded-lg bg-[#16A34A] px-3 text-xs font-semibold text-white hover:bg-[#15803D]"
+            >
+              <Download className="mr-1.5 size-3.5" />
+              Download PDF
+            </Button>
+          </div>
+        </div>
+
+        <div className="p-4">
+          {pdfPreviewLoading ? (
+            <div className="flex h-64 items-center justify-center text-sm text-slate-500">
+              Generating PDF preview...
+            </div>
+          ) : pdfPreviewError ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-rose-200 bg-rose-50 p-6 text-center">
+              <AlertTriangle className="size-8 text-rose-500" />
+              <p className="mt-2 text-sm font-semibold text-rose-700">{pdfPreviewError}</p>
+              <Button
+                type="button"
+                onClick={loadPdfPreview}
+                className="mt-3 rounded-xl bg-[#16A34A] text-white hover:bg-[#15803D]"
+              >
+                Retry Preview
+              </Button>
+            </div>
+          ) : pdfPreviewUrl ? (
+            <iframe
+              src={pdfPreviewUrl}
+              title={`Preview ${pdfFilename}`}
+              className="h-[520px] w-full rounded-xl border border-slate-200 md:h-[680px]"
+            />
+          ) : null}
         </div>
       </div>
 

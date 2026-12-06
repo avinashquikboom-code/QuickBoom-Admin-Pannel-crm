@@ -48,11 +48,29 @@ export const sendPosProposal = (id, payload) =>
 export const getPosProposalDeliveryStatus = (id) =>
   api.get(`/admin/pos/proposals/${id}/delivery-status`).then(unwrap);
 
-export const downloadPosProposalPdf = async (id, filename) => {
+export const fetchPosProposalPdfBlob = async (id) => {
   const res = await api.get(`/admin/pos/proposals/${id}/pdf`, {
     responseType: 'blob',
   });
-  const blob = new Blob([res.data], { type: 'application/pdf' });
+  const candidate = res instanceof Blob ? res : res?.data;
+  if (!(candidate instanceof Blob) || candidate.size === 0) {
+    throw new Error('Failed to load PDF document: empty response.');
+  }
+  const header = await candidate.slice(0, 5).text();
+  if (header !== '%PDF-') {
+    const rawText = await candidate.text().catch(() => '');
+    try {
+      const parsed = JSON.parse(rawText);
+      throw new Error(parsed?.message || 'Server did not return a valid PDF document.');
+    } catch {
+      throw new Error('Server did not return a valid PDF document.');
+    }
+  }
+  return new Blob([candidate], { type: 'application/pdf' });
+};
+
+export const downloadPosProposalPdf = async (id, filename) => {
+  const blob = await fetchPosProposalPdfBlob(id);
   const url = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -60,5 +78,5 @@ export const downloadPosProposalPdf = async (id, filename) => {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.URL.revokeObjectURL(url);
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 };
