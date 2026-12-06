@@ -591,15 +591,28 @@ export default function PosProposalDetailsPage() {
                       <div className="flex items-center gap-1.5">
                         <StatusPill status={rec.status} />
                         {rec.status === 'FAILED' ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={sending}
-                            onClick={() => handleRetryRecipient('WHATSAPP', rec.recipient)}
-                            className="h-7 rounded-md border-emerald-200 bg-emerald-50 px-2 text-[11px] font-semibold text-[#15803D]"
-                          >
-                            Retry
-                          </Button>
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={sending}
+                              onClick={() => handleRetryRecipient('WHATSAPP', rec.recipient)}
+                              className="h-7 rounded-md border-emerald-200 bg-emerald-50 px-2 text-[11px] font-semibold text-[#15803D]"
+                            >
+                              Retry
+                            </Button>
+                            {rec.recipient !== primaryPhone ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={savingRecipients || sending}
+                                onClick={() => handleRemovePhone(rec.recipient)}
+                                className="h-7 rounded-md border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                              >
+                                Remove
+                              </Button>
+                            ) : null}
+                          </>
                         ) : null}
                       </div>
                     </div>
