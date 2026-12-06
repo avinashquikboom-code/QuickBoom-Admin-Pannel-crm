@@ -1,45 +1,74 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
+  Copy,
+  Download,
   Eye,
   FileText,
   IndianRupee,
   Mail,
+  MessageSquare,
+  MoreVertical,
   Package,
   Phone,
   Plus,
-  RefreshCw,
+  RotateCcw,
   Search,
+  Send,
   ShoppingCart,
   Trash2,
   User,
+  XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { Label } from '@/components/common/Label';
 import { PageTitleCard } from '@/components/common/PageTitleCard';
 import { FormDrawer } from '@/components/common/drawers/FormDrawer';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { toast } from '@/hooks/use-toast';
 import { crmError } from '@/modules/crm/crm-api';
 import {
   createPosProposal,
+  deletePosProposal,
+  downloadPosProposalPdf,
+  duplicatePosProposal,
   fetchPosEligibleLeads,
   fetchPosPlans,
+  getPosProposalSummary,
   listPosProposals,
+  sendPosProposal,
 } from '@/modules/pos/pos-api';
 
 const PLAN_TYPES = [
-  { value: 'MONTHLY', label: 'Monthly', months: 1 },
-  { value: 'QUARTERLY', label: 'Quarterly', months: 3 },
-  { value: 'YEARLY', label: 'Yearly', months: 12 },
+  { value: 'MONTHLY', label: 'Monthly' },
+  { value: 'QUARTERLY', label: 'Quarterly' },
+  { value: 'YEARLY', label: 'Yearly' },
 ];
+
+const STATUS_BADGE = {
+  DRAFT: 'border-slate-200 bg-slate-100 text-slate-700',
+  PENDING: 'border-amber-200 bg-amber-50 text-amber-700',
+  SENT: 'border-emerald-200 bg-emerald-50 text-[#15803D]',
+  ACCEPTED: 'border-emerald-300 bg-emerald-100 text-emerald-800',
+  REJECTED: 'border-rose-200 bg-rose-50 text-rose-700',
+  EXPIRED: 'border-orange-200 bg-orange-50 text-orange-700',
+  CANCELLED: 'border-slate-200 bg-slate-100 text-slate-500',
+};
 
 function round2(v) {
   return Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
@@ -59,6 +88,20 @@ function formatDate(v) {
   return Number.isNaN(d.getTime())
     ? '—'
     : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function formatDateTime(v) {
+  if (!v) return '—';
+  const d = new Date(v);
+  return Number.isNaN(d.getTime())
+    ? '—'
+    : d.toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
 }
 
 function todayIso() {
@@ -91,8 +134,26 @@ function createEmptyRow() {
   };
 }
 
+function ProposalStatusBadge({ status }) {
+  const upper = String(status || 'DRAFT').toUpperCase();
+  const cls = STATUS_BADGE[upper] || STATUS_BADGE.DRAFT;
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${cls}`}>
+      {upper}
+    </span>
+  );
+}
+
 export default function PointOfSalePage() {
-  const router = useRouter();
+  // Summary Cards State
+  const [summary, setSummary] = React.useState({
+    total: 0,
+    sent: 0,
+    pending: 0,
+    accepted: 0,
+    rejected: 0,
+  });
+  const [summaryLoading, setSummaryLoading] = React.useState(true);
 
   // Proposals List State
   const [proposals, setProposals] = React.useState([]);
@@ -100,20 +161,31 @@ export default function PointOfSalePage() {
   const [proposalsError, setProposalsError] = React.useState('');
   const [searchInput, setSearchInput] = React.useState('');
   const [search, setSearch] = React.useState('');
+  const [statusFilter, setStatusFilter] = React.useState('ALL');
+  const [fromDate, setFromDate] = React.useState('');
+  const [toDate, setToDate] = React.useState('');
   const [page, setPage] = React.useState(1);
+  const [limit] = React.useState(15);
   const [totalPages, setTotalPages] = React.useState(1);
   const [total, setTotal] = React.useState(0);
+  const [selectedIds, setSelectedIds] = React.useState([]);
 
-  // Right-side Drawer State
+  // Row Actions State
+  const [downloadingId, setDownloadingId] = React.useState(null);
+  const [sendTarget, setSendTarget] = React.useState(null);
+  const [sendWhatsapp, setSendWhatsapp] = React.useState(true);
+  const [sendEmail, setSendEmail] = React.useState(true);
+  const [sending, setSending] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState(null);
+  const [deleting, setDeleting] = React.useState(false);
+
+  // Create New Proposal Drawer State
   const [drawerOpen, setDrawerOpen] = React.useState(false);
-
-  // Plans & Load from Package
   const [plans, setPlans] = React.useState([]);
   const [plansLoading, setPlansLoading] = React.useState(true);
   const [plansError, setPlansError] = React.useState('');
   const [packageOpen, setPackageOpen] = React.useState(false);
 
-  // Lead Autocomplete
   const [leadQuery, setLeadQuery] = React.useState('');
   const [leads, setLeads] = React.useState([]);
   const [leadsLoading, setLeadsLoading] = React.useState(false);
@@ -121,29 +193,40 @@ export default function PointOfSalePage() {
   const [selectedLead, setSelectedLead] = React.useState(null);
   const leadBoxRef = React.useRef(null);
 
-  // Customer Details
   const [customerName, setCustomerName] = React.useState('');
   const [customerPhone, setCustomerPhone] = React.useState('');
   const [customerEmail, setCustomerEmail] = React.useState('');
-
-  // Dates
   const [posDate, setPosDate] = React.useState(todayIso);
   const [packageStartDate, setPackageStartDate] = React.useState(todayIso);
   const [packageEndDate, setPackageEndDate] = React.useState(() => addMonthsIso(todayIso(), 1));
-
-  // Items
   const [items, setItems] = React.useState([createEmptyRow()]);
-
-  // Discount & Notes
   const [discountType, setDiscountType] = React.useState('PERCENTAGE');
   const [discountValue, setDiscountValue] = React.useState('0');
   const [notes, setNotes] = React.useState('');
-
-  // Submission & Idempotency
   const [submitting, setSubmitting] = React.useState(false);
   const [idempotencyKey, setIdempotencyKey] = React.useState(
     () => `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
+
+  const loadSummary = React.useCallback(async () => {
+    setSummaryLoading(true);
+    try {
+      const data = await getPosProposalSummary();
+      if (data) {
+        setSummary({
+          total: Number(data.total ?? 0),
+          sent: Number(data.sent ?? 0),
+          pending: Number(data.pending ?? 0),
+          accepted: Number(data.accepted ?? 0),
+          rejected: Number(data.rejected ?? 0),
+        });
+      }
+    } catch {
+      // Keep previous counts on transient summary failure
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
 
   const loadProposalsList = React.useCallback(async () => {
     setProposalsLoading(true);
@@ -151,20 +234,33 @@ export default function PointOfSalePage() {
     try {
       const res = await listPosProposals({
         page,
-        limit: 15,
+        limit,
         search: search || undefined,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
       });
       const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
       setProposals(list);
       setTotal(Number(res?.total ?? list.length));
       setTotalPages(Math.max(1, Number(res?.totalPages ?? 1)));
+      setSelectedIds([]);
     } catch (err) {
       setProposalsError(crmError(err));
       setProposals([]);
     } finally {
       setProposalsLoading(false);
     }
-  }, [page, search]);
+  }, [page, limit, search, statusFilter, fromDate, toDate]);
+
+  const refreshAll = React.useCallback(() => {
+    loadSummary();
+    loadProposalsList();
+  }, [loadSummary, loadProposalsList]);
+
+  React.useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
 
   React.useEffect(() => {
     loadProposalsList();
@@ -183,10 +279,7 @@ export default function PointOfSalePage() {
     setPlansError('');
     return fetchPosPlans()
       .then((list) => setPlans(list))
-      .catch((err) => {
-        const msg = crmError(err);
-        setPlansError(msg);
-      })
+      .catch((err) => setPlansError(crmError(err)))
       .finally(() => setPlansLoading(false));
   }, []);
 
@@ -216,7 +309,7 @@ export default function PointOfSalePage() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  // Totals
+  // Totals inside Create Drawer
   const subtotal = React.useMemo(
     () =>
       round2(
@@ -256,6 +349,101 @@ export default function PointOfSalePage() {
     return '';
   }, [packageStartDate, packageEndDate]);
 
+  const handleResetFilters = () => {
+    setSearchInput('');
+    setSearch('');
+    setStatusFilter('ALL');
+    setFromDate('');
+    setToDate('');
+    setPage(1);
+  };
+
+  const toggleSelectAll = (checked) => {
+    setSelectedIds(checked ? proposals.map((p) => p.id) : []);
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleDownloadPdf = async (proposal) => {
+    if (!proposal || downloadingId) return;
+    setDownloadingId(proposal.id);
+    try {
+      await downloadPosProposalPdf(proposal.id, `Proposal-${proposal.proposalNumber}.pdf`);
+      toast.success(`Downloaded Proposal-${proposal.proposalNumber}.pdf`);
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const openSendDialog = (proposal) => {
+    setSendTarget(proposal);
+    setSendWhatsapp(Boolean(proposal?.customerPhone));
+    setSendEmail(Boolean(proposal?.customerEmail));
+  };
+
+  const handleConfirmSend = async () => {
+    if (!sendTarget || sending) return;
+    const channels = [
+      ...(sendWhatsapp ? ['WHATSAPP'] : []),
+      ...(sendEmail ? ['EMAIL'] : []),
+    ];
+    if (channels.length === 0) {
+      toast.error('Please select at least one delivery channel (WhatsApp or Email).');
+      return;
+    }
+
+    setSending(true);
+    try {
+      const attemptKey = `send-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const res = await sendPosProposal(sendTarget.id, {
+        channels,
+        attemptKey,
+        resend: true,
+      });
+      setSendTarget(null);
+      refreshAll();
+      if (res?.whatsapp?.status === 'FAILED' || res?.email?.status === 'FAILED') {
+        toast.error('One or more channels failed. Open View Details to retry failed channel.');
+      } else {
+        toast.success(`Proposal ${sendTarget.proposalNumber} sent successfully`);
+      }
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await deletePosProposal(deleteTarget.id);
+      toast.success(`Proposal ${deleteTarget.proposalNumber} deleted`);
+      setDeleteTarget(null);
+      refreshAll();
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDuplicate = async (proposal) => {
+    try {
+      const cloned = await duplicatePosProposal(proposal.id);
+      toast.success(`Duplicated as ${cloned?.proposalNumber || 'new draft'}`);
+      refreshAll();
+    } catch (err) {
+      toast.error(crmError(err));
+    }
+  };
+
+  // Create Form Helpers
   const handleSelectLead = (lead) => {
     setSelectedLead(lead);
     setCustomerName(lead.name || '');
@@ -363,16 +551,6 @@ export default function PointOfSalePage() {
       toast.error('Please add at least one item row with a Plan Name.');
       return;
     }
-    for (let i = 0; i < validItems.length; i++) {
-      if (!Number.isInteger(Number(validItems[i].quantity)) || Number(validItems[i].quantity) <= 0) {
-        toast.error(`Row ${i + 1}: Quantity must be at least 1.`);
-        return;
-      }
-      if (Number(validItems[i].unitPrice) < 0 || Number.isNaN(Number(validItems[i].unitPrice))) {
-        toast.error(`Row ${i + 1}: Unit Price must be 0 or greater.`);
-        return;
-      }
-    }
 
     setSubmitting(true);
     try {
@@ -399,10 +577,8 @@ export default function PointOfSalePage() {
 
       toast.success(`Proposal ${created?.proposalNumber || ''} created successfully`);
       setDrawerOpen(false);
-      loadProposalsList();
-      if (created?.id) {
-        router.push(`/admin/master/point-of-sale/${created.id}`);
-      }
+      setPage(1);
+      refreshAll();
     } catch (err) {
       toast.error(crmError(err));
     } finally {
@@ -410,64 +586,176 @@ export default function PointOfSalePage() {
     }
   };
 
+  const summaryCards = [
+    {
+      label: 'Total Proposals',
+      value: summary.total,
+      icon: FileText,
+      tone: 'border-emerald-200 bg-white text-slate-900',
+      iconTone: 'bg-emerald-50 text-[#16A34A]',
+      span: 'col-span-2 md:col-span-1',
+    },
+    {
+      label: 'Sent',
+      value: summary.sent,
+      icon: Send,
+      tone: 'border-emerald-200 bg-white text-[#15803D]',
+      iconTone: 'bg-emerald-50 text-[#16A34A]',
+      span: '',
+    },
+    {
+      label: 'Pending',
+      value: summary.pending,
+      icon: Clock,
+      tone: 'border-amber-200 bg-white text-amber-700',
+      iconTone: 'bg-amber-50 text-amber-600',
+      span: '',
+    },
+    {
+      label: 'Accepted',
+      value: summary.accepted,
+      icon: CheckCircle2,
+      tone: 'border-emerald-200 bg-white text-emerald-700',
+      iconTone: 'bg-emerald-50 text-emerald-600',
+      span: '',
+    },
+    {
+      label: 'Rejected',
+      value: summary.rejected,
+      icon: XCircle,
+      tone: 'border-rose-200 bg-white text-rose-700',
+      iconTone: 'bg-rose-50 text-rose-600',
+      span: '',
+    },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* 1. Header / Hero Section */}
       <PageTitleCard
         moduleName="MASTER MANAGEMENT"
         title="Point of Sale"
-        description="Select an eligible CRM lead (DETAILS_SENT or later), load subscription packages, and generate a commercial proposal."
+        description="Create, manage and share commercial proposals for your leads."
         icon={ShoppingCart}
-        badge={`${total} Proposals`}
+        badge="POS"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={loadProposalsList}
-              disabled={proposalsLoading}
-              className="h-10 rounded-xl border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
-            >
-              <RefreshCw className={`mr-2 size-4 ${proposalsLoading ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-            <Button
-              type="button"
-              onClick={openCreateDrawer}
-              className="h-10 rounded-xl bg-[#16A34A] px-4 text-sm font-bold text-white hover:bg-[#15803D]"
-            >
-              <Plus className="mr-2 size-4" />
-              Create Proposal
-            </Button>
-          </div>
+          <Button
+            type="button"
+            onClick={openCreateDrawer}
+            className="h-10 w-full rounded-xl bg-[#16A34A] px-4 text-sm font-bold text-white shadow-xs hover:bg-[#15803D] sm:w-auto"
+          >
+            <Plus className="mr-2 size-4" />
+            Create New Proposal
+          </Button>
         }
       />
 
-      {/* Search Bar */}
+      {/* 2. Five Dashboard Summary Cards */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        {summaryCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className={`rounded-2xl border p-4 shadow-xs transition ${card.tone} ${card.span}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500">{card.label}</span>
+                <div className={`flex size-8 items-center justify-center rounded-xl ${card.iconTone}`}>
+                  <Icon className="size-4" />
+                </div>
+              </div>
+              {summaryLoading ? (
+                <div className="mt-2 h-7 w-14 animate-pulse rounded-lg bg-slate-100" />
+              ) : (
+                <div className="mt-2 text-2xl font-extrabold">{card.value}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 4. Search & Filters */}
       <div className="rounded-2xl border border-[#E2E8E5] bg-white p-4 shadow-xs">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
+          <div className="md:col-span-5">
+            <Label className="mb-1 block text-xs font-semibold text-slate-600">Search</Label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search by Proposal No., Customer, Mobile or Email..."
+                className="h-10 rounded-xl border-slate-200 pl-9"
+              />
+            </div>
+          </div>
+
+          <div className="md:col-span-2">
+            <Label className="mb-1 block text-xs font-semibold text-slate-600">Status</Label>
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setPage(1);
+                setStatusFilter(e.target.value);
+              }}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800"
+            >
+              <option value="ALL">All Status</option>
+              <option value="DRAFT">Draft</option>
+              <option value="PENDING">Pending</option>
+              <option value="SENT">Sent</option>
+              <option value="ACCEPTED">Accepted</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <Label className="mb-1 block text-xs font-semibold text-slate-600">Date From</Label>
             <Input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search POS proposals by number, customer, phone, or email..."
-              className="h-10 rounded-xl border-slate-200 pl-9"
+              type="date"
+              value={fromDate}
+              onChange={(e) => {
+                setPage(1);
+                setFromDate(e.target.value);
+              }}
+              className="h-10 rounded-xl border-slate-200"
             />
           </div>
-          <Link
-            href="/admin/crm/proposals"
-            className="text-xs font-semibold text-[#15803D] hover:underline"
-          >
-            View CRM Proposal History →
-          </Link>
+
+          <div className="md:col-span-2">
+            <Label className="mb-1 block text-xs font-semibold text-slate-600">Date To</Label>
+            <Input
+              type="date"
+              value={toDate}
+              onChange={(e) => {
+                setPage(1);
+                setToDate(e.target.value);
+              }}
+              className="h-10 rounded-xl border-slate-200"
+            />
+          </div>
+
+          <div className="md:col-span-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleResetFilters}
+              className="h-10 w-full rounded-xl border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              <RotateCcw className="mr-1 size-3.5 md:mr-0 lg:mr-1" />
+              <span className="md:hidden lg:inline">Reset</span>
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Proposals List */}
+      {/* 3. Proposal History Table & Mobile Cards */}
       <div className="overflow-hidden rounded-2xl border border-[#E2E8E5] bg-white shadow-xs">
         {proposalsError ? (
-          <div className="p-8 text-center">
-            <p className="text-sm font-semibold text-rose-600">{proposalsError}</p>
+          <div className="p-10 text-center">
+            <AlertTriangle className="mx-auto size-8 text-rose-500" />
+            <p className="mt-2 text-sm font-semibold text-rose-600">{proposalsError}</p>
             <Button
               type="button"
               onClick={loadProposalsList}
@@ -477,15 +765,19 @@ export default function PointOfSalePage() {
             </Button>
           </div>
         ) : proposalsLoading ? (
-          <div className="p-12 text-center text-sm text-slate-500">Loading POS proposals...</div>
+          <div className="space-y-3 p-6">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="h-12 animate-pulse rounded-xl bg-slate-100" />
+            ))}
+          </div>
         ) : proposals.length === 0 ? (
           <div className="flex flex-col items-center justify-center p-12 text-center">
             <div className="flex size-14 items-center justify-center rounded-2xl bg-emerald-50 text-[#16A34A]">
               <ShoppingCart className="size-7" />
             </div>
-            <h2 className="mt-4 text-base font-bold text-slate-900">No POS proposals yet</h2>
+            <h2 className="mt-4 text-base font-bold text-slate-900">No proposals found</h2>
             <p className="mt-1 max-w-md text-sm text-slate-500">
-              Click Create Proposal to select an eligible lead and generate a new POS proposal.
+              Create a new POS proposal or adjust your search and date filters.
             </p>
             <Button
               type="button"
@@ -493,90 +785,235 @@ export default function PointOfSalePage() {
               className="mt-4 h-10 rounded-xl bg-[#16A34A] px-5 text-sm font-bold text-white hover:bg-[#15803D]"
             >
               <Plus className="mr-2 size-4" />
-              Create Proposal
+              Create New Proposal
             </Button>
           </div>
         ) : (
           <>
             {/* Desktop / Tablet Table */}
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-emerald-50/60 text-xs font-bold uppercase text-slate-600">
-                    <th className="px-4 py-3.5">Proposal #</th>
-                    <th className="px-4 py-3.5">Customer</th>
-                    <th className="px-4 py-3.5">Contact</th>
-                    <th className="px-4 py-3.5">POS Date</th>
-                    <th className="px-4 py-3.5 text-center">Items</th>
-                    <th className="px-4 py-3.5 text-right">Net Total</th>
-                    <th className="px-4 py-3.5">Status</th>
-                    <th className="px-4 py-3.5 text-right">Action</th>
+                    <th className="w-10 px-3 py-3.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={proposals.length > 0 && selectedIds.length === proposals.length}
+                        onChange={(e) => toggleSelectAll(e.target.checked)}
+                        className="size-4 accent-[#16A34A]"
+                      />
+                    </th>
+                    <th className="w-14 px-3 py-3.5">Sr.</th>
+                    <th className="px-3 py-3.5">Proposal No.</th>
+                    <th className="px-3 py-3.5">Customer / Lead</th>
+                    <th className="px-3 py-3.5">Package / Items</th>
+                    <th className="px-3 py-3.5 text-right">Amount</th>
+                    <th className="px-3 py-3.5">Status</th>
+                    <th className="px-3 py-3.5">Created On</th>
+                    <th className="px-3 py-3.5">Sent On</th>
+                    <th className="px-3 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {proposals.map((p) => (
-                    <tr key={p.id} className="hover:bg-emerald-50/30">
-                      <td className="px-4 py-3.5 font-mono text-xs font-bold text-slate-900">
-                        {p.proposalNumber}
-                      </td>
-                      <td className="px-4 py-3.5 font-semibold text-slate-900">{p.customerName}</td>
-                      <td className="px-4 py-3.5 text-xs text-slate-600">
-                        <div>{p.customerPhone || '—'}</div>
-                        <div className="text-slate-400">{p.customerEmail || ''}</div>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-slate-600">{formatDate(p.posDate)}</td>
-                      <td className="px-4 py-3.5 text-center text-xs font-semibold text-slate-700">
-                        {p.items?.length || 0}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-bold text-[#15803D]">
-                        {formatInr(p.netTotal)}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-[#15803D]">
-                          {p.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <Link href={`/admin/master/point-of-sale/${p.id}`}>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="h-8 rounded-lg border-slate-200 px-2.5 text-xs font-semibold"
-                          >
-                            <Eye className="mr-1 size-3.5" /> View
-                          </Button>
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
+                  {proposals.map((p, idx) => {
+                    const firstPlan = p.items?.[0]?.planName || 'Custom';
+                    const itemCount = p.items?.length || 0;
+                    const srNo = (page - 1) * limit + idx + 1;
+                    return (
+                      <tr key={p.id} className="hover:bg-emerald-50/30">
+                        <td className="px-3 py-3.5 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(p.id)}
+                            onChange={() => toggleSelectOne(p.id)}
+                            className="size-4 accent-[#16A34A]"
+                          />
+                        </td>
+                        <td className="px-3 py-3.5 text-xs font-semibold text-slate-500">{srNo}</td>
+                        <td className="px-3 py-3.5 font-mono text-xs font-bold text-slate-900">
+                          <Link href={`/admin/master/point-of-sale/${p.id}`} className="hover:text-[#16A34A] hover:underline">
+                            {p.proposalNumber}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <div className="font-semibold text-slate-900">{p.customerName}</div>
+                          <div className="text-xs text-slate-500">
+                            {p.customerPhone || '—'} {p.customerEmail ? `• ${p.customerEmail}` : ''}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3.5 text-xs">
+                          <div className="font-semibold text-slate-800">{firstPlan}</div>
+                          <div className="text-slate-500">
+                            {itemCount} {itemCount === 1 ? 'item' : 'items'}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3.5 text-right font-bold text-[#15803D]">
+                          {formatInr(p.netTotal)}
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <ProposalStatusBadge status={p.status} />
+                        </td>
+                        <td className="px-3 py-3.5 text-xs text-slate-600">
+                          {formatDateTime(p.createdAt)}
+                        </td>
+                        <td className="px-3 py-3.5 text-xs text-slate-600">
+                          {formatDateTime(p.sentOn)}
+                        </td>
+                        <td className="px-3 py-3.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <Link href={`/admin/master/point-of-sale/${p.id}`}>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                title="View Proposal"
+                                className="h-8 rounded-lg border-slate-200 px-2 text-xs"
+                              >
+                                <Eye className="size-3.5" />
+                              </Button>
+                            </Link>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              title="Send Proposal"
+                              onClick={() => openSendDialog(p)}
+                              className="h-8 rounded-lg border-emerald-200 bg-emerald-50 px-2 text-xs text-[#15803D] hover:bg-emerald-100"
+                            >
+                              <Send className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              title="Download PDF"
+                              disabled={downloadingId === p.id}
+                              onClick={() => handleDownloadPdf(p)}
+                              className="h-8 rounded-lg border-slate-200 px-2 text-xs"
+                            >
+                              <Download className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              title="Delete Proposal"
+                              onClick={() => setDeleteTarget(p)}
+                              className="h-8 rounded-lg border-rose-200 bg-rose-50 px-2 text-xs text-rose-600 hover:bg-rose-100"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  className="h-8 rounded-lg border-slate-200 px-1.5"
+                                >
+                                  <MoreVertical className="size-3.5" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem asChild>
+                                  <Link href={`/admin/master/point-of-sale/${p.id}`}>
+                                    <Eye className="mr-2 size-3.5" /> View Delivery History
+                                  </Link>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleDuplicate(p)}>
+                                  <Copy className="mr-2 size-3.5" /> Duplicate Proposal
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile Cards */}
             <div className="divide-y divide-slate-100 md:hidden">
-              {proposals.map((p) => (
-                <div key={p.id} className="space-y-2 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-mono text-xs font-bold text-slate-900">{p.proposalNumber}</div>
-                      <div className="text-sm font-semibold text-slate-900">{p.customerName}</div>
+              {proposals.map((p) => {
+                const firstPlan = p.items?.[0]?.planName || 'Custom';
+                const itemCount = p.items?.length || 0;
+                return (
+                  <div key={p.id} className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs font-bold text-slate-900">
+                          {p.proposalNumber}
+                        </div>
+                        <div className="truncate text-sm font-semibold text-slate-900">
+                          {p.customerName}
+                        </div>
+                        {p.customerPhone ? (
+                          <div className="text-xs text-slate-500">{p.customerPhone}</div>
+                        ) : null}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <ProposalStatusBadge status={p.status} />
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-8 w-8 rounded-lg border-slate-200 p-0"
+                            >
+                              <MoreVertical className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem asChild>
+                              <Link href={`/admin/master/point-of-sale/${p.id}`}>
+                                <Eye className="mr-2 size-3.5" /> View Details & Delivery
+                              </Link>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openSendDialog(p)}>
+                              <Send className="mr-2 size-3.5" /> Send Proposal
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleDownloadPdf(p)}>
+                              <Download className="mr-2 size-3.5" /> Download PDF
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleDuplicate(p)}>
+                              <Copy className="mr-2 size-3.5" /> Duplicate Proposal
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="text-rose-600"
+                              onClick={() => setDeleteTarget(p)}
+                            >
+                              <Trash2 className="mr-2 size-3.5" /> Delete Proposal
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     </div>
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-[#15803D]">
-                      {p.status}
-                    </span>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
+                      <span className="text-slate-600">
+                        {firstPlan} ({itemCount} {itemCount === 1 ? 'item' : 'items'})
+                      </span>
+                      <span className="font-bold text-[#15803D]">{formatInr(p.netTotal)}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span>Created: {formatDate(p.createdAt)}</span>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/admin/master/point-of-sale/${p.id}`}
+                          className="font-semibold text-[#15803D]"
+                        >
+                          View
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => openSendDialog(p)}
+                          className="font-semibold text-[#16A34A]"
+                        >
+                          Send
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span>{formatDate(p.posDate)} • {p.items?.length || 0} item(s)</span>
-                    <span className="text-sm font-bold text-[#15803D]">{formatInr(p.netTotal)}</span>
-                  </div>
-                  <Link href={`/admin/master/point-of-sale/${p.id}`} className="block">
-                    <Button variant="outline" className="h-8 w-full rounded-lg text-xs font-semibold">
-                      <Eye className="mr-1.5 size-3.5" /> View Details
-                    </Button>
-                  </Link>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Pagination */}
@@ -612,11 +1049,146 @@ export default function PointOfSalePage() {
         )}
       </div>
 
+      {/* Send Proposal Confirmation Dialog */}
+      <Dialog open={Boolean(sendTarget)} onOpenChange={(open) => !sending && !open && setSendTarget(null)}>
+        <DialogContent className="max-w-lg rounded-2xl border border-emerald-200 bg-white p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#16A34A]">
+              <Send className="size-5" />
+            </div>
+            <div>
+              <DialogTitle className="text-base font-bold text-slate-900">
+                Send Proposal PDF
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-xs text-slate-500">
+                Review recipient details and select delivery channels for {sendTarget?.proposalNumber}.
+              </DialogDescription>
+            </div>
+          </div>
+
+          {sendTarget ? (
+            <>
+              <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Customer / Lead:</span>
+                  <span className="font-semibold text-slate-900">{sendTarget.customerName}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">WhatsApp Mobile:</span>
+                  <span className="font-semibold text-slate-900">{sendTarget.customerPhone || '—'}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Email Address:</span>
+                  <span className="font-semibold text-slate-900 break-all">{sendTarget.customerEmail || '—'}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Net Total:</span>
+                  <span className="font-bold text-[#15803D]">{formatInr(sendTarget.netTotal)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">PDF Attachment:</span>
+                  <span className="font-mono font-semibold text-slate-800">
+                    Proposal-{sendTarget.proposalNumber}.pdf
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-2">
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 hover:bg-emerald-50/40">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                    <MessageSquare className="size-4 text-[#16A34A]" />
+                    WhatsApp ({sendTarget.customerPhone || 'No number'})
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={sendWhatsapp}
+                    onChange={(e) => setSendWhatsapp(e.target.checked)}
+                    className="size-4 accent-[#16A34A]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 hover:bg-emerald-50/40">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                    <Mail className="size-4 text-[#16A34A]" />
+                    Email ({sendTarget.customerEmail || 'No email'})
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={sendEmail}
+                    onChange={(e) => setSendEmail(e.target.checked)}
+                    className="size-4 accent-[#16A34A]"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-5 flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={sending}
+                  onClick={() => setSendTarget(null)}
+                  className="rounded-xl border-slate-200"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={sending || (!sendWhatsapp && !sendEmail)}
+                  onClick={handleConfirmSend}
+                  className="rounded-xl bg-[#16A34A] px-5 font-bold text-white hover:bg-[#15803D]"
+                >
+                  {sending ? 'Sending...' : 'Confirm & Send'}
+                </Button>
+              </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => !deleting && !open && setDeleteTarget(null)}>
+        <DialogContent className="max-w-md rounded-2xl border border-rose-200 bg-white p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+              <Trash2 className="size-5" />
+            </div>
+            <div>
+              <DialogTitle className="text-base font-bold text-slate-900">
+                Delete Proposal?
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-xs text-slate-600">
+                Archive proposal <span className="font-mono font-bold text-slate-900">{deleteTarget?.proposalNumber}</span> for{' '}
+                <span className="font-semibold text-slate-900">{deleteTarget?.customerName}</span>? Audit logs, customer records, and financial history will be preserved.
+              </DialogDescription>
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-xl border-slate-200"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              className="rounded-xl bg-rose-600 px-5 font-bold text-white hover:bg-rose-700"
+            >
+              {deleting ? 'Deleting...' : 'Confirm Delete'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Right-Side Create Proposal Drawer */}
       <FormDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
-        title="Create POS Proposal"
+        title="Create New Proposal"
         description="Select an eligible lead, load packages, and calculate proposal totals."
         size="xl"
         onSubmit={handleSubmit}
@@ -704,7 +1276,6 @@ export default function PointOfSalePage() {
 
         {/* C & D. Customer Selection & Date Information */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Customer Selection */}
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
               <User className="size-4 text-[#16A34A]" />
@@ -809,7 +1380,6 @@ export default function PointOfSalePage() {
             </div>
           </div>
 
-          {/* Date Information */}
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
               <Calendar className="size-4 text-[#16A34A]" />
@@ -878,7 +1448,6 @@ export default function PointOfSalePage() {
             </Button>
           </div>
 
-          {/* Desktop / Tablet Table */}
           <div className="hidden overflow-x-auto rounded-xl border border-slate-200 md:block">
             <table className="w-full min-w-[640px] border-collapse text-left text-xs">
               <thead>
@@ -974,7 +1543,6 @@ export default function PointOfSalePage() {
             </table>
           </div>
 
-          {/* Mobile Cards */}
           <div className="space-y-3 md:hidden">
             {items.map((row, idx) => {
               const rowTotal = round2(Number(row.quantity || 0) * Number(row.unitPrice || 0));
