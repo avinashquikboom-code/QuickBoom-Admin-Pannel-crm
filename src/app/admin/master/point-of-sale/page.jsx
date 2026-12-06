@@ -85,6 +85,7 @@ export default function PointOfSalePage() {
   // Plans & Load from Package
   const [plans, setPlans] = React.useState([]);
   const [plansLoading, setPlansLoading] = React.useState(true);
+  const [plansError, setPlansError] = React.useState('');
   const [packageOpen, setPackageOpen] = React.useState(false);
 
   // Lead Autocomplete
@@ -117,23 +118,26 @@ export default function PointOfSalePage() {
   const [submitting, setSubmitting] = React.useState(false);
   const [idempotencyKey, setIdempotencyKey] = React.useState(() => `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
-  React.useEffect(() => {
-    let active = true;
+  const loadPlans = React.useCallback(() => {
     setPlansLoading(true);
-    fetchPosPlans()
+    setPlansError('');
+    return fetchPosPlans()
       .then((list) => {
-        if (active) setPlans(list);
+        setPlans(list);
       })
       .catch((err) => {
-        if (active) toast.error(crmError(err));
+        const msg = crmError(err);
+        setPlansError(msg);
+        toast.error(msg);
       })
       .finally(() => {
-        if (active) setPlansLoading(false);
+        setPlansLoading(false);
       });
-    return () => {
-      active = false;
-    };
   }, []);
+
+  React.useEffect(() => {
+    loadPlans();
+  }, [loadPlans]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -400,6 +404,18 @@ export default function PointOfSalePage() {
               <div className="border-t border-emerald-100 bg-white p-4">
                 {plansLoading ? (
                   <p className="text-sm text-slate-500">Loading active subscription plans...</p>
+                ) : plansError ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                    <span>{plansError}</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={loadPlans}
+                      className="h-7 rounded-lg border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      Retry
+                    </Button>
+                  </div>
                 ) : plans.length === 0 ? (
                   <p className="text-sm text-slate-500">
                     No active subscription plans found. Create plans under Master → Subscription Plans.
