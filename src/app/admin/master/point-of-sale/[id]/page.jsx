@@ -88,17 +88,23 @@ export default function PosProposalDetailsPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="min-w-0 space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
-            <User className="size-4 text-[#16A34A]" /> Customer & Lead Details
+            <User className="size-4 shrink-0 text-[#16A34A]" /> Customer & Lead Details
           </div>
-          <div className="text-sm font-semibold text-slate-900">{proposal.customerName}</div>
-          <div className="flex flex-wrap gap-4 text-xs text-slate-600">
+          <div className="break-words text-sm font-semibold text-slate-900 sm:text-base">
+            {proposal.customerName}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-600">
             {proposal.customerPhone ? (
-              <span className="inline-flex items-center gap-1"><Phone className="size-3.5" /> {proposal.customerPhone}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Phone className="size-3.5 shrink-0 text-slate-400" /> {proposal.customerPhone}
+              </span>
             ) : null}
             {proposal.customerEmail ? (
-              <span className="inline-flex items-center gap-1"><Mail className="size-3.5" /> {proposal.customerEmail}</span>
+              <span className="inline-flex items-center gap-1.5 break-all">
+                <Mail className="size-3.5 shrink-0 text-slate-400" /> {proposal.customerEmail}
+              </span>
             ) : null}
           </div>
           {proposal.linkedCustomerId ? (
@@ -108,29 +114,30 @@ export default function PosProposalDetailsPage() {
           ) : null}
         </div>
 
-        <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="min-w-0 space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
-            <Calendar className="size-4 text-[#16A34A]" /> Schedule Dates
+            <Calendar className="size-4 shrink-0 text-[#16A34A]" /> Schedule Dates
           </div>
-          <div className="grid grid-cols-3 gap-2 text-xs">
-            <div>
+          <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+            <div className="rounded-xl bg-slate-50 px-3 py-2 sm:bg-transparent sm:p-0">
               <div className="text-slate-500">POS Date</div>
-              <div className="font-semibold text-slate-900">{formatDate(proposal.posDate)}</div>
+              <div className="mt-0.5 font-semibold text-slate-900">{formatDate(proposal.posDate)}</div>
             </div>
-            <div>
+            <div className="rounded-xl bg-slate-50 px-3 py-2 sm:bg-transparent sm:p-0">
               <div className="text-slate-500">Start Date</div>
-              <div className="font-semibold text-slate-900">{formatDate(proposal.packageStartDate)}</div>
+              <div className="mt-0.5 font-semibold text-slate-900">{formatDate(proposal.packageStartDate)}</div>
             </div>
-            <div>
+            <div className="rounded-xl bg-slate-50 px-3 py-2 sm:bg-transparent sm:p-0">
               <div className="text-slate-500">End Date</div>
-              <div className="font-semibold text-slate-900">{formatDate(proposal.packageEndDate)}</div>
+              <div className="mt-0.5 font-semibold text-slate-900">{formatDate(proposal.packageEndDate)}</div>
             </div>
           </div>
         </div>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
+        {/* Desktop & Tablet Table */}
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[600px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-emerald-50/60 text-xs font-bold uppercase text-slate-600">
@@ -155,14 +162,42 @@ export default function PosProposalDetailsPage() {
           </table>
         </div>
 
-        <div className="flex flex-col justify-between gap-4 border-t border-slate-200 bg-slate-50/50 p-5 sm:flex-row">
-          <div className="max-w-md text-xs text-slate-600">
-            <div className="mb-1 flex items-center gap-1.5 font-bold text-slate-700">
-              <FileText className="size-3.5 text-[#16A34A]" /> Notes
+        {/* Mobile Cards */}
+        <div className="divide-y divide-slate-100 md:hidden">
+          {(proposal.items || []).map((item) => (
+            <div key={item.id} className="space-y-2 p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="font-semibold text-slate-900">{item.planName}</div>
+                <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
+                  {item.planType}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-xs">
+                <div>
+                  <div className="text-slate-500">Qty</div>
+                  <div className="font-semibold text-slate-900">{item.quantity}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Unit Price</div>
+                  <div className="font-semibold text-slate-900">{formatInr(item.unitPrice)}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-slate-500">Total</div>
+                  <div className="font-bold text-[#15803D]">{formatInr(item.lineTotal)}</div>
+                </div>
+              </div>
             </div>
-            <p>{proposal.notes || 'No notes provided.'}</p>
+          ))}
+        </div>
+
+        <div className="flex flex-col justify-between gap-5 border-t border-slate-200 bg-slate-50/50 p-4 sm:p-5 lg:flex-row lg:items-start">
+          <div className="min-w-0 max-w-md text-xs text-slate-600">
+            <div className="mb-1 flex items-center gap-1.5 font-bold text-slate-700">
+              <FileText className="size-3.5 shrink-0 text-[#16A34A]" /> Notes
+            </div>
+            <p className="break-words">{proposal.notes || 'No notes provided.'}</p>
           </div>
-          <div className="w-full max-w-xs space-y-1.5 text-sm">
+          <div className="w-full space-y-1.5 text-sm lg:max-w-xs">
             <div className="flex justify-between">
               <span className="text-slate-600">Subtotal</span>
               <span className="font-semibold">{formatInr(proposal.subtotal)}</span>
