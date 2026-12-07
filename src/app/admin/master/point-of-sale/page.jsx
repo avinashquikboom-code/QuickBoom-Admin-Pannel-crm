@@ -479,10 +479,15 @@ export default function PointOfSalePage() {
         if (row.key !== key) return row;
         const next = { ...row, ...patch };
         if (patch.planId !== undefined) {
-          const found = plans.find((p) => String(p.id) === String(patch.planId));
-          if (found) {
-            next.planName = found.name;
-            next.unitPrice = priceForPlanType(found, next.planType);
+          if (!patch.planId) {
+            next.planName = '';
+            next.unitPrice = 0;
+          } else {
+            const found = plans.find((p) => String(p.id) === String(patch.planId));
+            if (found) {
+              next.planName = found.name;
+              next.unitPrice = priceForPlanType(found, next.planType);
+            }
           }
         } else if (patch.planType !== undefined && next.planId) {
           const found = plans.find((p) => String(p.id) === String(next.planId));
