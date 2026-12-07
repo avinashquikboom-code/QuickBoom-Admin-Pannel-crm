@@ -186,18 +186,22 @@ export function SubscriptionPlans() {
       toast.error('Plan name and code are required.');
       return;
     }
-    for (const key of ['monthlyPrice', 'yearlyPrice', 'userLimit', 'leadLimit', 'storageLimitBytes']) {
-      if (
-        form[key] === '' ||
-        !Number.isFinite(Number(form[key])) ||
-        Number(form[key]) < 0 ||
-        (['userLimit', 'leadLimit', 'storageLimitBytes'].includes(key) &&
-          (!Number.isSafeInteger(Number(form[key])) || Number(form[key]) < 1))
-      ) {
-        toast.error('Enter valid prices and positive whole-number limits.');
+    for (const key of ['monthlyPrice', 'yearlyPrice']) {
+      if (form[key] === '' || !Number.isFinite(Number(form[key])) || Number(form[key]) < 0) {
+        toast.error('Enter valid non-negative prices.');
         return;
       }
     }
+    for (const key of ['userLimit', 'leadLimit', 'storageLimitBytes']) {
+      const rawVal = form[key];
+      if (rawVal === '' || rawVal === null || rawVal === undefined) continue;
+      if (!Number.isFinite(Number(rawVal)) || !Number.isSafeInteger(Number(rawVal)) || Number(rawVal) < 0) {
+        toast.error('Limits must be non-negative whole numbers (or leave blank if not applicable).');
+        return;
+      }
+    }
+
+    const parseOptionalInt = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 
     const payload = {
       name: form.name.trim(),
@@ -205,9 +209,9 @@ export function SubscriptionPlans() {
       description: form.description.trim(),
       monthlyPrice: Number(form.monthlyPrice),
       yearlyPrice: Number(form.yearlyPrice),
-      userLimit: Number(form.userLimit),
-      leadLimit: Number(form.leadLimit),
-      storageLimitBytes: Number(form.storageLimitBytes),
+      userLimit: parseOptionalInt(form.userLimit),
+      leadLimit: parseOptionalInt(form.leadLimit),
+      storageLimitBytes: parseOptionalInt(form.storageLimitBytes),
       features: form.features
         .split('\n')
         .map((x) => x.trim())
@@ -713,30 +717,36 @@ export function SubscriptionPlans() {
                         {plan.subscriberCount ?? 0}
                       </p>
                     </div>
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Seat capacity
-                      </span>
-                      <p className="mt-0.5 text-sm font-extrabold text-slate-800">
-                        {plan.userLimit ?? '—'}
-                      </p>
-                    </div>
-                    <div className="pt-2 border-t border-slate-200/60">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Lead limit
-                      </span>
-                      <p className="mt-0.5 text-xs font-bold text-slate-700">
-                        {plan.leadLimit ? Number(plan.leadLimit).toLocaleString('en-IN') : 'Unlimited'}
-                      </p>
-                    </div>
-                    <div className="pt-2 border-t border-slate-200/60">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Storage
-                      </span>
-                      <p className="mt-0.5 text-xs font-bold text-slate-700">
-                        {formatStorage(plan.storageLimitBytes)}
-                      </p>
-                    </div>
+                    {plan.userLimit != null && (
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Seat capacity
+                        </span>
+                        <p className="mt-0.5 text-sm font-extrabold text-slate-800">
+                          {plan.userLimit}
+                        </p>
+                      </div>
+                    )}
+                    {plan.leadLimit != null && (
+                      <div className="pt-2 border-t border-slate-200/60">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Lead limit
+                        </span>
+                        <p className="mt-0.5 text-xs font-bold text-slate-700">
+                          {Number(plan.leadLimit).toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                    )}
+                    {plan.storageLimitBytes != null && (
+                      <div className="pt-2 border-t border-slate-200/60">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Storage
+                        </span>
+                        <p className="mt-0.5 text-xs font-bold text-slate-700">
+                          {formatStorage(plan.storageLimitBytes)}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Included Features Section */}
@@ -895,11 +905,21 @@ export function SubscriptionPlans() {
                         {money(plan.yearlyPrice)}
                       </td>
                       <td className="py-3 px-4">
-                        <span className="font-semibold text-slate-800">{plan.userLimit} seats</span>
-                        <span className="text-slate-400 mx-1">·</span>
-                        <span className="text-slate-600">
-                          {plan.leadLimit ? `${Number(plan.leadLimit).toLocaleString()} leads` : 'Unlimited'}
-                        </span>
+                        {[
+                          plan.userLimit != null ? `${plan.userLimit} seats` : null,
+                          plan.leadLimit != null ? `${Number(plan.leadLimit).toLocaleString()} leads` : null,
+                        ].filter(Boolean).length > 0 ? (
+                          <span className="text-slate-700 font-medium">
+                            {[
+                              plan.userLimit != null ? `${plan.userLimit} seats` : null,
+                              plan.leadLimit != null ? `${Number(plan.leadLimit).toLocaleString()} leads` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-center font-bold text-slate-800">
                         {plan.subscriberCount ?? 0}
@@ -1116,51 +1136,50 @@ export function SubscriptionPlans() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">
-                    Seat Capacity <span className="text-rose-500">*</span>
+                    Seat Capacity <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
                   </Label>
                   <Input
-                    required
                     type="number"
-                    min="1"
+                    min="0"
                     step="1"
-                    value={form.userLimit}
+                    value={form.userLimit ?? ''}
                     onChange={(e) => updateField('userLimit', e.target.value)}
-                    placeholder="5"
+                    placeholder="Optional"
                     className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
                   />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">
-                    Lead Limit <span className="text-rose-500">*</span>
+                    Lead Limit <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
                   </Label>
                   <Input
-                    required
                     type="number"
-                    min="1"
+                    min="0"
                     step="1"
-                    value={form.leadLimit}
+                    value={form.leadLimit ?? ''}
                     onChange={(e) => updateField('leadLimit', e.target.value)}
-                    placeholder="1000"
+                    placeholder="Optional"
                     className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
                   />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">
-                    Storage (Bytes) <span className="text-rose-500">*</span>
+                    Storage (Bytes) <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
                   </Label>
                   <Input
-                    required
                     type="number"
-                    min="1"
+                    min="0"
                     step="1"
-                    value={form.storageLimitBytes}
+                    value={form.storageLimitBytes ?? ''}
                     onChange={(e) => updateField('storageLimitBytes', e.target.value)}
-                    placeholder="1073741824"
+                    placeholder="Optional"
                     className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
                   />
-                  <p className="text-[10px] text-slate-400">
-                    {formatStorage(form.storageLimitBytes)}
-                  </p>
+                  {form.storageLimitBytes !== '' && form.storageLimitBytes != null && (
+                    <p className="text-[10px] text-slate-400">
+                      {formatStorage(form.storageLimitBytes)}
+                    </p>
+                  )}
                 </div>
               </div>
             </section>
@@ -1249,24 +1268,30 @@ export function SubscriptionPlans() {
                     {money(detail.yearlyPrice)}
                   </span>
                 </div>
-                <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Seat Limit</span>
-                  <span className="font-bold text-slate-800 text-xs mt-0.5 block">
-                    {detail.userLimit} Seats
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Lead Quota</span>
-                  <span className="font-bold text-slate-800 text-xs mt-0.5 block">
-                    {detail.leadLimit ? Number(detail.leadLimit).toLocaleString() : 'Unlimited'}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Storage Limit</span>
-                  <span className="font-bold text-slate-800 text-xs mt-0.5 block">
-                    {formatStorage(detail.storageLimitBytes)}
-                  </span>
-                </div>
+                {detail.userLimit != null && (
+                  <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
+                    <span className="text-[10px] text-slate-400 block font-semibold">Seat Capacity</span>
+                    <span className="font-bold text-slate-800 text-xs mt-0.5 block">
+                      {detail.userLimit} Seats
+                    </span>
+                  </div>
+                )}
+                {detail.leadLimit != null && (
+                  <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
+                    <span className="text-[10px] text-slate-400 block font-semibold">Lead Limit</span>
+                    <span className="font-bold text-slate-800 text-xs mt-0.5 block">
+                      {Number(detail.leadLimit).toLocaleString()}
+                    </span>
+                  </div>
+                )}
+                {detail.storageLimitBytes != null && (
+                  <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
+                    <span className="text-[10px] text-slate-400 block font-semibold">Storage</span>
+                    <span className="font-bold text-slate-800 text-xs mt-0.5 block">
+                      {formatStorage(detail.storageLimitBytes)}
+                    </span>
+                  </div>
+                )}
                 <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
                   <span className="text-[10px] text-slate-400 block font-semibold">Created On</span>
                   <span className="font-medium text-slate-700 text-xs mt-0.5 block">
