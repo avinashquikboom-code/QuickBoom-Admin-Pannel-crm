@@ -335,13 +335,22 @@ export default function PosProposalDetailsPage() {
       );
       setSendOpen(false);
 
-      const sentWa = sendChannel === 'WHATSAPP' || sendChannel === 'BOTH';
-      const sentEmail = sendChannel === 'EMAIL' || sendChannel === 'BOTH';
+      const sentWa = dialogWaList.length > 0 && (sendDialogMode === 'WHATSAPP' || sendDialogMode === 'BOTH');
+      const sentEmail = dialogEmailList.length > 0 && (sendDialogMode === 'EMAIL' || sendDialogMode === 'BOTH');
+      const sentWaSet = new Set(dialogWaList);
+      const sentEmailSet = new Set(dialogEmailList.map((e) => String(e || '').toLowerCase()));
       const waFailed = sentWa
-        ? (res?.whatsappRecipients || []).filter((r) => (!r.channel || r.channel === 'WHATSAPP') && r.status === 'FAILED')
+        ? (res?.whatsappRecipients || []).filter(
+            (r) => (!r.channel || r.channel === 'WHATSAPP') && sentWaSet.has(r.recipient) && r.status === 'FAILED',
+          )
         : [];
       const emailFailed = sentEmail
-        ? (res?.emailRecipients || []).filter((r) => (!r.channel || r.channel === 'EMAIL') && r.status === 'FAILED')
+        ? (res?.emailRecipients || []).filter(
+            (r) =>
+              (!r.channel || r.channel === 'EMAIL') &&
+              sentEmailSet.has(String(r.recipient || '').toLowerCase()) &&
+              r.status === 'FAILED',
+          )
         : [];
       const channelErrors = [];
       if (waFailed.length > 0) {
