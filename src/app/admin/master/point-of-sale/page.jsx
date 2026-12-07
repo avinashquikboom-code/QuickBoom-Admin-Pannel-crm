@@ -1708,6 +1708,73 @@ export default function PointOfSalePage() {
           </div>
         </div>
 
+        {/* Selected Plan Preview (Description, Billing Cycle, Duration & Features) */}
+        {items.some((r) => r.planId) ? (
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="text-xs font-bold uppercase tracking-wide text-slate-700">
+              Proposal Package Preview
+            </div>
+            <div className="space-y-3">
+              {items
+                .filter((r) => r.planId)
+                .map((row) => {
+                  const rowPlan = plans.find((p) => String(p.id) === String(row.planId));
+                  if (!rowPlan) return null;
+                  const meta = billingCycleMeta(row.planType);
+                  const rowTotal = round2(Number(row.quantity || 0) * Number(row.unitPrice || 0));
+                  const featureList = Array.isArray(rowPlan.features) ? rowPlan.features : [];
+                  return (
+                    <div
+                      key={`preview-${row.key}`}
+                      className="rounded-xl border border-slate-200 bg-white p-3.5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-bold text-slate-900">
+                            {rowPlan.name}{' '}
+                            <span className="font-mono text-[11px] font-semibold text-slate-500">
+                              ({rowPlan.code})
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs font-medium text-[#15803D]">
+                            {meta
+                              ? `${meta.label} · ${meta.months} ${meta.months === 1 ? 'Month' : 'Months'}`
+                              : row.planType}
+                            {row.quantity > 1 ? ` × ${row.quantity}` : ''}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-xs text-slate-500">Amount</div>
+                          <div className="text-sm font-extrabold text-slate-900">
+                            {formatInr(rowTotal)}
+                          </div>
+                        </div>
+                      </div>
+                      {rowPlan.description ? (
+                        <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                          {rowPlan.description}
+                        </p>
+                      ) : null}
+                      {featureList.length > 0 ? (
+                        <ul className="mt-2.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                          {featureList.map((feat, fIdx) => (
+                            <li
+                              key={fIdx}
+                              className="flex items-start gap-1.5 text-[11px] text-slate-700"
+                            >
+                              <span className="mt-0.5 text-[#16A34A]">•</span>
+                              <span>{typeof feat === 'string' ? feat : JSON.stringify(feat)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        ) : null}
+
         {/* F & G. Notes + Discount & Net Total */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="lg:col-span-6">
