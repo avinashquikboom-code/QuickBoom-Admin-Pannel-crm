@@ -55,11 +55,21 @@ import {
 } from '@/modules/pos/pos-api';
 
 const PLAN_TYPES = [
-  { value: 'MONTHLY', label: 'Monthly' },
-  { value: 'QUARTERLY', label: 'Quarterly' },
-  { value: 'HALF_YEARLY', label: 'Half-Yearly' },
-  { value: 'YEARLY', label: 'Yearly' },
+  { value: 'MONTHLY', label: 'Monthly', months: 1, priceKey: 'monthlyPrice' },
+  { value: 'QUARTERLY', label: 'Quarterly', months: 3, priceKey: 'quarterlyPrice' },
+  { value: 'HALF_YEARLY', label: 'Half-Yearly', months: 6, priceKey: 'halfYearlyPrice' },
+  { value: 'YEARLY', label: 'Yearly', months: 12, priceKey: 'yearlyPrice' },
 ];
+
+function billingCycleMeta(value) {
+  return PLAN_TYPES.find((t) => t.value === String(value || '').toUpperCase()) || null;
+}
+
+function billingCycleText(value) {
+  const meta = billingCycleMeta(value);
+  if (!meta) return value || '—';
+  return `${meta.label} – ${meta.months} ${meta.months === 1 ? 'Month' : 'Months'}`;
+}
 
 const STATUS_BADGE = {
   DRAFT: 'border-slate-200 bg-slate-100 text-slate-700',
@@ -117,12 +127,21 @@ function addMonthsIso(startIso, months) {
   return d.toISOString().slice(0, 10);
 }
 
+// Saved plan price for a billing cycle, or null when that cycle is not configured.
+// Never derives one cycle's price from another.
 function priceForPlanType(plan, planType) {
-  if (!plan) return 0;
-  if (planType === 'YEARLY') return round2(plan.yearlyPrice ?? plan.monthlyPrice * 12);
-  if (planType === 'HALF_YEARLY') return round2(plan.halfYearlyPrice ?? plan.monthlyPrice * 6);
-  if (planType === 'QUARTERLY') return round2(plan.quarterlyPrice ?? plan.monthlyPrice * 3);
-  return round2(plan.monthlyPrice ?? 0);
+  const meta = billingCycleMeta(planType);
+  if (!plan || !meta) return null;
+  const raw = plan[meta.priceKey];
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) && num >= 0 ? round2(num) : null;
+}
+
+function firstAvailablePlanType(plan, preferred = 'MONTHLY') {
+  if (priceForPlanType(plan, preferred) !== null) return preferred;
+  const found = PLAN_TYPES.find((t) => priceForPlanType(plan, t.value) !== null);
+  return found ? found.value : preferred;
 }
 
 function createEmptyRow() {
@@ -456,12 +475,17 @@ export default function PointOfSalePage() {
   };
 
   const handleLoadPackage = (plan) => {
-    const price = priceForPlanType(plan, 'MONTHLY');
+    const planType = firstAvailablePlanType(plan);
+    const price = priceForPlanType(plan, planType);
+    if (price === null) {
+      toast.error(`"${plan.name}" has no billing cycle price configured.`);
+      return;
+    }
     const newRow = {
       key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       planId: String(plan.id),
       planName: plan.name,
-      planType: 'MONTHLY',
+      planType,
       quantity: 1,
       unitPrice: price,
     };
@@ -470,12 +494,17 @@ export default function PointOfSalePage() {
       return hasOnlyBlank ? [newRow] : [...prev, newRow];
     });
     if (packageStartDate) {
-      setPackageEndDate(addMonthsIso(packageStartDate, 1));
+      setPackageEndDate(addMonthsIso(packageStartDate, billingCycleMeta(planType)?.months || 1));
     }
     toast.success(`Added "${plan.name}" to POS items`);
   };
 
   const updateRow = (key, patch) => {
+    // Keep the displayed package duration in step with the selected billing cycle
+    if (patch.planType !== undefined && packageStartDate) {
+      const meta = billingCycleMeta(patch.planType);
+      if (meta) setPackageEndDate(addMonthsIso(packageStartDate, meta.months));
+    }
     setItems((prev) =>
       prev.map((row) => {
         if (row.key !== key) return row;
@@ -488,6 +517,7 @@ export default function PointOfSalePage() {
             const found = plans.find((p) => String(p.id) === String(patch.planId));
             if (found) {
               next.planName = found.name;
+              next.planType = firstAvailablePlanType(found, next.planType);
               next.unitPrice = priceForPlanType(found, next.planType);
             }
           }
@@ -556,6 +586,13 @@ export default function PointOfSalePage() {
     const validItems = items.filter((r) => r.planName.trim());
     if (validItems.length === 0) {
       toast.error('Please add at least one item row with a Plan Name.');
+      return;
+    }
+    const unpricedRow = validItems.find((r) => r.planId && (r.unitPrice === null || r.unitPrice === undefined));
+    if (unpricedRow) {
+      toast.error(
+        `${billingCycleMeta(unpricedRow.planType)?.label || 'Selected'} billing is not configured for "${unpricedRow.planName}". Choose another billing cycle.`,
+      );
       return;
     }
 
@@ -824,6 +861,7 @@ export default function PointOfSalePage() {
                 <tbody className="divide-y divide-slate-100">
                   {proposals.map((p, idx) => {
                     const firstPlan = p.items?.[0]?.planName || 'Custom';
+                    const firstCycle = p.items?.[0]?.planType ? billingCycleText(p.items[0].planType) : null;
                     const itemCount = p.items?.length || 0;
                     const srNo = (page - 1) * limit + idx + 1;
                     return (
@@ -850,6 +888,7 @@ export default function PointOfSalePage() {
                         </td>
                         <td className="px-3 py-3.5 text-xs">
                           <div className="font-semibold text-slate-800">{firstPlan}</div>
+                          {firstCycle ? <div className="text-slate-600">{firstCycle}</div> : null}
                           <div className="text-slate-500">
                             {itemCount} {itemCount === 1 ? 'item' : 'items'}
                           </div>
@@ -940,6 +979,7 @@ export default function PointOfSalePage() {
             <div className="divide-y divide-slate-100 md:hidden">
               {proposals.map((p) => {
                 const firstPlan = p.items?.[0]?.planName || 'Custom';
+                const firstCycle = p.items?.[0]?.planType ? billingCycleText(p.items[0].planType) : null;
                 const itemCount = p.items?.length || 0;
                 return (
                   <div key={p.id} className="space-y-3 p-4">
@@ -995,7 +1035,8 @@ export default function PointOfSalePage() {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
                       <span className="text-slate-600">
-                        {firstPlan} ({itemCount} {itemCount === 1 ? 'item' : 'items'})
+                        {firstPlan}
+                        {firstCycle ? ` · ${firstCycle}` : ''} ({itemCount} {itemCount === 1 ? 'item' : 'items'})
                       </span>
                       <span className="font-bold text-[#15803D]">{formatInr(p.netTotal)}</span>
                     </div>
@@ -1260,9 +1301,19 @@ export default function PointOfSalePage() {
                           </span>
                         </div>
                         <div className="mt-2 space-y-1 text-xs text-slate-600">
-                          <div>Monthly: <span className="font-semibold text-slate-900">{formatInr(plan.monthlyPrice)}</span></div>
-                          <div>Quarterly: <span className="font-semibold text-slate-900">{formatInr(plan.quarterlyPrice)}</span></div>
-                          <div>Yearly: <span className="font-semibold text-slate-900">{formatInr(plan.yearlyPrice)}</span></div>
+                          {PLAN_TYPES.map((t) => {
+                            const cyclePrice = priceForPlanType(plan, t.value);
+                            return (
+                              <div key={t.value}>
+                                {t.label}:{' '}
+                                {cyclePrice === null ? (
+                                  <span className="text-slate-400">Not configured</span>
+                                ) : (
+                                  <span className="font-semibold text-slate-900">{formatInr(cyclePrice)}</span>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                       <Button
@@ -1461,7 +1512,7 @@ export default function PointOfSalePage() {
                 <tr className="border-b border-slate-200 bg-emerald-50/70 font-bold uppercase text-slate-600">
                   <th className="px-3 py-2.5">Plan Name</th>
                   <th className="w-20 px-2 py-2.5">Qty</th>
-                  <th className="w-32 px-2 py-2.5">Plan Type</th>
+                  <th className="w-40 px-2 py-2.5">Billing Cycle</th>
                   <th className="w-28 px-2 py-2.5">Unit Price (₹)</th>
                   <th className="w-28 px-3 py-2.5 text-right">Total</th>
                   <th className="w-12 px-2 py-2.5 text-center">Del</th>
@@ -1470,6 +1521,7 @@ export default function PointOfSalePage() {
               <tbody className="divide-y divide-slate-100">
                 {items.map((row) => {
                   const rowTotal = round2(Number(row.quantity || 0) * Number(row.unitPrice || 0));
+                  const rowPlan = row.planId ? plans.find((p) => String(p.id) === String(row.planId)) : null;
                   return (
                     <tr key={row.key} className="bg-white">
                       <td className="px-3 py-2">
@@ -1511,11 +1563,16 @@ export default function PointOfSalePage() {
                           onChange={(e) => updateRow(row.key, { planType: e.target.value })}
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800"
                         >
-                          {PLAN_TYPES.map((t) => (
-                            <option key={t.value} value={t.value}>
-                              {t.label}
-                            </option>
-                          ))}
+                          {PLAN_TYPES.map((t) => {
+                            const unavailable =
+                              Boolean(row.planId) && priceForPlanType(rowPlan, t.value) === null;
+                            return (
+                              <option key={t.value} value={t.value} disabled={unavailable}>
+                                {billingCycleText(t.value)}
+                                {unavailable ? ' (not configured)' : ''}
+                              </option>
+                            );
+                          })}
                         </select>
                       </td>
                       <td className="px-2 py-2">
@@ -1523,11 +1580,13 @@ export default function PointOfSalePage() {
                           type="number"
                           min={0}
                           step="0.01"
-                          value={row.unitPrice}
+                          value={row.unitPrice ?? ''}
+                          readOnly={Boolean(row.planId)}
+                          title={row.planId ? 'Saved plan price for the selected billing cycle' : undefined}
                           onChange={(e) =>
                             updateRow(row.key, { unitPrice: Math.max(0, Number(e.target.value) || 0) })
                           }
-                          className="h-8 rounded-lg border-slate-200 text-xs"
+                          className={`h-8 rounded-lg border-slate-200 text-xs ${row.planId ? 'bg-slate-50 text-slate-700' : ''}`}
                         />
                       </td>
                       <td className="px-3 py-2 text-right font-semibold text-slate-900">
@@ -1553,6 +1612,7 @@ export default function PointOfSalePage() {
           <div className="space-y-3 md:hidden">
             {items.map((row, idx) => {
               const rowTotal = round2(Number(row.quantity || 0) * Number(row.unitPrice || 0));
+              const rowPlan = row.planId ? plans.find((p) => String(p.id) === String(row.planId)) : null;
               return (
                 <div key={row.key} className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/40 p-3">
                   <div className="flex items-center justify-between">
@@ -1602,17 +1662,22 @@ export default function PointOfSalePage() {
                       />
                     </div>
                     <div>
-                      <Label className="mb-1 block text-xs font-semibold text-slate-600">Plan Type</Label>
+                      <Label className="mb-1 block text-xs font-semibold text-slate-600">Billing Cycle</Label>
                       <select
                         value={row.planType}
                         onChange={(e) => updateRow(row.key, { planType: e.target.value })}
                         className="h-8 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs"
                       >
-                        {PLAN_TYPES.map((t) => (
-                          <option key={t.value} value={t.value}>
-                            {t.label}
-                          </option>
-                        ))}
+                        {PLAN_TYPES.map((t) => {
+                          const unavailable =
+                            Boolean(row.planId) && priceForPlanType(rowPlan, t.value) === null;
+                          return (
+                            <option key={t.value} value={t.value} disabled={unavailable}>
+                              {billingCycleText(t.value)}
+                              {unavailable ? ' (not configured)' : ''}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                   </div>
@@ -1623,11 +1688,13 @@ export default function PointOfSalePage() {
                         type="number"
                         min={0}
                         step="0.01"
-                        value={row.unitPrice}
+                        value={row.unitPrice ?? ''}
+                        readOnly={Boolean(row.planId)}
+                        title={row.planId ? 'Saved plan price for the selected billing cycle' : undefined}
                         onChange={(e) =>
                           updateRow(row.key, { unitPrice: Math.max(0, Number(e.target.value) || 0) })
                         }
-                        className="h-8 rounded-xl border-slate-200 bg-white text-xs"
+                        className={`h-8 rounded-xl border-slate-200 text-xs ${row.planId ? 'bg-slate-50 text-slate-700' : 'bg-white'}`}
                       />
                     </div>
                     <div className="rounded-xl bg-emerald-50 px-3 py-1.5 text-right">

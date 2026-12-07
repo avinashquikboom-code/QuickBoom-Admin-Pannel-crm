@@ -48,6 +48,23 @@ function formatInr(amount) {
   }).format(Number(amount || 0));
 }
 
+const BILLING_CYCLES = {
+  MONTHLY: { label: 'Monthly', months: 1 },
+  QUARTERLY: { label: 'Quarterly', months: 3 },
+  HALF_YEARLY: { label: 'Half-Yearly', months: 6 },
+  YEARLY: { label: 'Yearly', months: 12 },
+};
+
+// Billing cycle as saved on the proposal item (snapshot first), never from the live plan.
+function itemBillingCycleText(item) {
+  const snap = item?.planSnapshot && typeof item.planSnapshot === 'object' ? item.planSnapshot : null;
+  const key = String(snap?.billingCycle || item?.planType || '').toUpperCase();
+  const meta = BILLING_CYCLES[key];
+  if (!meta) return item?.planType || '—';
+  const months = snap?.durationMonths != null ? Number(snap.durationMonths) : meta.months;
+  return `${snap?.billingCycleLabel || meta.label} – ${months} ${months === 1 ? 'Month' : 'Months'}`;
+}
+
 function formatDate(v) {
   if (!v) return '—';
   const d = new Date(v);
@@ -886,7 +903,7 @@ export default function PosProposalDetailsPage() {
             <thead>
               <tr className="border-b border-slate-200 bg-emerald-50/60 text-xs font-bold uppercase text-slate-600">
                 <th className="px-4 py-3">Plan Name</th>
-                <th className="px-4 py-3">Plan Type</th>
+                <th className="px-4 py-3">Billing Cycle</th>
                 <th className="px-4 py-3 text-right">Qty</th>
                 <th className="px-4 py-3 text-right">Unit Price</th>
                 <th className="px-4 py-3 text-right">Total</th>
@@ -896,7 +913,7 @@ export default function PosProposalDetailsPage() {
               {(proposal.items || []).map((item) => (
                 <tr key={item.id}>
                   <td className="px-4 py-3 font-semibold text-slate-900">{item.planName}</td>
-                  <td className="px-4 py-3 text-slate-600">{item.planType}</td>
+                  <td className="px-4 py-3 text-slate-600">{itemBillingCycleText(item)}</td>
                   <td className="px-4 py-3 text-right">{item.quantity}</td>
                   <td className="px-4 py-3 text-right">{formatInr(item.unitPrice)}</td>
                   <td className="px-4 py-3 text-right font-semibold text-slate-900">{formatInr(item.lineTotal)}</td>
@@ -912,7 +929,7 @@ export default function PosProposalDetailsPage() {
               <div className="flex items-start justify-between gap-2">
                 <div className="font-semibold text-slate-900">{item.planName}</div>
                 <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
-                  {item.planType}
+                  {itemBillingCycleText(item)}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-xs">
