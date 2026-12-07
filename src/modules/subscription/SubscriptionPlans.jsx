@@ -800,15 +800,32 @@ export function SubscriptionPlans() {
 
                 {/* Pricing & Footer Actions */}
                 <div className="mt-5 pt-4 border-t border-slate-100">
-                  <div className="flex items-baseline justify-between mb-4">
+                  <div className="mb-4 space-y-1.5">
                     <div>
                       <span className="text-xl font-extrabold text-slate-900">
                         {money(plan.monthlyPrice)}
                       </span>
                       <span className="text-xs font-medium text-slate-500 ml-1">/ month</span>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        {money(plan.yearlyPrice)} / year
-                      </p>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px] text-slate-600">
+                      <div className="rounded-lg bg-slate-50 px-2 py-1 border border-slate-100">
+                        <span className="block text-[9px] font-semibold uppercase text-slate-400">3M</span>
+                        <span className="font-semibold text-slate-700">
+                          {plan.quarterlyPrice != null ? money(plan.quarterlyPrice) : '—'}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 px-2 py-1 border border-slate-100">
+                        <span className="block text-[9px] font-semibold uppercase text-slate-400">6M</span>
+                        <span className="font-semibold text-slate-700">
+                          {plan.halfYearlyPrice != null ? money(plan.halfYearlyPrice) : '—'}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 px-2 py-1 border border-slate-100">
+                        <span className="block text-[9px] font-semibold uppercase text-slate-400">12M</span>
+                        <span className="font-semibold text-slate-700">
+                          {money(plan.yearlyPrice)}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -889,6 +906,8 @@ export function SubscriptionPlans() {
                   <th className="py-3 px-4">Plan Name & Code</th>
                   <th className="py-3 px-4">Description</th>
                   <th className="py-3 px-4">Monthly</th>
+                  <th className="py-3 px-4">Quarterly</th>
+                  <th className="py-3 px-4">Half-Yearly</th>
                   <th className="py-3 px-4">Yearly</th>
                   <th className="py-3 px-4">Quotas (Seats / Leads)</th>
                   <th className="py-3 px-4 text-center">Subscribers</th>
@@ -916,6 +935,12 @@ export function SubscriptionPlans() {
                       </td>
                       <td className="py-3 px-4 font-semibold text-slate-900">
                         {money(plan.monthlyPrice)}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {plan.quarterlyPrice != null ? money(plan.quarterlyPrice) : '—'}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {plan.halfYearlyPrice != null ? money(plan.halfYearlyPrice) : '—'}
                       </td>
                       <td className="py-3 px-4 text-slate-600">
                         {money(plan.yearlyPrice)}
@@ -1306,13 +1331,25 @@ export function SubscriptionPlans() {
               {/* Metrics Grid */}
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Monthly Price</span>
+                  <span className="text-[10px] text-slate-400 block font-semibold">Monthly Price (1M)</span>
                   <span className="font-extrabold text-slate-900 text-sm mt-0.5 block">
                     {money(detail.monthlyPrice)}
                   </span>
                 </div>
                 <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Yearly Price</span>
+                  <span className="text-[10px] text-slate-400 block font-semibold">Quarterly Price (3M)</span>
+                  <span className="font-extrabold text-slate-900 text-sm mt-0.5 block">
+                    {detail.quarterlyPrice != null ? money(detail.quarterlyPrice) : '—'}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
+                  <span className="text-[10px] text-slate-400 block font-semibold">Half-Yearly Price (6M)</span>
+                  <span className="font-extrabold text-slate-900 text-sm mt-0.5 block">
+                    {detail.halfYearlyPrice != null ? money(detail.halfYearlyPrice) : '—'}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
+                  <span className="text-[10px] text-slate-400 block font-semibold">Yearly Price (12M)</span>
                   <span className="font-extrabold text-slate-900 text-sm mt-0.5 block">
                     {money(detail.yearlyPrice)}
                   </span>
