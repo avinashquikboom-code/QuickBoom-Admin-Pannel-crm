@@ -55,6 +55,8 @@ const initialForm = {
   code: '',
   description: '',
   monthlyPrice: '',
+  quarterlyPrice: '',
+  halfYearlyPrice: '',
   yearlyPrice: '',
   userLimit: '',
   leadLimit: '',
@@ -192,7 +194,15 @@ export function SubscriptionPlans() {
     }
     for (const key of ['monthlyPrice', 'yearlyPrice']) {
       if (form[key] === '' || !Number.isFinite(Number(form[key])) || Number(form[key]) < 0) {
-        toast.error('Enter valid non-negative prices.');
+        toast.error('Enter valid non-negative monthly and yearly prices.');
+        return;
+      }
+    }
+    for (const key of ['quarterlyPrice', 'halfYearlyPrice']) {
+      const rawVal = form[key];
+      if (rawVal === '' || rawVal === null || rawVal === undefined) continue;
+      if (!Number.isFinite(Number(rawVal)) || Number(rawVal) < 0) {
+        toast.error('Quarterly and Half-Yearly prices must be non-negative numbers.');
         return;
       }
     }
@@ -205,17 +215,19 @@ export function SubscriptionPlans() {
       }
     }
 
-    const parseOptionalInt = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+    const parseOptionalNumber = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 
     const payload = {
       name: form.name.trim(),
       ...(form.code.trim() ? { code: form.code.trim().toUpperCase() } : {}),
       description: form.description.trim(),
       monthlyPrice: Number(form.monthlyPrice),
+      quarterlyPrice: parseOptionalNumber(form.quarterlyPrice),
+      halfYearlyPrice: parseOptionalNumber(form.halfYearlyPrice),
       yearlyPrice: Number(form.yearlyPrice),
-      userLimit: parseOptionalInt(form.userLimit),
-      leadLimit: parseOptionalInt(form.leadLimit),
-      storageLimitBytes: parseOptionalInt(form.storageLimitBytes),
+      userLimit: parseOptionalNumber(form.userLimit),
+      leadLimit: parseOptionalNumber(form.leadLimit),
+      storageLimitBytes: parseOptionalNumber(form.storageLimitBytes),
       features: form.features
         .split('\n')
         .map((x) => x.trim())
@@ -1121,6 +1133,34 @@ export function SubscriptionPlans() {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">
+                    Quarterly Price (₹) <span className="text-[10px] font-normal text-slate-400">(3 months)</span>
+                  </Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={form.quarterlyPrice ?? ''}
+                    onChange={(e) => updateField('quarterlyPrice', e.target.value)}
+                    placeholder="Optional"
+                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Half-Yearly Price (₹) <span className="text-[10px] font-normal text-slate-400">(6 months)</span>
+                  </Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={form.halfYearlyPrice ?? ''}
+                    onChange={(e) => updateField('halfYearlyPrice', e.target.value)}
+                    placeholder="Optional"
+                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">
                     Yearly Price (₹) <span className="text-rose-500">*</span>
                   </Label>
                   <Input
@@ -1130,7 +1170,7 @@ export function SubscriptionPlans() {
                     step="any"
                     value={form.yearlyPrice}
                     onChange={(e) => updateField('yearlyPrice', e.target.value)}
-                    placeholder="95990"
+                    placeholder="99990"
                     className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
                   />
                 </div>
