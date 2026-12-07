@@ -68,6 +68,12 @@ const STAGE_EMAIL_SAMPLE_VARS = {
   discount: '₹1,500.00',
   net_total: '₹13,500.00',
   valid_until: '13 Dec 2026',
+  follow_up_date: '07 Dec 2026',
+  follow_up_time: '03:30 PM',
+  follow_up_datetime: '07 Dec 2026, 03:30 PM',
+  follow_up_notes: 'Follow-up scheduled with client',
+  assigned_employee_name: 'CRM Executive',
+  assigned_employee_phone: '919876543210',
 };
 
 const STAGE_WHATSAPP_SAMPLE_VARS = {
@@ -91,6 +97,12 @@ const STAGE_WHATSAPP_SAMPLE_VARS = {
   discount: '₹1,500.00',
   net_total: '₹13,500.00',
   valid_until: '13 Dec 2026',
+  follow_up_date: '07 Dec 2026',
+  follow_up_time: '03:30 PM',
+  follow_up_datetime: '07 Dec 2026, 03:30 PM',
+  follow_up_notes: 'Follow-up scheduled with client',
+  assigned_employee_name: 'Assigned Executive',
+  assigned_employee_phone: '919876543210',
 };
 
 const emptyForm = {
