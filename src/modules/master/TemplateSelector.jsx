@@ -47,6 +47,15 @@ const DEFAULT_CRM_WHATSAPP_FIELDS = [
   { key: 'stage', label: 'Lead stage', group: 'CRM / Lead Fields', sample: 'Proposal Sent' },
 ];
 
+const DEFAULT_FOLLOW_UP_FIELDS = [
+  { key: 'follow_up_date', label: 'Follow-up Date', group: 'Follow-up / Scheduling Fields', sample: '07 Dec 2026' },
+  { key: 'follow_up_time', label: 'Follow-up Time', group: 'Follow-up / Scheduling Fields', sample: '03:30 PM' },
+  { key: 'follow_up_datetime', label: 'Follow-up Date & Time', group: 'Follow-up / Scheduling Fields', sample: '07 Dec 2026, 03:30 PM' },
+  { key: 'follow_up_notes', label: 'Follow-up Notes', group: 'Follow-up / Scheduling Fields', sample: 'Follow-up scheduled with client' },
+  { key: 'assigned_employee_name', label: 'Assigned Executive Name', group: 'Follow-up / Scheduling Fields', sample: 'Assigned Executive' },
+  { key: 'assigned_employee_phone', label: 'Assigned Executive Phone', group: 'Follow-up / Scheduling Fields', sample: '+91 9811122233' },
+];
+
 const DEFAULT_POS_PROPOSAL_FIELDS = [
   { key: 'proposal_number', label: 'Proposal Number', group: 'POS / Proposal Fields', sample: 'POS-20261206-4255' },
   { key: 'customer_name', label: 'Customer Name', group: 'POS / Proposal Fields', sample: 'Aarav Sharma' },
@@ -65,8 +74,8 @@ export function VariableMapping({ template, kind, value, onChange, disabled, fie
   let mapping = {};
   try { mapping = value ? JSON.parse(value) : {}; } catch { /* Existing malformed data is reported on save. */ }
   const defaultFields = kind === 'email'
-    ? [...DEFAULT_CRM_EMAIL_FIELDS, ...DEFAULT_POS_PROPOSAL_FIELDS]
-    : [...DEFAULT_CRM_WHATSAPP_FIELDS, ...DEFAULT_POS_PROPOSAL_FIELDS];
+    ? [...DEFAULT_CRM_EMAIL_FIELDS, ...DEFAULT_FOLLOW_UP_FIELDS, ...DEFAULT_POS_PROPOSAL_FIELDS]
+    : [...DEFAULT_CRM_WHATSAPP_FIELDS, ...DEFAULT_FOLLOW_UP_FIELDS, ...DEFAULT_POS_PROPOSAL_FIELDS];
   const registeredFields = Array.isArray(fieldRegistry?.[kind]) && fieldRegistry[kind].length > 0
     ? fieldRegistry[kind]
     : defaultFields;
