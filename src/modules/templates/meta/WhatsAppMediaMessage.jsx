@@ -63,15 +63,13 @@ function useAuthenticatedMedia(msg) {
   const [reloadTick, setReloadTick] = React.useState(0);
 
   const isPreMarkedPermanent = msg?.mediaStatus === 'PERMANENTLY_UNAVAILABLE' && !msg?.mediaUrl;
+  const isMediaType = ['image', 'document', 'video', 'audio', 'voice', 'sticker'].includes(
+    String(msg?.type || '').toLowerCase(),
+  );
   const shouldFetch = Boolean(
     !isPreMarkedPermanent &&
       msg?.id &&
-      (msg.hasMedia ||
-        msg.mediaAccessUrl ||
-        msg.mediaUrl ||
-        ['image', 'document', 'video', 'audio', 'voice', 'sticker'].includes(
-          String(msg?.type || '').toLowerCase(),
-        )),
+      isMediaType,
   );
 
   React.useEffect(() => {
@@ -342,7 +340,7 @@ export function WhatsAppMediaMessage({ msg, isOut, onAskResend }) {
 
   const { blobUrl, loading, error, permanentUnavailable, retry, downloadFile } = useAuthenticatedMedia(msg);
 
-  if (!isMedia && !msg?.mediaUrl && !msg?.hasMedia) return null;
+  if (!isMedia) return null;
 
   if (type === 'image') {
     return (
