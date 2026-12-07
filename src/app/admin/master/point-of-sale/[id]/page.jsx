@@ -335,15 +335,23 @@ export default function PosProposalDetailsPage() {
       );
       setSendOpen(false);
 
-      const failedItems = [
-        ...(res?.whatsappRecipients || []),
-        ...(res?.emailRecipients || []),
-      ].filter((r) => r.status === 'FAILED');
-      if (failedItems.length > 0) {
-        const firstErr = failedItems[0]?.errorMessage || 'Delivery failed';
-        toast.error(
-          `${failedItems.length} recipient(s) failed (${failedItems[0].recipient}: ${firstErr}).`,
-        );
+      const sentWa = sendChannel === 'WHATSAPP' || sendChannel === 'BOTH';
+      const sentEmail = sendChannel === 'EMAIL' || sendChannel === 'BOTH';
+      const waFailed = sentWa
+        ? (res?.whatsappRecipients || []).filter((r) => (!r.channel || r.channel === 'WHATSAPP') && r.status === 'FAILED')
+        : [];
+      const emailFailed = sentEmail
+        ? (res?.emailRecipients || []).filter((r) => (!r.channel || r.channel === 'EMAIL') && r.status === 'FAILED')
+        : [];
+      const channelErrors = [];
+      if (waFailed.length > 0) {
+        channelErrors.push(`WhatsApp: ${waFailed.length} failed (${waFailed[0].recipient}: ${waFailed[0]?.errorMessage || 'Delivery failed'})`);
+      }
+      if (emailFailed.length > 0) {
+        channelErrors.push(`Email: ${emailFailed.length} failed (${emailFailed[0].recipient}: ${emailFailed[0]?.errorMessage || 'Delivery failed'})`);
+      }
+      if (channelErrors.length > 0) {
+        toast.error(channelErrors.join(' | '));
       } else {
         toast.success('Proposal sent to selected recipients');
       }
@@ -365,7 +373,22 @@ export default function PosProposalDetailsPage() {
         attemptKey,
       });
       setDelivery(res);
-      toast.success('Retry attempt completed');
+      const checkWa = !channel || channel === 'WHATSAPP';
+      const checkEmail = !channel || channel === 'EMAIL';
+      const waFailed = checkWa
+        ? (res?.whatsappRecipients || []).filter((r) => (!r.channel || r.channel === 'WHATSAPP') && r.status === 'FAILED')
+        : [];
+      const emailFailed = checkEmail
+        ? (res?.emailRecipients || []).filter((r) => (!r.channel || r.channel === 'EMAIL') && r.status === 'FAILED')
+        : [];
+      if (waFailed.length > 0 || emailFailed.length > 0) {
+        const parts = [];
+        if (waFailed.length > 0) parts.push(`WhatsApp: ${waFailed[0].recipient} (${waFailed[0]?.errorMessage || 'Failed'})`);
+        if (emailFailed.length > 0) parts.push(`Email: ${emailFailed[0].recipient} (${emailFailed[0]?.errorMessage || 'Failed'})`);
+        toast.error(`Retry finished with failure — ${parts.join(' | ')}`);
+      } else {
+        toast.success('Retry attempt succeeded');
+      }
     } catch (err) {
       toast.error(crmError(err));
     } finally {
@@ -395,8 +418,12 @@ export default function PosProposalDetailsPage() {
   const pdfFilename = `Proposal-${proposal.proposalNumber}.pdf`;
   const waDelivery = delivery?.whatsapp || null;
   const emailDelivery = delivery?.email || null;
-  const waRecipients = delivery?.whatsappRecipients || [];
-  const emailRecipients = delivery?.emailRecipients || [];
+  const waRecipients = (delivery?.whatsappRecipients || []).filter(
+    (r) => (!r.channel || r.channel === 'WHATSAPP') && !String(r.recipient || '').includes('@'),
+  );
+  const emailRecipients = (delivery?.emailRecipients || []).filter(
+    (r) => (!r.channel || r.channel === 'EMAIL') && !/^\+?\d{10,15}$/.test(String(r.recipient || '').trim()),
+  );
   const hasAnyFailed = [...waRecipients, ...emailRecipients].some((r) => r.status === 'FAILED');
 
   return (
@@ -738,7 +765,7 @@ export default function PosProposalDetailsPage() {
                     >
                       <div className="min-w-0">
                         <div className="break-all font-medium text-slate-800">{rec.recipient}</div>
-                        {rec.errorMessage ? (
+                        {rec.errorMessage && !/^Meta\s*#?13\d+/i.test(String(rec.errorMessage).trim()) ? (
                           <div className="mt-0.5 flex items-center gap-1 text-[11px] text-rose-600">
                             <AlertTriangle className="size-3 shrink-0" />
                             <span className="break-words">{rec.errorMessage}</span>
