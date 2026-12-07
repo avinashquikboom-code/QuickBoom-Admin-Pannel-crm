@@ -57,6 +57,7 @@ import {
 const PLAN_TYPES = [
   { value: 'MONTHLY', label: 'Monthly' },
   { value: 'QUARTERLY', label: 'Quarterly' },
+  { value: 'HALF_YEARLY', label: 'Half-Yearly' },
   { value: 'YEARLY', label: 'Yearly' },
 ];
 
@@ -119,6 +120,7 @@ function addMonthsIso(startIso, months) {
 function priceForPlanType(plan, planType) {
   if (!plan) return 0;
   if (planType === 'YEARLY') return round2(plan.yearlyPrice ?? plan.monthlyPrice * 12);
+  if (planType === 'HALF_YEARLY') return round2(plan.halfYearlyPrice ?? plan.monthlyPrice * 6);
   if (planType === 'QUARTERLY') return round2(plan.quarterlyPrice ?? plan.monthlyPrice * 3);
   return round2(plan.monthlyPrice ?? 0);
 }
