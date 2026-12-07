@@ -182,8 +182,12 @@ export function SubscriptionPlans() {
 
   const save = async (e) => {
     if (e) e.preventDefault();
-    if (!form.name.trim() || !form.code.trim()) {
-      toast.error('Plan name and code are required.');
+    if (!form.name.trim()) {
+      toast.error('Plan name is required.');
+      return;
+    }
+    if (editing && !form.code.trim()) {
+      toast.error('Plan code is required when editing a plan.');
       return;
     }
     for (const key of ['monthlyPrice', 'yearlyPrice']) {
@@ -205,7 +209,7 @@ export function SubscriptionPlans() {
 
     const payload = {
       name: form.name.trim(),
-      code: form.code.trim(),
+      ...(form.code.trim() ? { code: form.code.trim().toUpperCase() } : {}),
       description: form.description.trim(),
       monthlyPrice: Number(form.monthlyPrice),
       yearlyPrice: Number(form.yearlyPrice),
@@ -1065,13 +1069,18 @@ export function SubscriptionPlans() {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">
-                    Plan Code <span className="text-rose-500">*</span>
+                    Plan Code{' '}
+                    {editing ? (
+                      <span className="text-rose-500">*</span>
+                    ) : (
+                      <span className="text-[10px] font-normal text-slate-400">(Optional — auto-generated)</span>
+                    )}
                   </Label>
                   <Input
-                    required
+                    required={Boolean(editing)}
                     value={form.code}
                     onChange={(e) => updateField('code', e.target.value.toUpperCase())}
-                    placeholder="e.g. ENT-001"
+                    placeholder={editing ? 'e.g. ENT-001' : 'Auto-generated if left blank'}
                     className="h-9 text-xs font-mono uppercase border-slate-200 focus-visible:ring-emerald-500"
                   />
                 </div>
