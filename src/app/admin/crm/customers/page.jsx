@@ -547,6 +547,9 @@ export default function CustomersRoute() {
                     <span className={cn('size-1.5 rounded-full shrink-0', dotStyle)} />
                     <span className="truncate">{planName}</span>
                   </span>
+                  {row.billingCycle ? (
+                    <span className="text-[10px] font-medium text-slate-500">{titleCase(row.billingCycle)}</span>
+                  ) : null}
                   {statusTag && (
                     <span
                       className={cn(
@@ -1129,6 +1132,14 @@ function CustomerDetail({ row, onAssignTeam }) {
                   : 'Not Purchased'
               }
             />
+            {(row.planName || row.plan || row.currentSubscription?.plan?.name) && row.billingCycle ? (
+              <Detail
+                icon={CalendarDays}
+                label="Billing Cycle & Validity"
+                value={`${titleCase(row.billingCycle)} · ${formatDate(row.startDate || row.subscriptionStartDate)} – ${formatDate(row.endDate || row.subscriptionEndDate)}`}
+              />
+            ) : null}
+            {row.leadId ? <Detail icon={Briefcase} label="Original Lead" value={`Lead #${row.leadId}`} /> : null}
             <Detail icon={CalendarDays} label="Created At" value={formatDate(row.createdAt)} />
             <Detail icon={Clock} label="Category Status" value={titleCase(row.status || 'ACTIVE')} />
           </div>
