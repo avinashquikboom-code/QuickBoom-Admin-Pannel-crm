@@ -40,6 +40,7 @@ import {
   fetchHopKidCoupons,
   fetchHopKidStats,
   markHopKidCouponSent,
+  sendHopKidCouponDelivery,
   payHopKidCashReward,
   requestHopKidCashReward,
   retryHopKidSyncEvent,
@@ -276,6 +277,19 @@ export default function HopKidGiftCouponsPage() {
       toast.success(`Marked ${row.code} as Sent.`);
       await loadAll();
       if (detailCoupon?.publicId === row.publicId) openDetail(row.publicId);
+    } catch (err) {
+      toast.error(couponError(err));
+    }
+  };
+
+  const handleDelivery = async (publicId, channel) => {
+    try {
+      const data = await sendHopKidCouponDelivery(publicId, channel);
+      setDetailCoupon(data);
+      const result = (data.deliveries || []).find((d) => d.channel === channel);
+      if (!result) toast.error('No recipient is saved for this channel.');
+      else if (result.status === 'FAILED') toast.error(result.error || 'Delivery failed.');
+      else toast.success(`${channel}: ${result.status}`);
     } catch (err) {
       toast.error(couponError(err));
     }
@@ -1081,6 +1095,41 @@ export default function HopKidGiftCouponsPage() {
                     ? `${detailCoupon.cashPaymentRef} / ${detailCoupon.cashTransactionId}`
                     : '—'}
                 </p>
+              </div>
+            </div>
+
+            {/* PDF delivery per channel */}
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                PDF Delivery
+              </h3>
+              <div className="space-y-2">
+                {['WHATSAPP', 'EMAIL'].map((channel) => {
+                  const d = (detailCoupon.deliveries || []).find((x) => x.channel === channel);
+                  return (
+                    <div
+                      key={channel}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {channel}: {d ? d.status : 'NOT SENT'}
+                        </p>
+                        {d?.providerMessageId && <p className="break-all text-slate-500">ID: {d.providerMessageId}</p>}
+                        {d?.error && <p className="text-rose-600">{d.error}</p>}
+                      </div>
+                      {(!d || d.status === 'FAILED' || d.status === 'PENDING') && (
+                        <button
+                          type="button"
+                          className="rounded-md border border-slate-300 px-2 py-1 font-medium"
+                          onClick={() => handleDelivery(detailCoupon.publicId, channel)}
+                        >
+                          {d ? 'Retry' : 'Send'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
