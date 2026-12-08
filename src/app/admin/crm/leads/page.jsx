@@ -42,6 +42,7 @@ import {
   Clock,
   Send,
   UserCheck,
+  Loader2,
 } from 'lucide-react';
 import {
   stageLabel,
@@ -88,6 +89,7 @@ import {
   loadLeads,
   personName,
   removeLead,
+  updateLeadStage,
   saveLead,
   sessionCan,
 } from '@/modules/crm/crm-api';
@@ -446,6 +448,62 @@ export default function LeadsRoute() {
 
   // Detail Dossier Drawer
   const [selectedLead, setSelectedLead] = React.useState(null);
+  const [updatingStageId, setUpdatingStageId] = React.useState(null);
+
+  const handleStageChange = async (leadRow, nextValue) => {
+    if (!leadRow?.id || !nextValue || updatingStageId === leadRow.id) return;
+    const targetStage = stages.find(
+      (s) => String(s.id) === String(nextValue) || s.key === nextValue,
+    );
+    const currentStageId = leadRow.stageId || leadRow.stage?.id;
+    if (
+      targetStage &&
+      String(currentStageId || '') === String(targetStage.id) &&
+      String(leadRow.status || '') === String(targetStage.key || '')
+    ) {
+      return;
+    }
+
+    setUpdatingStageId(leadRow.id);
+    try {
+      const updated = await updateLeadStage(leadRow.id, {
+        stageId: targetStage?.id,
+        status: targetStage?.key || nextValue,
+      });
+      if (updated && typeof updated === 'object') {
+        setPayload((prev) => ({
+          ...prev,
+          rows: prev.rows.map((item) =>
+            item.id === leadRow.id ? { ...item, ...updated } : item,
+          ),
+        }));
+        setSelectedLead((prev) =>
+          prev && prev.id === leadRow.id ? { ...prev, ...updated } : prev,
+        );
+      }
+      setReloadKey((prev) => prev + 1);
+      const conv = updated?.customerConversion;
+      if (conv?.customer?.id) {
+        if (conv.provisioningError) {
+          toast.warning(
+            `Lead moved to ${targetStage?.name || stageLabel(nextValue, stages)} & Customer #${conv.customer.id} linked, but login needs attention: ${conv.provisioningError}`,
+          );
+        } else {
+          toast.success(
+            `Lead moved to ${targetStage?.name || stageLabel(nextValue, stages)} & converted to Customer (${conv.customer.name})`,
+          );
+        }
+      } else {
+        toast.success(
+          `Lead stage updated to ${targetStage?.name || stageLabel(nextValue, stages)}`,
+        );
+      }
+    } catch (err) {
+      toast.error(crmError(err));
+    } finally {
+      setUpdatingStageId(null);
+    }
+  };
 
   // Form Drawer (Create & Edit)
   const [formOpen, setFormOpen] = React.useState(false);
@@ -650,6 +708,7 @@ export default function LeadsRoute() {
       ...row,
       leadName: personName(row) === '—' ? '' : personName(row),
       assignedToId: row.employeeId || row.assignedToId || '',
+      stageId: row.stageId || row.stage?.id || '',
       imageUrl: row.imageUrl || '',
       ...socialFormValues(row),
     });
@@ -1537,11 +1596,46 @@ export default function LeadsRoute() {
 
                       {/* 12. Stage */}
                       <td className="py-3 px-3">
-                        <StageBadge
-                          stage={row.stage}
-                          status={row.status}
-                          stages={stages}
-                        />
+                        {allowed && stages.length > 0 ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <select
+                              aria-label={`Change stage for ${personName(row)}`}
+                              disabled={updatingStageId === row.id}
+                              value={String(
+                                row.stageId ||
+                                  row.stage?.id ||
+                                  stages.find((s) => s.key === row.status)?.id ||
+                                  row.status ||
+                                  '',
+                              )}
+                              onChange={(e) => handleStageChange(row, e.target.value)}
+                              className="h-7 max-w-[155px] cursor-pointer rounded-full border border-emerald-200 bg-[#EAF7EF]/70 px-2.5 text-[11px] font-semibold text-[#173D30] outline-none transition hover:border-[#16A34A] focus:ring-2 focus:ring-[#20C466] disabled:cursor-wait disabled:opacity-60"
+                            >
+                              {stages
+                                .filter(
+                                  (s) =>
+                                    s.isActive !== false ||
+                                    String(s.id) === String(row.stageId || row.stage?.id) ||
+                                    s.key === row.status,
+                                )
+                                .map((s) => (
+                                  <option key={s.id || s.key} value={String(s.id || s.key)}>
+                                    {s.name}
+                                    {s.isActive === false ? ' (inactive)' : ''}
+                                  </option>
+                                ))}
+                            </select>
+                            {updatingStageId === row.id && (
+                              <Loader2 className="size-3.5 animate-spin text-[#16A34A]" />
+                            )}
+                          </div>
+                        ) : (
+                          <StageBadge
+                            stage={row.stage}
+                            status={row.status}
+                            stages={stages}
+                          />
+                        )}
                       </td>
 
                       {/* 13. Actions */}
@@ -1682,6 +1776,8 @@ export default function LeadsRoute() {
           <LeadDossierContent
             lead={selectedLead}
             stages={stages}
+            onStageChange={allowed ? handleStageChange : undefined}
+            updatingStage={updatingStageId === selectedLead.id}
             onEdit={() => {
               const row = selectedLead;
               setSelectedLead(null);
@@ -1871,7 +1967,16 @@ function BulkActionBar({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => run((body) => bulkLeadStatus({ ...body, status }))}
+            onClick={() => {
+              const match = stages.find((s) => s.key === status);
+              return run((body) =>
+                bulkLeadStatus({
+                  ...body,
+                  status,
+                  ...(match?.id ? { stageId: Number(match.id) } : {}),
+                }),
+              );
+            }}
             className="h-8 text-xs font-semibold"
           >
             Set Stage
@@ -1971,7 +2076,7 @@ function BulkActionBar({
 /**
  * Rich Lead Dossier View inside Sheet
  */
-function LeadDossierContent({ lead, stages = [], onEdit }) {
+function LeadDossierContent({ lead, stages = [], onEdit, onStageChange, updatingStage = false }) {
   return (
     <div className="space-y-4 text-xs">
       {/* Top Profile Summary Card */}
@@ -1987,8 +2092,43 @@ function LeadDossierContent({ lead, stages = [], onEdit }) {
               </p>
             </div>
           </div>
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <StageBadge stage={lead.stage} status={lead.status} stages={stages} />
+          <div className="flex flex-col items-end gap-1.5 shrink-0">
+            {onStageChange && stages.length > 0 ? (
+              <div className="inline-flex items-center gap-1.5">
+                <select
+                  aria-label="Update lead stage"
+                  disabled={updatingStage}
+                  value={String(
+                    lead.stageId ||
+                      lead.stage?.id ||
+                      stages.find((s) => s.key === lead.status)?.id ||
+                      lead.status ||
+                      '',
+                  )}
+                  onChange={(e) => onStageChange(lead, e.target.value)}
+                  className="h-7 max-w-[165px] cursor-pointer rounded-full border border-emerald-200 bg-white px-2.5 text-[11px] font-semibold text-[#173D30] outline-none transition hover:border-[#16A34A] focus:ring-2 focus:ring-[#20C466] disabled:cursor-wait disabled:opacity-60"
+                >
+                  {stages
+                    .filter(
+                      (s) =>
+                        s.isActive !== false ||
+                        String(s.id) === String(lead.stageId || lead.stage?.id) ||
+                        s.key === lead.status,
+                    )
+                    .map((s) => (
+                      <option key={s.id || s.key} value={String(s.id || s.key)}>
+                        {s.name}
+                        {s.isActive === false ? ' (inactive)' : ''}
+                      </option>
+                    ))}
+                </select>
+                {updatingStage && (
+                  <Loader2 className="size-3.5 animate-spin text-[#16A34A]" />
+                )}
+              </div>
+            ) : (
+              <StageBadge stage={lead.stage} status={lead.status} stages={stages} />
+            )}
             <PriorityBadge priority={lead.priority} />
           </div>
         </div>
