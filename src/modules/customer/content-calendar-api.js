@@ -54,3 +54,10 @@ export async function editCalendarItem(workId, body) {
   const payload = await api.patch(`/works/admin/${workId}/calendar-item`, body);
   return payload?.data || payload;
 }
+
+export async function createCalendarItem(customerId, body) {
+  const payload = await api.post('/works', { ...body, customerId: Number(customerId) }, {
+    headers: customerId ? { 'x-customer-id': String(customerId) } : undefined,
+  });
+  return payload?.data || payload;
+}
