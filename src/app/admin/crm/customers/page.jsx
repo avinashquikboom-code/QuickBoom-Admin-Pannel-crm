@@ -323,6 +323,7 @@ export default function CustomersRoute() {
         }
         load={load}
         blank={blank}
+        loadingSkeleton
         refreshToken={refreshToken}
         enableSelection={allowed}
         onSelectionChange={setSelectedCustomers}
