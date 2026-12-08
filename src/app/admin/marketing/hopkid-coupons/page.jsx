@@ -371,7 +371,7 @@ export default function HopKidGiftCouponsPage() {
             <Gift className="size-3.5" />
             <span>HopKid × Quickboom Rewards</span>
           </div>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight">HopKid ₹1,000 Gift Coupons</h1>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight">Gift Coupons</h1>
           <p className="mt-1 text-sm text-emerald-50">
             Auditions, clothing shoots &amp; campaigns — mutually exclusive ₹1,000 Kids Wear coupon or ₹1,000 Cash reward.
           </p>
