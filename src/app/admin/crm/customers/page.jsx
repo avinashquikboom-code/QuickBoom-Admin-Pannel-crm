@@ -55,6 +55,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '../../../../../lib/utils';
 import api from '../../../../../lib/api';
 
 const CUSTOMER_STATUSES = ['ACTIVE', 'INACTIVE', 'UPCOMING'];
@@ -918,8 +919,9 @@ function resolveCustomerAvatarUrl(row) {
     '';
   const trimmed = String(raw || '').trim();
   if (!trimmed || /unsplash|pexels|placeholder|dummy|_sample/i.test(trimmed)) return '';
-  if (/^https?:\/\/\S+$/i.test(trimmed) || trimmed.startsWith('/')) return trimmed;
-  return '';
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return trimmed;
+  // Relative paths are served by the API host, not by the admin panel.
+  return trimmed.startsWith('/') ? resolveMediaUrl(trimmed) : '';
 }
 
 function CustomerAvatar({ row, size = 'md', className = '' }) {
