@@ -13,7 +13,20 @@ export async function loadCalendarCustomers(search = '') {
   const payload = await api.get('/works/admin/calendar-customers', {
     params: search ? { search } : undefined,
   });
-  return unwrapList(payload);
+  // API rows are { customer: { id, name, ... }, subscription: { plan, ... }, openRequestCount }.
+  return unwrapList(payload)
+    .map((row) => {
+      const customer = row?.customer || row || {};
+      return {
+        ...customer,
+        id: customer.id ?? row?.customerId,
+        planName: row?.subscription?.plan?.name || customer.planName,
+        billingCycle: row?.subscription?.billingCycle,
+        subscription: row?.subscription,
+        openChangeRequests: row?.openRequestCount ?? customer.openChangeRequests ?? 0,
+      };
+    })
+    .filter((c) => c.id !== undefined && c.id !== null);
 }
 
 export async function loadCustomerCalendar(params = {}) {
