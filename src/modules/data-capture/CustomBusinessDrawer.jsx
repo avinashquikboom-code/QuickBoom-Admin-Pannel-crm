@@ -9,6 +9,15 @@ import { Textarea } from '@/components/common/Textarea';
 import { toast } from '@/hooks/use-toast';
 import { captureError, createCustomBusiness, uploadCapturePhoto } from '@/modules/data-capture/capture-api';
 
+const CATEGORY_SUGGESTIONS = [
+  'Restaurant', 'Cafe', 'Hotel', 'Hospital', 'Pharmacy', 'Clinic', 'School', 'College',
+  'Gym', 'Salon', 'Grocery store', 'Supermarket', 'Clothing store', 'Electronics store',
+  'Bank', 'Real estate agency', 'Car repair', 'Dentist', 'Doctor', 'Lawyer',
+  'Accounting', 'Software company', 'Marketing agency', 'Construction company',
+  'Bakery', 'Pet store', 'Jewelry store', 'Furniture store', 'Travel agency',
+  'Retail Store', 'Automobile Dealer', 'Insurance agency', 'Logistics', 'Manufacturing', 'IT services',
+];
+
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_PHOTOS = 10;
@@ -202,7 +211,18 @@ export function CustomBusinessDrawer({ open, onOpenChange, onCreated }) {
             <Input value={form.businessName} onChange={set('businessName')} maxLength={200} />
           </Field>
           <Field label="Category" required error={errors.category}>
-            <Input value={form.category} onChange={set('category')} maxLength={120} placeholder="e.g. Bakery" />
+            <Input
+              value={form.category}
+              onChange={set('category')}
+              maxLength={120}
+              list="custom-business-category-options"
+              placeholder="Select or type category (e.g. Bakery)"
+            />
+            <datalist id="custom-business-category-options">
+              {CATEGORY_SUGGESTIONS.map((item) => (
+                <option key={item} value={item} />
+              ))}
+            </datalist>
           </Field>
           <Field label="Contact person">
             <Input value={form.contactPerson} onChange={set('contactPerson')} maxLength={200} />
@@ -234,7 +254,7 @@ export function CustomBusinessDrawer({ open, onOpenChange, onCreated }) {
           <Field label="City"><Input value={form.city} onChange={set('city')} maxLength={120} /></Field>
           <Field label="State"><Input value={form.state} onChange={set('state')} maxLength={120} /></Field>
           <Field label="Country"><Input value={form.country} onChange={set('country')} maxLength={120} /></Field>
-          <Field label="Postal code" error={errors.postalCode}>
+          <Field label="Pincode / Postal code" error={errors.postalCode}>
             <Input value={form.postalCode} onChange={set('postalCode')} maxLength={12} />
           </Field>
           <Field label="Latitude (optional)" error={errors.latitude}>
