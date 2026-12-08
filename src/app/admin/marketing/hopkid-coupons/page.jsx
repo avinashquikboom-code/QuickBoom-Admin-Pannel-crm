@@ -216,14 +216,33 @@ export default function HopKidGiftCouponsPage() {
         expiryDate: new Date(`${createForm.expiryDate}T23:59:59.000Z`).toISOString(),
         guardianEmail: createForm.guardianEmail.trim() || undefined,
       };
+      // The server rejects unknown fields, so each request sends only what its endpoint accepts:
+      // `count` is for bulk only, and bulk takes no recipient details.
+      const {
+        count,
+        recipientName,
+        childName,
+        guardianName,
+        guardianMobile,
+        guardianEmail,
+        guardianConsentRecorded,
+        deliveryMethod,
+        ...shared
+      } = payload;
       if (bulkMode) {
-        const res = await bulkGenerateHopKidCoupons({
-          ...payload,
-          count: Number(createForm.count || 1),
-        });
+        const res = await bulkGenerateHopKidCoupons({ ...shared, count: Number(count || 1) });
         toast.success(`Generated ${res.count} HopKid gift coupons.`);
       } else {
-        const created = await createHopKidCoupon(payload);
+        const created = await createHopKidCoupon({
+          ...shared,
+          recipientName,
+          childName,
+          guardianName,
+          guardianMobile,
+          guardianEmail,
+          guardianConsentRecorded,
+          deliveryMethod,
+        });
         toast.success(`Coupon ${created.code} generated.`);
       }
       setCreateOpen(false);
