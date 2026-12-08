@@ -45,9 +45,19 @@ const PROBATION_PERIODS = [
 ];
 
 const WORK_MODES = [
-  { value: 'Office', label: 'In-Office (Geo-fenced attendance mandatory)' },
-  { value: 'Hybrid', label: 'Hybrid (Split office & remote schedule)' },
-  { value: 'Remote', label: 'Fully Remote (Work from anywhere)' },
+  { value: 'IN_OFFICE', label: 'In-Office (Geo-fenced attendance mandatory)' },
+  { value: 'HYBRID', label: 'Hybrid (Split office & remote schedule)' },
+  { value: 'FULLY_REMOTE', label: 'Fully Remote (Work from anywhere)' },
+];
+
+const HYBRID_WEEKDAYS = [
+  { key: 'MON', label: 'Mon' },
+  { key: 'TUE', label: 'Tue' },
+  { key: 'WED', label: 'Wed' },
+  { key: 'THU', label: 'Thu' },
+  { key: 'FRI', label: 'Fri' },
+  { key: 'SAT', label: 'Sat' },
+  { key: 'SUN', label: 'Sun' },
 ];
 
 const WEEKLY_OFFS = [
@@ -290,23 +300,87 @@ export function Step2EmploymentInfo({
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
         <SectionHeader
           title="Shift & Branch Attendance Geo-fence"
-          description="Assign working schedule and geo-fence parameters required for mobile punch-in."
+          description={
+            store.workMode === 'FULLY_REMOTE'
+              ? 'Remote attendance – no office geo-fence restriction.'
+              : store.workMode === 'HYBRID'
+                ? 'Configure office days (geo-fenced) and remote days (unrestricted), plus shift schedule.'
+                : 'Assign working schedule and geo-fence parameters required for mobile punch-in.'
+          }
           icon={Clock}
         />
 
+        {store.workMode === 'FULLY_REMOTE' && (
+          <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs font-medium text-[#173D30]">
+            <Info className="size-4 shrink-0 text-[#16A34A]" />
+            <span>Remote attendance – no office geo-fence restriction.</span>
+          </div>
+        )}
+
+        {store.workMode === 'HYBRID' && (
+          <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700">
+                Hybrid Office Days <span className="text-rose-500">*</span>
+              </span>
+              <span className="text-[11px] text-slate-500">
+                Selected = Office (geo-fenced) · Unselected = Remote
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {HYBRID_WEEKDAYS.map((d) => {
+                const current = Array.isArray(store.hybridOfficeDays) ? store.hybridOfficeDays : [];
+                const active = current.includes(d.key);
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() => {
+                      const next = active
+                        ? current.filter((x) => x !== d.key)
+                        : [...current, d.key];
+                      store.updateField('hybridOfficeDays', next);
+                    }}
+                    className={cn(
+                      'rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
+                      active
+                        ? 'border-[#16A34A] bg-[#16A34A] text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100',
+                    )}
+                  >
+                    {d.label}
+                  </button>
+                );
+              })}
+            </div>
+            {validation.errors.hybridOfficeDays && (
+              <p className="text-[11px] font-medium text-rose-600">
+                {validation.errors.hybridOfficeDays}
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-4">
-          <SearchableSelect
-            label="Branch / Geo-fence Office"
-            required
-            options={officeOptions}
-            value={store.officeBranch}
-            onChange={(val) => store.updateField('officeBranch', val)}
-            onBlur={() => store.touchField('officeBranch')}
-            placeholder="Select physical branch..."
-            error={validation.errors.officeBranch}
-            touched={isErrorVisible('officeBranch')}
-            emptyText="No offices available. Please configure branches in Settings."
-          />
+          {store.workMode !== 'FULLY_REMOTE' ? (
+            <SearchableSelect
+              label="Branch / Geo-fence Office"
+              required
+              options={officeOptions}
+              value={store.officeBranch}
+              onChange={(val) => store.updateField('officeBranch', val)}
+              onBlur={() => store.touchField('officeBranch')}
+              placeholder="Select physical branch..."
+              error={validation.errors.officeBranch}
+              touched={isErrorVisible('officeBranch')}
+              emptyText="No offices available. Please configure branches in Settings."
+            />
+          ) : (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs text-slate-500 flex flex-col justify-center">
+              <span className="font-semibold text-slate-700">Branch / Geo-fence Office</span>
+              <span className="mt-0.5 text-[11px]">Optional for Fully Remote employees (existing assignment preserved).</span>
+            </div>
+          )}
 
           <SearchableSelect
             label="Shift Schedule"

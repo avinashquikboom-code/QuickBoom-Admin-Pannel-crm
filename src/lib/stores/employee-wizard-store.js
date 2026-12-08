@@ -45,7 +45,8 @@ const INITIAL_STATE = {
   exitDate: '',
   probationPeriod: '3 Months',
   employmentConfirmationDate: '',
-  workMode: 'Office', // 'Office' | 'Hybrid' | 'Remote'
+  workMode: 'IN_OFFICE', // 'IN_OFFICE' | 'HYBRID' | 'FULLY_REMOTE'
+  hybridOfficeDays: ['MON', 'TUE', 'WED'],
   workLocation: 'Head Office',
   officeBranch: '', // Office ID
   shiftAssignment: '', // Shift ID
@@ -273,6 +274,15 @@ export const useEmployeeWizardStore = create((set, get) => ({
       employeeType: employee.employeeType || 'COMPANY',
       employeeStatus: String(employee.status || 'ACTIVE').toUpperCase(),
       employmentType: employee.employmentType || 'FULL_TIME',
+      workMode: (() => {
+        const raw = String(employee.workMode || 'IN_OFFICE').trim().toUpperCase().replace(/[\s-]+/g, '_');
+        if (raw === 'REMOTE' || raw === 'FULLY_REMOTE') return 'FULLY_REMOTE';
+        if (raw === 'HYBRID') return 'HYBRID';
+        return 'IN_OFFICE';
+      })(),
+      hybridOfficeDays: Array.isArray(employee.hybridOfficeDays) && employee.hybridOfficeDays.length > 0
+        ? employee.hybridOfficeDays
+        : ['MON', 'TUE', 'WED'],
       workLocation: employee.branch || employee.office?.name || 'Head Office',
       officeBranch: employee.officeId ? String(employee.officeId) : '',
       shiftAssignment: employee.shiftId ? String(employee.shiftId) : '',
@@ -357,6 +367,7 @@ export const useEmployeeWizardStore = create((set, get) => ({
           probationPeriod: state.probationPeriod,
           employmentConfirmationDate: state.employmentConfirmationDate,
           workMode: state.workMode,
+          hybridOfficeDays: state.hybridOfficeDays,
           workLocation: state.workLocation,
           officeBranch: state.officeBranch,
           shiftAssignment: state.shiftAssignment,
@@ -508,6 +519,7 @@ export const useEmployeeWizardStore = create((set, get) => ({
         probationPeriod: state.probationPeriod,
         employmentConfirmationDate: state.employmentConfirmationDate,
         workMode: state.workMode,
+        hybridOfficeDays: state.hybridOfficeDays,
         weeklyOff: state.weeklyOff,
         attendancePolicy: state.attendancePolicy,
       },

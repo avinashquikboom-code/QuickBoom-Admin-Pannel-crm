@@ -79,8 +79,19 @@ export function validateStep(step, formData = {}, mode = 'create') {
         errors.employeeType = 'Employee classification is required';
       }
 
-      if (!formData.officeBranch) {
+      const normWorkMode = String(formData.workMode || 'IN_OFFICE')
+        .trim()
+        .toUpperCase()
+        .replace(/[\s-]+/g, '_');
+      const isFullyRemote = normWorkMode === 'FULLY_REMOTE' || normWorkMode === 'REMOTE';
+      const isHybrid = normWorkMode === 'HYBRID';
+
+      if (!isFullyRemote && !formData.officeBranch) {
         errors.officeBranch = 'Please assign a work branch / office';
+      }
+
+      if (isHybrid && (!Array.isArray(formData.hybridOfficeDays) || formData.hybridOfficeDays.length === 0)) {
+        errors.hybridOfficeDays = 'Select at least one office day for Hybrid mode';
       }
 
       if (!formData.shiftAssignment) {

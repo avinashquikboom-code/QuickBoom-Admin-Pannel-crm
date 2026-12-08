@@ -212,6 +212,10 @@ export default function EmployeesPage() {
                 exitDate: wizardData.employment.exitDate || null,
                 employeeType: wizardData.employment.employeeType || undefined,
                 employmentType: wizardData.employment.employmentType || undefined,
+                workMode: wizardData.employment.workMode || 'IN_OFFICE',
+                hybridOfficeDays: Array.isArray(wizardData.employment.hybridOfficeDays)
+                    ? wizardData.employment.hybridOfficeDays
+                    : [],
                 status: wizardData.employment.employeeStatus || undefined,
                 branch: wizardData.employment.workLocation || undefined,
                 officeId: wizardData.employment.officeBranch ? Number(wizardData.employment.officeBranch) : undefined,
