@@ -907,9 +907,29 @@ export default function CustomersRoute() {
   );
 }
 
-function CustomerName({ row, onOpen }) {
-  const name = row.name || 'Unnamed Customer';
-  const company = row.companyName || '';
+function resolveCustomerAvatarUrl(row) {
+  const raw =
+    row?.logo ||
+    row?.imageUrl ||
+    row?.profileImage ||
+    row?.avatar ||
+    row?.originLead?.imageUrl ||
+    row?.originLead?.images?.[0]?.url ||
+    '';
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || /unsplash|pexels|placeholder|dummy|_sample/i.test(trimmed)) return '';
+  if (/^https?:\/\/\S+$/i.test(trimmed) || trimmed.startsWith('/')) return trimmed;
+  return '';
+}
+
+function CustomerAvatar({ row, size = 'md', className = '' }) {
+  const [failed, setFailed] = React.useState(false);
+  const src = resolveCustomerAvatarUrl(row);
+  React.useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const name = row?.name || row?.companyName || 'Customer';
   const initials = name
     .trim()
     .split(/\s+/)
@@ -918,6 +938,34 @@ function CustomerName({ row, onOpen }) {
     .map((part) => part[0])
     .join('')
     .toUpperCase();
+
+  const sizeClass = size === 'lg' ? 'size-12 text-sm' : 'size-9 text-xs';
+
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className={`${sizeClass} shrink-0 rounded-full border border-emerald-200/60 bg-white object-cover shadow-2xs ${className}`}
+      />
+    );
+  }
+
+  return (
+    <span
+      className={`flex ${sizeClass} shrink-0 items-center justify-center rounded-full bg-emerald-100/70 font-bold text-[#107569] ring-1 ring-emerald-200/60 transition group-hover:bg-emerald-200/70 ${className}`}
+    >
+      {initials || 'CU'}
+    </span>
+  );
+}
+
+function CustomerName({ row, onOpen }) {
+  const name = row.name || 'Unnamed Customer';
+  const company = row.companyName || '';
 
   const isDuplicateCompany =
     Boolean(company) && company.trim().toLowerCase() === name.trim().toLowerCase();
@@ -932,9 +980,7 @@ function CustomerName({ row, onOpen }) {
       }}
       className="flex min-w-0 max-w-[260px] cursor-pointer items-center gap-3 text-left group"
     >
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100/70 text-xs font-bold text-[#107569] ring-1 ring-emerald-200/60 transition group-hover:bg-emerald-200/70">
-        {initials || 'CU'}
-      </span>
+      <CustomerAvatar row={row} size="md" />
       <div className="flex flex-col min-w-0 flex-1">
         <span
           title={name}
@@ -1003,14 +1049,7 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
       {/* Customer Header Card */}
       <div className="flex flex-col gap-3 rounded-2xl border border-emerald-100 bg-[#F5FAF7] p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white text-sm font-bold text-[#173D30] shadow-sm">
-            {(row.name || 'CU')
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((p) => p[0])
-              .join('')
-              .toUpperCase()}
-          </span>
+          <CustomerAvatar row={row} size="lg" className="shadow-sm" />
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-bold text-[#172033] break-words">{row.name}</h3>
             <p className="text-xs text-slate-500 break-words mt-0.5">

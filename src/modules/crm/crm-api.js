@@ -215,7 +215,26 @@ export async function loadCustomers(params = {}) {
   }
   const [list, metrics] = await Promise.all([api.get('/customers', { params: normalized }), api.get('/customers/metrics')]);
   const counts = list?.meta?.counts || list?.data?.meta?.counts || {};
-  return { rows: listFrom(list), metrics: bodyOf(metrics), pagination: pageOf(list), counts };
+  let rows = listFrom(list).map((row) => {
+    const rawImage = row?.logo || row?.imageUrl || row?.profileImage || row?.avatar || row?.originLead?.imageUrl || null;
+    const resolved = realCapturePhoto(rawImage);
+    return resolved ? { ...row, logo: resolved, imageUrl: resolved, profileImage: resolved } : row;
+  });
+  const missingImages = rows.filter((row) => !row?.logo && row?.leadId);
+  if (missingImages.length > 0) {
+    try {
+      const index = await capturePhotosByLead();
+      rows = rows.map((row) => {
+        if (row?.logo || !row?.leadId) return row;
+        const photos = index.byLead.get(Number(row.leadId));
+        if (!photos?.length) return row;
+        return { ...row, logo: photos[0], imageUrl: photos[0], profileImage: photos[0] };
+      });
+    } catch {
+      // Optional enrichment fallback
+    }
+  }
+  return { rows, metrics: bodyOf(metrics), pagination: pageOf(list), counts };
 }
 
 export function saveCustomer(values, id) {
