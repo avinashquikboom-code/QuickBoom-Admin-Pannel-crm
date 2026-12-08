@@ -136,6 +136,49 @@ export function createCapture(values) {
   });
 }
 
+export async function uploadCapturePhoto(file) {
+  const form = new FormData();
+  form.append('image', file);
+  const res = await api.post('/data-capture/photos', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  const url = res?.data?.url || res?.url;
+  if (!url) throw new Error(`Upload failed for ${file.name}.`);
+  return url;
+}
+
+/** Custom Business Entry: saved as a CUSTOM Data Capture record (no Google Place ID). */
+export function createCustomBusiness(values) {
+  const trim = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  const socialMedia = Object.fromEntries(
+    Object.entries(values.social || {}).map(([key, value]) => [key, trim(value)]).filter(([, value]) => value),
+  );
+  const description = trim(values.description);
+  const photos = [values.logoUrl, values.profileImageUrl, ...(values.photoUrls || [])].filter(Boolean);
+  return api.post('/data-capture', {
+    source: 'CUSTOM',
+    businessName: trim(values.businessName),
+    category: trim(values.category),
+    address: trim(values.address),
+    phone: trim(values.phone),
+    email: trim(values.email),
+    website: trim(values.website),
+    latitude: trim(values.latitude) ? Number(values.latitude) : undefined,
+    longitude: trim(values.longitude) ? Number(values.longitude) : undefined,
+    socialMedia: Object.keys(socialMedia).length ? socialMedia : undefined,
+    photos: photos.length ? photos : undefined,
+    rawData: {
+      contactPerson: trim(values.contactPerson),
+      alternatePhone: trim(values.alternatePhone),
+      city: trim(values.city),
+      state: trim(values.state),
+      country: trim(values.country),
+      postalCode: trim(values.postalCode),
+      description,
+      logoUrl: values.logoUrl || undefined,
+      profileImageUrl: values.profileImageUrl || undefined,
+    },
+  });
+}
+
 export function updateCapture(id, values) {
   return api.patch(`/data-capture/${id}`, {
     businessName: values.businessName,

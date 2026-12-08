@@ -66,6 +66,7 @@ import {
   validateCapture,
 } from '@/modules/data-capture/capture-api';
 import { DataCaptureDetailDrawer } from '@/modules/data-capture/DataCaptureDetailDrawer';
+import { CustomBusinessDrawer } from '@/modules/data-capture/CustomBusinessDrawer';
 
 const STATUS_OPTIONS = [
   { value: 'CAPTURED', label: 'Pending / Captured' },
@@ -80,6 +81,7 @@ const SOURCE_OPTIONS = [
   { value: 'GOOGLE_PLACES', label: 'Google Places' },
   { value: 'CSV_IMPORT', label: 'CSV Import' },
   { value: 'MANUAL', label: 'Manual' },
+  { value: 'CUSTOM', label: 'Custom' },
 ];
 
 const blank = {
@@ -106,10 +108,13 @@ export default function DataCapturePage() {
   const [selectedPlaces, setSelectedPlaces] = React.useState(null);
   const [detailRecord, setDetailRecord] = React.useState(null);
   const [refresh, setRefresh] = React.useState(0);
+  const [canCreate, setCanCreate] = React.useState(false);
+  const [customOpen, setCustomOpen] = React.useState(false);
 
   React.useEffect(() => {
     setAllowed(sessionCan('DATA_CAPTURE'));
     setCanDelete(sessionCanAction('DATA_CAPTURE', 'DELETE'));
+    setCanCreate(sessionCanAction('DATA_CAPTURE', 'CREATE'));
   }, []);
 
   React.useEffect(() => {
@@ -246,6 +251,16 @@ export default function DataCapturePage() {
         blank={blank}
         extraHeaderActions={
           <div className="flex flex-wrap items-center gap-2">
+            {canCreate && (
+              <Button
+                variant="outline"
+                onClick={() => setCustomOpen(true)}
+                className="h-9 px-3.5 rounded-xl border-slate-200 bg-white text-xs font-semibold text-[#173D30] hover:border-emerald-200 hover:bg-emerald-50 gap-1.5"
+              >
+                <FontAwesomeIcon icon={faBuilding} className="size-3.5" />
+                <span>Add Custom Business</span>
+              </Button>
+            )}
             {allowed && (
               <Button
                 onClick={() => {
@@ -549,6 +564,11 @@ export default function DataCapturePage() {
         onOpenChange={setExtractOpen}
         initialPlaces={selectedPlaces}
         onImported={() => setRefresh((value) => value + 1)}
+      />
+      <CustomBusinessDrawer
+        open={customOpen}
+        onOpenChange={setCustomOpen}
+        onCreated={() => setRefresh((value) => value + 1)}
       />
       <DataCaptureDetailDrawer
         record={detailRecord}

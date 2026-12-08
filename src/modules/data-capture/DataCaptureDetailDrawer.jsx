@@ -499,6 +499,13 @@ export function DataCaptureDetailDrawer({
                   value={capturedAtFormatted}
                 />
               )}
+              {typeof rawData.contactPerson === 'string' && rawData.contactPerson.trim() && (
+                <InfoCard
+                  icon={<UserCheck className="size-3.5" />}
+                  label="Contact Person"
+                  value={rawData.contactPerson.trim()}
+                />
+              )}
               {data.businessStatus && (
                 <InfoCard
                   icon={<Building2 className="size-3.5" />}
@@ -694,6 +701,9 @@ export function DataCaptureDetailDrawer({
               <UserCheck className="size-4 shrink-0 text-[#20C466]" />
               <span>
                 <strong>Imported as CRM Lead #{data.importedLeadId}</strong>
+                {data.linkedCustomerId && (
+                  <> · <strong>Customer #{data.linkedCustomerId}</strong></>
+                )}
               </span>
             </div>
           )}
