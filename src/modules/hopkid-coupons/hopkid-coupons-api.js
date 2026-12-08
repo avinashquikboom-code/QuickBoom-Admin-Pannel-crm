@@ -100,6 +100,10 @@ export async function downloadHopKidCouponPdf(publicId, code) {
   window.URL.revokeObjectURL(url);
 }
 
+export async function sendHopKidCouponDelivery(publicId, channel) {
+  return unwrap(await api.post(`/hopkid-coupons/${publicId}/deliveries/${channel.toLowerCase()}/send`));
+}
+
 export async function exportHopKidCoupons(params = {}, format = 'csv') {
   const clean = Object.fromEntries(
     Object.entries(params).filter(([, v]) => v !== '' && v != null),
