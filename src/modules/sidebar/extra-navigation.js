@@ -1,4 +1,4 @@
-import { MessageSquare, Mail, Layers, PlusCircle, Megaphone, FileText, Video } from 'lucide-react';
+import { MessageSquare, Mail, Layers, PlusCircle, Megaphone, FileText, Video, Gift } from 'lucide-react';
 import { faWhatsapp } from '@fortawesome/free-brands-svg-icons';
 import { faCalendar } from '@fortawesome/free-regular-svg-icons';
 import {
@@ -97,6 +97,11 @@ export const businessGrowthNavigation = [
 export const businessAdsNavigation = businessGrowthNavigation;
 
 export const marketingNavigation = [
+    {
+        name: 'HopKid Gift Coupons',
+        icon: Gift,
+        href: '/admin/marketing/hopkid-coupons',
+    },
     {
         name: "In App Ad's",
         icon: Video,
