@@ -153,13 +153,14 @@ export const checkLeadDuplicate = (values) => api.post('/leads/check-duplicate',
 export const searchGooglePlaces = (values) => api.post('/data-capture/extract', {
   categories: values.categories,
   searchLocation: values.searchLocation,
-  keyword: Array.isArray(values.categories) ? values.categories.join(', ') : values.keyword,
+  keyword: values.keyword || (Array.isArray(values.categories) ? values.categories.join(', ') : undefined),
   location: values.location || undefined,
   latitude: values.latitude ?? undefined,
   longitude: values.longitude ?? undefined,
   maxResults: values.maxResults ? Number(values.maxResults) : 20,
-  strict: true,
+  strict: values.strict ?? true,
 });
+export const loadDataCaptureConfig = () => api.get('/data-capture/config');
 export const suggestGoogleLocations = (input) => api.post('/data-capture/location-suggestions', { input });
 export const resolveGoogleLocation = (placeId) => api.post('/data-capture/location-details', { placeId });
 
