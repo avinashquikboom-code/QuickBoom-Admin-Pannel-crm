@@ -128,6 +128,33 @@ function metaStatusInfo(row) {
   };
 }
 
+// System messages whose WhatsApp template is chosen here instead of in code.
+const SYSTEM_EVENTS = [
+  ['CUSTOMER_PASSWORD_RESET_OTP', 'Password reset code'],
+  ['CUSTOMER_PASSWORD_RESET_SUCCESS', 'Password changed'],
+  ['HOPKID_GIFT_COUPON', 'HopKid gift coupon'],
+];
+
+function EventSelect({ row, onChange }) {
+  const isSystemEvent = SYSTEM_EVENTS.some(([key]) => key === row.key);
+  return (
+    <select
+      aria-label={`Used for: ${row.name}`}
+      className="max-w-[220px] rounded border border-slate-200 bg-white px-1 py-0.5 text-[11px] text-slate-600"
+      value={isSystemEvent ? row.key : ''}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => onChange(row, e.target.value)}
+    >
+      <option value="">{!isSystemEvent && row.key ? row.key : 'Used for: nothing'}</option>
+      {SYSTEM_EVENTS.map(([key, label]) => (
+        <option key={key} value={key}>
+          Used for: {label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function TemplateRowActions({
   row,
   statusInfo,
@@ -512,6 +539,17 @@ export function MetaTemplatesAll() {
       await load();
     } finally {
       setSyncingId(null);
+    }
+  }
+
+  async function assignEvent(template, event) {
+    try {
+      await api.patch(`/templates/meta/${template.id}/event`, { event });
+      toast.success(event ? 'Template assigned.' : 'Assignment removed.');
+      // Reload so a template that lost this event is updated too.
+      window.location.reload();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not assign the template.');
     }
   }
 
@@ -1269,7 +1307,7 @@ export function MetaTemplatesAll() {
                                 {row.name}
                               </p>
                               <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                                <span className="break-all font-mono">{row.key || '—'}</span>
+                                <EventSelect row={row} onChange={assignEvent} />
                                 {row.headerType && row.headerType !== 'NONE' && (
                                   <>
                                     <span>•</span>
@@ -1430,7 +1468,7 @@ export function MetaTemplatesAll() {
                   </span>
                 </div>
 
-                <p className="break-all text-xs text-slate-500">Key: {row.key || '—'} · Header: {row.headerType === 'DOCUMENT' ? 'Document / PDF' : row.headerType || 'None'} · Last synced: {row.lastSyncedAt ? new Date(row.lastSyncedAt).toLocaleString() : '—'}</p>
+                <p className="break-all text-xs text-slate-500">Header: {row.headerType === 'DOCUMENT' ? 'Document / PDF' : row.headerType || 'None'} · Last synced: {row.lastSyncedAt ? new Date(row.lastSyncedAt).toLocaleString() : '—'}</p>
                 {row.syncError && <p className="break-words text-xs text-rose-600">{row.syncError}</p>}
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 border border-slate-100">
                   <span className="font-mono text-xs text-slate-600 truncate">
@@ -1445,7 +1483,8 @@ export function MetaTemplatesAll() {
                   </button>
                 </div>
 
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <EventSelect row={row} onChange={assignEvent} />
                   <TemplateRowActions
                     row={row}
                     statusInfo={statusInfo}
