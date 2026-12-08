@@ -1,0 +1,43 @@
+import api from '../../../lib/api';
+
+function unwrapList(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.data)) return payload.data;
+  if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload?.requests)) return payload.requests;
+  if (Array.isArray(payload?.customers)) return payload.customers;
+  return [];
+}
+
+export async function loadCalendarCustomers(search = '') {
+  const payload = await api.get('/works/admin/calendar-customers', {
+    params: search ? { search } : undefined,
+  });
+  return unwrapList(payload);
+}
+
+export async function loadCustomerCalendar(params = {}) {
+  const clean = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined),
+  );
+  const payload = await api.get('/works/admin/calendar', { params: clean });
+  return unwrapList(payload);
+}
+
+export async function loadChangeRequests(params = {}) {
+  const clean = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined),
+  );
+  const payload = await api.get('/works/admin/change-requests', { params: clean });
+  return unwrapList(payload);
+}
+
+export async function reviewChangeRequest(requestId, body) {
+  const payload = await api.patch(`/works/admin/change-requests/${requestId}`, body);
+  return payload?.data || payload;
+}
+
+export async function editCalendarItem(workId, body) {
+  const payload = await api.patch(`/works/admin/${workId}/calendar-item`, body);
+  return payload?.data || payload;
+}
