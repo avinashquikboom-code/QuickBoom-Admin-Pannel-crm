@@ -124,12 +124,9 @@ export function CustomerPasswordDrawer({
       : 'set'
     : mode;
 
-  const hasMinLength = newPassword.length >= 8;
-  const hasUpper = /[A-Z]/.test(newPassword);
-  const hasLower = /[a-z]/.test(newPassword);
-  const hasNumberOrSpecial = /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(newPassword);
-  const isPasswordValid = hasMinLength && hasUpper && hasLower && hasNumberOrSpecial;
-  const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
+  const isPasswordValid = newPassword.length >= 6;
+  const isConfirmValid = confirmPassword.length >= 6;
+  const passwordsMatch = isPasswordValid && isConfirmValid && newPassword === confirmPassword;
   const isInactive = accountStatus
     ? !accountStatus.customerActive || !accountStatus.isActive
     : customer?.isActive === false;
@@ -160,7 +157,7 @@ export function CustomerPasswordDrawer({
       return;
     }
     if (!isPasswordValid) {
-      toast.error('Password must be at least 8 characters and include uppercase, lowercase, and a number or special character.');
+      toast.error('Minimum 6 characters required.');
       return;
     }
     if (!passwordsMatch) {
@@ -404,21 +401,11 @@ export function CustomerPasswordDrawer({
           </div>
 
           {newPassword.length > 0 ? (
-            <div className="space-y-0.5 text-[11px]">
-              <p className={hasMinLength ? 'text-emerald-700' : 'text-rose-600'}>
-                {hasMinLength ? '✓' : '•'} Minimum 8 characters
-              </p>
-              <p className={hasUpper && hasLower ? 'text-emerald-700' : 'text-rose-600'}>
-                {hasUpper && hasLower ? '✓' : '•'} Uppercase and lowercase letters
-              </p>
-              <p className={hasNumberOrSpecial ? 'text-emerald-700' : 'text-rose-600'}>
-                {hasNumberOrSpecial ? '✓' : '•'} At least one number or special character
-              </p>
-            </div>
-          ) : (
-            <p className="text-[11px] text-slate-500">
-              Minimum 8 characters with uppercase, lowercase, and a number or special character.
+            <p className={`text-[11px] font-medium ${isPasswordValid ? 'text-emerald-700' : 'text-rose-600'}`}>
+              {isPasswordValid ? '✓ Minimum 6 characters.' : 'Minimum 6 characters.'}
             </p>
+          ) : (
+            <p className="text-[11px] text-slate-500">Minimum 6 characters.</p>
           )}
         </div>
 
@@ -444,9 +431,11 @@ export function CustomerPasswordDrawer({
               {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
           </div>
-          {confirmPassword.length > 0 && !passwordsMatch && (
+          {confirmPassword.length > 0 && !isConfirmValid ? (
+            <p className="text-[11px] text-rose-600">Minimum 6 characters.</p>
+          ) : confirmPassword.length > 0 && !passwordsMatch ? (
             <p className="text-[11px] text-rose-600">Passwords do not match.</p>
-          )}
+          ) : null}
         </div>
 
         <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs cursor-pointer">
