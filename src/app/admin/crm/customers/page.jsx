@@ -38,6 +38,7 @@ import {
   Clock,
   ExternalLink,
   FileSpreadsheet,
+  KeyRound,
   Mail,
   MapPin,
   Phone,
@@ -1045,7 +1046,7 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
             onClick={() => onResetPassword(row)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 shadow-2xs transition hover:bg-amber-100 cursor-pointer"
           >
-            <FontAwesomeIcon icon={faKey} className="size-3.5 text-amber-700" />
+            <KeyRound className="size-3.5 text-amber-700" />
             {row?.hasAuthAccount ? 'Reset Password' : 'Set Password'}
           </button>
         )}
