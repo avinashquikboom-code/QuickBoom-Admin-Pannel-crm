@@ -238,19 +238,27 @@ function SocialLinks({ lead }) {
 }
 
 function LeadAvatar({ lead }) {
-  const [failed, setFailed] = React.useState(false);
-  const [loaded, setLoaded] = React.useState(false);
-  const src = failed ? '' : leadImageUrl(lead);
+  // Load/fail state is keyed by URL instead of being reset in an effect: a cached
+  // image can fire onLoad before a mount effect runs, and resetting afterwards
+  // left the thumbnail hidden forever (blank box). Failed URLs fall through to
+  // the next stored image, then to the initials.
+  const [failedUrls, setFailedUrls] = React.useState(() => new Set());
+  const [loadedSrc, setLoadedSrc] = React.useState('');
+  const src = leadImageUrls(lead).find((url) => !failedUrls.has(url)) || '';
+  const loaded = Boolean(src) && loadedSrc === src;
+  const imgRef = React.useCallback((node) => {
+    if (node && node.complete && node.naturalWidth > 0) setLoadedSrc(node.getAttribute('src') || '');
+  }, []);
+  const markFailed = (url) => setFailedUrls((current) => new Set(current).add(url));
   const displayName = lead?.companyName || lead?.businessName || lead?.name || personName(lead);
   const initials = leadInitials(displayName === '—' ? '' : displayName);
-  React.useEffect(() => { setFailed(false); setLoaded(false); }, [src]);
   const frame = 'inline-flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#E2E8E5] bg-[#E8F1EC] align-middle';
   const letter = <span className={`${frame} text-xs font-bold leading-none text-[#163A2E]`} aria-hidden="true">{(initials || 'L')[0]}</span>;
   if (!src) return letter;
   return (
     <span className={frame}>
       {!loaded ? <span className="h-full w-full animate-pulse bg-[#E8F1EC]" /> : null}
-      <img src={src} alt="" width={44} height={44} className={`h-full w-full object-cover ${loaded ? '' : 'hidden'}`} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />
+      <img key={src} ref={imgRef} src={src} alt="" width={44} height={44} className={`h-full w-full object-cover ${loaded ? '' : 'hidden'}`} onLoad={() => setLoadedSrc(src)} onError={() => markFailed(src)} />
     </span>
   );
 }

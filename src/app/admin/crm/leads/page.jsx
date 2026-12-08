@@ -55,6 +55,7 @@ import {
   socialFormValues,
   LeadAvatar,
   LeadPhotos,
+  SocialLinks,
 } from '@/modules/crm/ManualLeadDrawer';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { listPosProposals } from '@/modules/pos/pos-api';
@@ -2077,6 +2078,7 @@ function LeadDossierContent({ lead, stages = [], onEdit }) {
             </span>
           </div>
         </div>
+        <SocialLinks lead={lead} />
       </div>
 
       {/* Sales Pipeline & Assignment Details */}
