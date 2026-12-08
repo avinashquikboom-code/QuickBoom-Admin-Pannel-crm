@@ -72,6 +72,7 @@ export const whatsAppMarketingNavigation = [
     { name: 'Inbox', href: '/admin/sections/meta-inbox', icon: MessageSquare },
     { name: 'Add Single Template', href: '/admin/sections/meta-templates/create', icon: PlusCircle },
     { name: 'Campaigns', href: '/admin/sections/meta-templates/campaigns', icon: Megaphone },
+    { name: 'Delivery Status', href: '/admin/sections/meta-templates/deliveries', icon: Layers },
 ];
 
 export const emailMarketingNavigation = [
