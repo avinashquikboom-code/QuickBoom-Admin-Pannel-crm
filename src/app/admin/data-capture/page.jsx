@@ -33,6 +33,8 @@ import {
   Copy,
   Database,
   ExternalLink,
+  Eye,
+  Globe,
   Layers,
   Mail,
   MapPin,
@@ -53,14 +55,17 @@ import {
   createCapture,
   createLeadFromCapture,
   deleteCaptures,
+  extractCaptureImages,
   loadCaptureUsage,
   loadCaptures,
   rejectCapture,
   removeCapture,
+  resolveCaptureImageUrl,
   sessionCan,
   updateCapture,
   validateCapture,
 } from '@/modules/data-capture/capture-api';
+import { DataCaptureDetailDrawer } from '@/modules/data-capture/DataCaptureDetailDrawer';
 
 const STATUS_OPTIONS = [
   { value: 'CAPTURED', label: 'Pending / Captured' },
@@ -99,6 +104,7 @@ export default function DataCapturePage() {
   const [usageError, setUsageError] = React.useState(false);
   const [extractOpen, setExtractOpen] = React.useState(false);
   const [selectedPlaces, setSelectedPlaces] = React.useState(null);
+  const [detailRecord, setDetailRecord] = React.useState(null);
   const [refresh, setRefresh] = React.useState(0);
 
   React.useEffect(() => {
@@ -307,14 +313,26 @@ export default function DataCapturePage() {
             className: 'min-w-[220px] max-w-[300px]',
             cell: (row) => (
               <div className="flex min-w-0 items-center gap-3">
-                <BusinessAvatar name={row.businessName} src={businessImage(row)} />
+                <button
+                  type="button"
+                  onClick={() => setDetailRecord(row)}
+                  aria-label={`View details for ${row.businessName || 'business'}`}
+                  className="shrink-0 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#20C466]"
+                >
+                  <BusinessAvatar name={row.businessName} src={businessImage(row)} />
+                </button>
                 <div className="min-w-0 flex-1">
-                  <p
-                    className="truncate text-sm font-semibold text-[#172B24]"
-                    title={row.businessName || 'Incomplete record'}
+                  <button
+                    type="button"
+                    onClick={() => setDetailRecord(row)}
+                    className="group inline-flex max-w-full items-center gap-1.5 text-left focus:outline-none"
+                    title={`View details for ${row.businessName || 'Incomplete record'}`}
                   >
-                    {row.businessName || 'Incomplete record'}
-                  </p>
+                    <span className="truncate text-sm font-semibold text-[#172B24] transition-colors group-hover:text-[#16A34A] group-hover:underline">
+                      {row.businessName || 'Incomplete record'}
+                    </span>
+                    <Eye className="size-3.5 shrink-0 text-slate-400 transition-colors group-hover:text-[#16A34A]" />
+                  </button>
                   <GooglePlaceIdBadge placeId={row.googlePlaceId} />
                 </div>
               </div>
@@ -429,6 +447,11 @@ export default function DataCapturePage() {
           toast.success(id ? 'Record updated' : 'Record created');
         }}
         rowActions={(reload) => [
+          {
+            label: 'View Details',
+            icon: faBuilding,
+            onSelect: (row) => setDetailRecord(row),
+          },
           ...(allowed
             ? [
                 {
@@ -483,77 +506,6 @@ export default function DataCapturePage() {
               ]
             : []),
         ]}
-        detail={(row) => (
-          <div className="space-y-4 text-sm">
-            <div className="flex items-center gap-3 rounded-2xl border border-emerald-100 bg-[#F5FAF7] p-4">
-              <BusinessAvatar name={row.businessName} src={businessImage(row)} />
-              <div>
-                <p className="font-bold text-base text-[#172B24]">{row.businessName}</p>
-                <p className="text-xs text-slate-500">
-                  {row.category || 'No category'} · {row.source || 'GOOGLE_PLACES'}
-                </p>
-                {row.googlePlaceId && (
-                  <p className="mt-1 font-mono text-[11px] text-slate-400">
-                    Place ID: {row.googlePlaceId}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 bg-white p-3">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                  <Phone className="size-3.5" />
-                  Phone
-                </p>
-                <p className="mt-1 font-medium text-slate-800">{row.phone || '—'}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                  <Mail className="size-3.5" />
-                  Email
-                </p>
-                <p className="mt-1 font-medium text-slate-800">{row.email || '—'}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3 sm:col-span-2">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                  <MapPin className="size-3.5" />
-                  Address
-                </p>
-                <p className="mt-1 font-medium text-slate-800">{row.address || '—'}</p>
-                {row.googleMapsUrl && (
-                  <a
-                    href={row.googleMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1.5 inline-flex items-center gap-1 text-xs text-[#173D30] underline hover:text-emerald-700"
-                  >
-                    View on Google Maps <ExternalLink className="size-3" />
-                  </a>
-                )}
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3 sm:col-span-2">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                  <Globe className="size-3.5" />
-                  Website & Social Presence
-                </p>
-                <div className="mt-2">
-                  <SocialAndWebsiteCell row={row} />
-                </div>
-              </div>
-            </div>
-            {row.importedLeadId && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
-                <strong>Imported as CRM Lead #{row.importedLeadId}</strong>
-              </div>
-            )}
-            {row.notes && (
-              <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
-                <p className="font-semibold text-slate-700">Notes</p>
-                <p className="mt-1 text-slate-600">{row.notes}</p>
-              </div>
-            )}
-          </div>
-        )}
       />
       {deletionResult && (
         <div
@@ -597,6 +549,30 @@ export default function DataCapturePage() {
         onOpenChange={setExtractOpen}
         initialPlaces={selectedPlaces}
         onImported={() => setRefresh((value) => value + 1)}
+      />
+      <DataCaptureDetailDrawer
+        record={detailRecord}
+        open={Boolean(detailRecord)}
+        onOpenChange={(next) => {
+          if (!next) setDetailRecord(null);
+        }}
+        allowed={allowed}
+        eligible={eligible}
+        onConvertToLead={(row) => {
+          setDetailRecord(null);
+          setSelectedPlaces([row]);
+          setExtractOpen(true);
+        }}
+        onValidate={async (row) => {
+          try {
+            await validateCapture(row.id);
+            setRefresh((value) => value + 1);
+            setDetailRecord((prev) => (prev && prev.id === row.id ? { ...prev, status: 'VALIDATED' } : prev));
+            toast.success('Capture record validated');
+          } catch (error) {
+            toast.error(captureError(error));
+          }
+        }}
       />
     </>
   );
@@ -847,23 +823,9 @@ function CaptureEmptyState({ onFindPlaces, allowed }) {
   );
 }
 
-function safeHttp(value) {
-  try {
-    const raw = String(value || '').trim();
-    if (!raw) return '';
-    const toTest = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-    const url = new URL(toTest);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : '';
-  } catch {
-    return '';
-  }
-}
-
 function businessImage(row) {
-  const photo = Array.isArray(row.photos)
-    ? row.photos.find((item) => safeHttp(typeof item === 'string' ? item : item?.url))
-    : '';
-  return safeHttp(typeof photo === 'string' ? photo : photo?.url);
+  const { photos, logoUrl } = extractCaptureImages(row);
+  return photos[0]?.url || logoUrl || resolveCaptureImageUrl(row?.imageUrl);
 }
 
 function BusinessAvatar({ name, src }) {
