@@ -73,9 +73,19 @@ export function CustomerPasswordDrawer({
   const [statusLoading, setStatusLoading] = React.useState(false);
   const [statusError, setStatusError] = React.useState('');
   const [accountStatus, setAccountStatus] = React.useState(null);
+  const [resetComplete, setResetComplete] = React.useState(false);
+  const [confirmedPasswordOnce, setConfirmedPasswordOnce] = React.useState('');
+  const [copiedOnce, setCopiedOnce] = React.useState(false);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setNewPassword('');
+      setConfirmPassword('');
+      setConfirmedPasswordOnce('');
+      setResetComplete(false);
+      setCopiedOnce(false);
+      return;
+    }
     setNewPassword('');
     setConfirmPassword('');
     setShowPassword(false);
@@ -83,6 +93,9 @@ export function CustomerPasswordDrawer({
     setForcePasswordChange(mode === 'reset');
     setStatusError('');
     setAccountStatus(null);
+    setResetComplete(false);
+    setConfirmedPasswordOnce('');
+    setCopiedOnce(false);
   }, [open, mode, customer?.id]);
 
   React.useEffect(() => {
@@ -111,7 +124,11 @@ export function CustomerPasswordDrawer({
       : 'set'
     : mode;
 
-  const isPasswordValid = newPassword.length >= 6;
+  const hasMinLength = newPassword.length >= 8;
+  const hasUpper = /[A-Z]/.test(newPassword);
+  const hasLower = /[a-z]/.test(newPassword);
+  const hasNumberOrSpecial = /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(newPassword);
+  const isPasswordValid = hasMinLength && hasUpper && hasLower && hasNumberOrSpecial;
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
   const isInactive = accountStatus
     ? !accountStatus.customerActive || !accountStatus.isActive
@@ -143,7 +160,7 @@ export function CustomerPasswordDrawer({
       return;
     }
     if (!isPasswordValid) {
-      toast.error('Minimum 6 characters required.');
+      toast.error('Password must be at least 8 characters and include uppercase, lowercase, and a number or special character.');
       return;
     }
     if (!passwordsMatch) {
@@ -170,8 +187,11 @@ export function CustomerPasswordDrawer({
             ? 'Customer password reset successfully.'
             : 'Customer password set successfully.'),
       );
+      setConfirmedPasswordOnce(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setResetComplete(true);
       onSuccess?.();
-      onOpenChange(false);
     } catch (err) {
       toast.error(crmError(err));
     } finally {
@@ -186,19 +206,81 @@ export function CustomerPasswordDrawer({
       ? 'Reset the Customer App password directly without OTP. Active sessions will be invalidated.'
       : 'Create Customer App login access and set a password without OTP.';
 
+  const handleCopyOnce = async () => {
+    if (!confirmedPasswordOnce || copiedOnce || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(confirmedPasswordOnce);
+      setCopiedOnce(true);
+      setConfirmedPasswordOnce('');
+      toast.success('Password copied once. It will not be shown again after closing.');
+    } catch {
+      toast.error('Unable to copy password.');
+    }
+  };
+
   return (
     <FormDrawer
       open={open}
       onOpenChange={onOpenChange}
       title={title}
       description={description}
-      onSubmit={handleSave}
-      submitLabel={submitting ? 'Saving...' : 'Save Password'}
-      cancelLabel="Cancel"
+      onSubmit={resetComplete ? () => onOpenChange(false) : handleSave}
+      submitLabel={
+        resetComplete
+          ? 'Done'
+          : submitting
+            ? effectiveMode === 'reset'
+              ? 'Resetting...'
+              : 'Saving...'
+            : effectiveMode === 'reset'
+              ? 'Reset Password'
+              : 'Set Password'
+      }
+      cancelLabel={resetComplete ? 'Close' : 'Cancel'}
+      showFooter={!resetComplete}
       loading={submitting}
-      disabled={submitting || !isPasswordValid || !passwordsMatch || missingEmail}
+      disabled={!resetComplete && (submitting || !isPasswordValid || !passwordsMatch || missingEmail)}
       size="standard"
     >
+      {resetComplete ? (
+        <div className="space-y-4 py-2">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 space-y-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="size-5 text-emerald-600 shrink-0" />
+              <span>
+                {effectiveMode === 'reset'
+                  ? 'Customer password reset successfully.'
+                  : 'Customer password set successfully.'}
+              </span>
+            </div>
+            <p className="text-xs text-emerald-800">
+              All previous Customer App sessions and refresh tokens have been revoked.
+              {forcePasswordChange
+                ? ' The customer will be required to change this temporary password after their first login.'
+                : ''}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs">
+            <p className="text-slate-700 font-medium">
+              {copiedOnce
+                ? 'Password copied to clipboard and cleared from view.'
+                : 'You can copy the newly assigned password once to share it with the customer. It will never be displayed again after closing.'}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {!copiedOnce && confirmedPasswordOnce && (
+                <Button type="button" variant="outline" size="sm" onClick={handleCopyOnce}>
+                  <Copy className="mr-1.5 size-3.5" />
+                  Copy Password Once
+                </Button>
+              )}
+              <Button type="button" size="sm" onClick={() => onOpenChange(false)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="space-y-5">
         {customer && (
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs space-y-2">
@@ -322,11 +404,21 @@ export function CustomerPasswordDrawer({
           </div>
 
           {newPassword.length > 0 ? (
-            <p className={`text-[11px] font-medium ${isPasswordValid ? 'text-emerald-700' : 'text-rose-600'}`}>
-              {isPasswordValid ? '✓ Minimum 6 characters required' : 'Minimum 6 characters required'}
-            </p>
+            <div className="space-y-0.5 text-[11px]">
+              <p className={hasMinLength ? 'text-emerald-700' : 'text-rose-600'}>
+                {hasMinLength ? '✓' : '•'} Minimum 8 characters
+              </p>
+              <p className={hasUpper && hasLower ? 'text-emerald-700' : 'text-rose-600'}>
+                {hasUpper && hasLower ? '✓' : '•'} Uppercase and lowercase letters
+              </p>
+              <p className={hasNumberOrSpecial ? 'text-emerald-700' : 'text-rose-600'}>
+                {hasNumberOrSpecial ? '✓' : '•'} At least one number or special character
+              </p>
+            </div>
           ) : (
-            <p className="text-[11px] text-slate-500">Minimum 6 characters required</p>
+            <p className="text-[11px] text-slate-500">
+              Minimum 8 characters with uppercase, lowercase, and a number or special character.
+            </p>
           )}
         </div>
 
@@ -373,6 +465,7 @@ export function CustomerPasswordDrawer({
           </span>
         </label>
       </div>
+      )}
     </FormDrawer>
   );
 }

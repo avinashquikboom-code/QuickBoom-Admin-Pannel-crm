@@ -779,6 +779,15 @@ export default function CustomersRoute() {
             row={row}
             onEdit={() => {}}
             onAssignTeam={(customer) => setAssignModalCustomer(customer)}
+            onResetPassword={
+              allowed
+                ? (customer) => {
+                    setPasswordDrawerCustomer(customer);
+                    setPasswordDrawerMode(customer?.hasAuthAccount ? 'reset' : 'set');
+                    setPasswordDrawerOpen(true);
+                  }
+                : undefined
+            }
           />
         )}
         toolbar={({ selected, clearSelection }) => {
@@ -832,17 +841,6 @@ export default function CustomersRoute() {
         }}
         loading={deleting}
         onConfirm={confirmDelete}
-      />
-
-      <CustomerPasswordDrawer
-        open={passwordDrawerOpen}
-        onOpenChange={(nextOpen) => {
-          setPasswordDrawerOpen(nextOpen);
-          if (!nextOpen) setPasswordDrawerCustomer(null);
-        }}
-        customer={passwordDrawerCustomer}
-        mode={passwordDrawerMode}
-        onSuccess={() => setRefreshToken((value) => value + 1)}
       />
 
       <PermanentDeleteDialog
@@ -971,7 +969,7 @@ function CustomerName({ row, onOpen }) {
   );
 }
 
-function CustomerDetail({ row, onAssignTeam }) {
+function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
   const [activeTab, setActiveTab] = React.useState('overview');
   const [related, setRelated] = React.useState({ deals: [], visits: [], activities: [] });
   const [loadingRelated, setLoadingRelated] = React.useState(true);
@@ -1041,6 +1039,16 @@ function CustomerDetail({ row, onAssignTeam }) {
           <UsersRound className="size-3.5 text-[#173D30]" />
           {assignedTeamName ? `Team: ${assignedTeamName}` : 'Assign Team'}
         </button>
+        {onResetPassword && (
+          <button
+            type="button"
+            onClick={() => onResetPassword(row)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 shadow-2xs transition hover:bg-amber-100 cursor-pointer"
+          >
+            <FontAwesomeIcon icon={faKey} className="size-3.5 text-amber-700" />
+            {row?.hasAuthAccount ? 'Reset Password' : 'Set Password'}
+          </button>
+        )}
         {row.phone && (
           <a
             href={`tel:${row.phone}`}
