@@ -98,11 +98,6 @@ export const businessAdsNavigation = businessGrowthNavigation;
 
 export const marketingNavigation = [
     {
-        name: 'HopKid Gift Coupons',
-        icon: Gift,
-        href: '/admin/marketing/hopkid-coupons',
-    },
-    {
         name: "In App Ad's",
         icon: Video,
         href: '/admin/content/trending',
@@ -128,6 +123,11 @@ export const marketingNavigation = [
             { name: 'Delivery settings', href: '/admin/settings/notifications?tab=delivery', icon: faGear },
             { name: 'History', href: '/admin/settings/notifications?tab=history', icon: faClockRotateLeft },
         ],
+    },
+    {
+        name: 'Gift Coupons',
+        icon: Gift,
+        href: '/admin/marketing/hopkid-coupons',
     },
 ];
 

@@ -133,6 +133,12 @@ const SYSTEM_EVENTS = [
   ['CUSTOMER_PASSWORD_RESET_OTP', 'Password reset code'],
   ['CUSTOMER_PASSWORD_RESET_SUCCESS', 'Password changed'],
   ['HOPKID_GIFT_COUPON', 'HopKid gift coupon'],
+  ['CUSTOMER_PLAN_PURCHASE', 'Plan purchase confirmation'],
+  ['CUSTOMER_PLAN_EXPIRY_REMINDER', 'Plan expiry reminder'],
+  ['CUSTOMER_CALENDAR_PDF', 'Content calendar PDF'],
+  ['CUSTOMER_SCHEDULE_CREATED', 'Schedule added'],
+  ['CUSTOMER_SCHEDULE_UPDATED', 'Schedule updated / rescheduled'],
+  ['CUSTOMER_SCHEDULE_CANCELLED', 'Schedule cancelled'],
 ];
 
 function EventSelect({ row, onChange }) {
