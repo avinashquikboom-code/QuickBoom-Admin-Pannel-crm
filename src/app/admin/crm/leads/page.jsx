@@ -394,17 +394,24 @@ export default function LeadsRoute() {
   const [filterEmployees, setFilterEmployees] = React.useState([]);
   const [departments, setDepartments] = React.useState([]);
   const [stages, setStages] = React.useState([]);
+  const [stagesLoading, setStagesLoading] = React.useState(true);
   const [stageError, setStageError] = React.useState('');
   const [importOpen, setImportOpen] = React.useState(false);
   const [quickAssignOpen, setQuickAssignOpen] = React.useState(false);
   const [quickAssignLeads, setQuickAssignLeads] = React.useState([]);
   const [reloadKey, setReloadKey] = React.useState(0);
+  const [backgroundReloadKey, setBackgroundReloadKey] = React.useState(0);
 
   // Table Data & State
   const [rows, setRows] = React.useState([]);
   const [payload, setPayload] = React.useState({});
-  const [loading, setLoading] = React.useState(true);
+  const [initialLoading, setInitialLoading] = React.useState(true);
+  const [tableLoading, setTableLoading] = React.useState(true);
+  const [statsLoading, setStatsLoading] = React.useState(true);
+  const [hasLoadedStats, setHasLoadedStats] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [statsError, setStatsError] = React.useState('');
+  const isMountedRef = React.useRef(true);
 
   // Filters State
   const [query, setQuery] = React.useState({
@@ -516,12 +523,27 @@ export default function LeadsRoute() {
 
   // Load Permissions & Meta options on mount
   React.useEffect(() => {
+    isMountedRef.current = true;
     setAllowed(sessionCan('LEADS') || sessionCan('CRM'));
     setCanDelete(sessionCan('LEADS') || sessionCan('CRM'));
-    loadEmployees({ salesOnly: true }).then(setEmployees).catch(() => setEmployees([]));
-    (async () => { const all = []; for (let page = 1; page <= 100; page++) { const batch = await loadEmployees({ page, limit: 100 }); all.push(...batch); if (batch.length < 100) break; } setFilterEmployees(all.sort((a, b) => Number(/sales/i.test(b.department)) - Number(/sales/i.test(a.department)) || a.name.localeCompare(b.name))); })().catch(() => toast.error('Could not load employees.'));
-    loadDepartments().then(setDepartments).catch(() => setDepartments([]));
-    loadLeadStages().then(setStages).catch(() => { setStages([]); setStageError('Could not load pipeline stages. Refresh the page to retry.'); });
+    loadEmployees({ salesOnly: true }).then((d) => { if (isMountedRef.current) setEmployees(d); }).catch(() => { if (isMountedRef.current) setEmployees([]); });
+    (async () => { const all = []; for (let page = 1; page <= 100; page++) { const batch = await loadEmployees({ page, limit: 100 }); all.push(...batch); if (batch.length < 100) break; } if (isMountedRef.current) setFilterEmployees(all.sort((a, b) => Number(/sales/i.test(b.department)) - Number(/sales/i.test(a.department)) || a.name.localeCompare(b.name))); })().catch(() => toast.error('Could not load employees.'));
+    loadDepartments().then((d) => { if (isMountedRef.current) setDepartments(d); }).catch(() => { if (isMountedRef.current) setDepartments([]); });
+    setStagesLoading(true);
+    loadLeadStages()
+      .then((d) => {
+        if (!isMountedRef.current) return;
+        setStages(d);
+        setStageError('');
+      })
+      .catch(() => {
+        if (!isMountedRef.current) return;
+        setStages([]);
+        setStageError('Could not load pipeline stages. Refresh the page to retry.');
+      })
+      .finally(() => {
+        if (isMountedRef.current) setStagesLoading(false);
+      });
 
     // Check URL parameters for direct filters
     if (typeof window !== 'undefined') {
@@ -537,13 +559,20 @@ export default function LeadsRoute() {
         }));
       }
     }
+    return () => {
+      isMountedRef.current = false;
+    };
   }, []);
 
   // Fetch Leads
-  const fetchLeads = React.useCallback(async () => {
+  const fetchLeads = React.useCallback(async ({ silent = false } = {}) => {
     const requestId = ++requestSequence.current;
-    setLoading(true);
+    if (!silent) {
+      setTableLoading(true);
+      if (!hasLoadedStats) setStatsLoading(true);
+    }
     setError('');
+    setStatsError('');
     try {
       const result = await loadLeads({
         page: query.page,
@@ -551,29 +580,45 @@ export default function LeadsRoute() {
         ...filtersFrom(query),
         includeCounts: true,
       });
-      if (requestId !== requestSequence.current) return;
-      if (!Array.isArray(result.pagination?.counts)) throw new Error('Pipeline counts are unavailable. Please retry.');
+      if (!isMountedRef.current || requestId !== requestSequence.current) return;
       setRows(result.rows || []);
       setPayload(result);
       setSources(result.sources || []);
+      if (Array.isArray(result.pagination?.counts)) {
+        setHasLoadedStats(true);
+        setStatsError('');
+      } else {
+        setStatsError('Pipeline counts are unavailable. Please retry.');
+      }
       setError('');
     } catch (err) {
-      if (requestId !== requestSequence.current) return;
-      setError(crmError(err));
-      setRows([]);
-      setPayload({});
+      if (!isMountedRef.current || requestId !== requestSequence.current) return;
+      const msg = crmError(err);
+      setError(msg);
+      if (!hasLoadedStats) setStatsError(msg);
+      if (!silent) {
+        setRows([]);
+      }
     } finally {
-      if (requestId === requestSequence.current) setLoading(false);
+      if (isMountedRef.current && requestId === requestSequence.current) {
+        setInitialLoading(false);
+        setTableLoading(false);
+        setStatsLoading(false);
+      }
     }
-  }, [query]);
+  }, [query, hasLoadedStats]);
 
   React.useEffect(() => {
-    fetchLeads();
-    return () => { requestSequence.current += 1; };
+    fetchLeads({ silent: false });
   }, [fetchLeads, reloadKey]);
 
   React.useEffect(() => {
-    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') setReloadKey((value) => value + 1); };
+    if (backgroundReloadKey === 0) return;
+    fetchLeads({ silent: true });
+  }, [backgroundReloadKey, fetchLeads]);
+
+  React.useEffect(() => {
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') setBackgroundReloadKey((value) => value + 1); };
     window.addEventListener('focus', refreshWhenVisible);
     const timer = window.setInterval(refreshWhenVisible, 60000);
     return () => { window.removeEventListener('focus', refreshWhenVisible); window.clearInterval(timer); };
@@ -727,7 +772,7 @@ export default function LeadsRoute() {
         title="Leads"
         description="Create leads manually and manage existing CRM leads individually or in bulk."
         icon={Users}
-        badge={loading ? 'Loading…' : error ? 'Counts unavailable' : `${totalLeadsCount} Total`}
+        badge={initialLoading ? 'Loading…' : error || statsError ? 'Counts unavailable' : `${totalLeadsCount} Total`}
         badgeVariant="green"
         actions={
           <>
@@ -798,7 +843,12 @@ export default function LeadsRoute() {
         </div>
 
         {stageError && <p role="alert" className="text-xs text-red-700">{stageError}</p>}
-        {error && <p role="alert" className="text-xs text-red-700">Pipeline counts unavailable: {error}</p>}
+        {(statsError || error) && (
+          <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50/60 px-3 py-1.5 text-xs text-rose-700">
+            <span>Pipeline counts unavailable: {statsError || error}</span>
+            <button type="button" onClick={() => setReloadKey((v) => v + 1)} className="font-semibold underline hover:text-rose-900">Retry</button>
+          </div>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-2.5">
           {/* Total Leads Card */}
           <button
@@ -815,11 +865,31 @@ export default function LeadsRoute() {
               <span className="text-[11px] font-semibold text-slate-600 truncate">Total Leads</span>
               <span className="size-2 rounded-full bg-[#20C466]" />
             </div>
-            <span className="text-xl font-bold text-[#173D30] tracking-tight">
-              {loading ? '…' : error ? '—' : totalLeadsCount}
-            </span>
+            {(statsLoading && !hasLoadedStats) ? (
+              <span className="my-0.5 inline-block h-6 w-12 rounded-md bg-slate-200 animate-pulse" aria-label="Loading total leads" />
+            ) : (
+              <span className="text-xl font-bold text-[#173D30] tracking-tight">
+                {statsError || error ? '—' : totalLeadsCount}
+              </span>
+            )}
             <span className="text-[10px] text-slate-400 mt-0.5">Across all stages</span>
           </button>
+
+          {/* Placeholder stage skeletons while stages metadata is loading */}
+          {stagesLoading && combinedStageCards.length === 0 && [1, 2, 3, 4, 5, 6].map((idx) => (
+            <div
+              key={`stage-skel-${idx}`}
+              className="flex flex-col text-left p-3 rounded-xl border border-slate-200/90 bg-white shadow-2xs relative overflow-hidden animate-pulse"
+            >
+              <div className="absolute top-0 left-0 right-0 h-1 bg-slate-200" />
+              <div className="flex items-center justify-between gap-1 mb-1 mt-0.5">
+                <span className="h-3.5 w-16 rounded bg-slate-200" />
+                <span className="size-2 rounded-full bg-slate-200 shrink-0" />
+              </div>
+              <span className="my-0.5 inline-block h-6 w-10 rounded-md bg-slate-200" />
+              <span className="h-2.5 w-16 rounded bg-slate-100 mt-1" />
+            </div>
+          ))}
 
           {/* Dynamic 12 Lead Stages Cards + Extras */}
           {combinedStageCards.map((card) => {
@@ -860,9 +930,13 @@ export default function LeadsRoute() {
                     style={{ backgroundColor: card.color }}
                   />
                 </div>
-                <span className="text-xl font-bold text-slate-900 tracking-tight">
-                  {loading ? '…' : error ? '—' : card.count}
-                </span>
+                {(statsLoading && !hasLoadedStats) ? (
+                  <span className="my-0.5 inline-block h-6 w-10 rounded-md bg-slate-200 animate-pulse" aria-label={`Loading ${card.name} count`} />
+                ) : (
+                  <span className="text-xl font-bold text-slate-900 tracking-tight">
+                    {statsError || error ? '—' : card.count}
+                  </span>
+                )}
                 <span className="text-[10px] text-slate-400 mt-0.5">
                   {isSelected ? 'Filtered' : 'Click to filter'}
                 </span>
@@ -1099,14 +1173,16 @@ export default function LeadsRoute() {
         />
       )}
 
-      {/* 5. Main Leads Table (13 Columns Redesign) */}
+      {/* 5. Main Leads Table (14 Columns Redesign) */}
       <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden">
-        {loading ? (
+        {tableLoading ? (
           <div className="w-full overflow-x-auto min-w-0">
             <table className="w-full text-left text-xs text-slate-700 border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/75 text-[11px] font-semibold text-slate-600">
-                  <th className="py-3 px-3 w-10 text-center">#</th>
+                <tr className="border-b border-slate-200 bg-slate-50/75 text-[11px] font-semibold text-slate-600 select-none">
+                  <th className="py-3 px-3 w-10 text-center">
+                    <div className="size-4 bg-slate-200 rounded mx-auto animate-pulse" />
+                  </th>
                   <th className="py-3 px-3 min-w-[170px]">Lead</th>
                   <th className="py-3 px-3 min-w-[110px]">Category</th>
                   <th className="py-3 px-3 min-w-[130px]">Company</th>
@@ -1114,24 +1190,26 @@ export default function LeadsRoute() {
                   <th className="py-3 px-3 min-w-[120px]">Phone</th>
                   <th className="py-3 px-3 min-w-[140px]">Email</th>
                   <th className="py-3 px-3 min-w-[100px]">Source</th>
-                  <th className="py-3 px-3 min-w-[90px]">Priority</th>
+                  <th className="py-3 px-3 min-w-[95px]">Priority</th>
+                  <th className="py-3 px-3 min-w-[130px]">Created By</th>
                   <th className="py-3 px-3 min-w-[130px]">Assigned Employee</th>
-                  <th className="py-3 px-3 min-w-[100px]">Created Date</th>
+                  <th className="py-3 px-3 min-w-[105px]">Created Date</th>
                   <th className="py-3 px-3 min-w-[120px]">Stage</th>
                   <th className="py-3 px-3 text-right min-w-[110px]">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {[1, 2, 3, 4, 5].map((i) => (
+                {[1, 2, 3, 4, 5, 6].map((i) => (
                   <tr key={i} className="animate-pulse">
                     <td className="py-3.5 px-3 text-center">
                       <div className="size-4 bg-slate-200 rounded mx-auto" />
                     </td>
                     <td className="py-3.5 px-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="size-8 rounded-lg bg-slate-200" />
-                        <div className="space-y-1">
+                        <div className="size-8 rounded-lg bg-slate-200 shrink-0" />
+                        <div className="space-y-1.5">
                           <div className="h-3 w-24 bg-slate-200 rounded" />
+                          <div className="h-2.5 w-16 bg-slate-100 rounded" />
                         </div>
                       </div>
                     </td>
@@ -1154,10 +1232,13 @@ export default function LeadsRoute() {
                       <div className="h-3 w-24 bg-slate-200 rounded" />
                     </td>
                     <td className="py-3.5 px-3">
-                      <div className="h-4 w-14 bg-slate-200 rounded-md" />
+                      <div className="h-5 w-16 bg-slate-200 rounded-md" />
                     </td>
                     <td className="py-3.5 px-3">
-                      <div className="h-4 w-12 bg-slate-200 rounded-full" />
+                      <div className="h-5 w-14 bg-slate-200 rounded-full" />
+                    </td>
+                    <td className="py-3.5 px-3">
+                      <div className="h-3 w-20 bg-slate-200 rounded" />
                     </td>
                     <td className="py-3.5 px-3">
                       <div className="h-3 w-20 bg-slate-200 rounded" />
@@ -1166,10 +1247,13 @@ export default function LeadsRoute() {
                       <div className="h-3 w-16 bg-slate-200 rounded" />
                     </td>
                     <td className="py-3.5 px-3">
-                      <div className="h-4 w-16 bg-slate-200 rounded-full" />
+                      <div className="h-6 w-20 bg-slate-200 rounded-full" />
                     </td>
                     <td className="py-3.5 px-3 text-right">
-                      <div className="h-4 w-12 bg-slate-200 rounded ml-auto" />
+                      <div className="flex justify-end gap-1">
+                        <div className="size-6 bg-slate-200 rounded" />
+                        <div className="size-6 bg-slate-200 rounded" />
+                      </div>
                     </td>
                   </tr>
                 ))}
