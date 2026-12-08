@@ -482,9 +482,22 @@ export default function LeadsRoute() {
         );
       }
       setReloadKey((prev) => prev + 1);
-      toast.success(
-        `Lead stage updated to ${targetStage?.name || stageLabel(nextValue, stages)}`,
-      );
+      const conv = updated?.customerConversion;
+      if (conv?.customer?.id) {
+        if (conv.provisioningError) {
+          toast.warning(
+            `Lead moved to ${targetStage?.name || stageLabel(nextValue, stages)} & Customer #${conv.customer.id} linked, but login needs attention: ${conv.provisioningError}`,
+          );
+        } else {
+          toast.success(
+            `Lead moved to ${targetStage?.name || stageLabel(nextValue, stages)} & converted to Customer (${conv.customer.name})`,
+          );
+        }
+      } else {
+        toast.success(
+          `Lead stage updated to ${targetStage?.name || stageLabel(nextValue, stages)}`,
+        );
+      }
     } catch (err) {
       toast.error(crmError(err));
     } finally {
