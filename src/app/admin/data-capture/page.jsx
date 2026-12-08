@@ -564,6 +564,10 @@ export default function DataCapturePage() {
         onOpenChange={setExtractOpen}
         initialPlaces={selectedPlaces}
         onImported={() => setRefresh((value) => value + 1)}
+        onSelectCustomBusiness={() => {
+          setExtractOpen(false);
+          setCustomOpen(true);
+        }}
       />
       <CustomBusinessDrawer
         open={customOpen}

@@ -8,12 +8,14 @@ import { FormDrawer } from '@/components/common/drawers/FormDrawer';
 import { AdminSelectCheckbox } from '@/components/admin/bulk-selection';
 import { toast } from '@/hooks/use-toast';
 import { crmError, importGooglePlaces, loadCapturedPlace, resolveGoogleLocation, searchGooglePlaces, suggestGoogleLocations } from '@/modules/crm/crm-api';
+import { CustomBusinessDrawer } from '@/modules/data-capture/CustomBusinessDrawer';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import { faEnvelope, faGlobe, faLocationDot, faPhone, faXmark } from '@fortawesome/free-solid-svg-icons';
 function placeKey(place) { return place.googlePlaceId || String(place.id); }
 function unwrap(payload) { return payload?.data && !Array.isArray(payload.data) ? payload.data : payload || {}; }
 function Field({ label, children }) { return <Label className="grid gap-1 text-xs">{label}{children}</Label>; }
-const PLACE_CATEGORIES = ['Restaurant', 'Cafe', 'Hotel', 'Hospital', 'Pharmacy', 'Clinic', 'School', 'College', 'Gym', 'Salon', 'Grocery store', 'Supermarket', 'Clothing store', 'Electronics store', 'Bank', 'Real estate agency', 'Car repair', 'Dentist', 'Doctor', 'Lawyer', 'Accounting', 'Software company', 'Marketing agency', 'Construction company', 'Bakery', 'Pet store', 'Jewelry store', 'Furniture store', 'Travel agency', 'Insurance agency', 'Logistics', 'Manufacturing', 'IT services'];
+export const CUSTOM_BUSINESS_CATEGORY = 'Custom Business';
+export const PLACE_CATEGORIES = ['Restaurant', 'Cafe', 'Hotel', 'Hospital', 'Pharmacy', 'Clinic', 'School', 'College', 'Gym', 'Salon', 'Grocery store', 'Supermarket', 'Clothing store', 'Electronics store', 'Bank', 'Real estate agency', 'Car repair', 'Dentist', 'Doctor', 'Lawyer', 'Accounting', 'Software company', 'Marketing agency', 'Construction company', 'Bakery', 'Pet store', 'Jewelry store', 'Furniture store', 'Travel agency', 'Insurance agency', 'Logistics', 'Manufacturing', 'IT services'];
 
 function distanceKm(origin, place) {
   const lat1 = Number(origin?.latitude);
@@ -28,10 +30,12 @@ function distanceKm(origin, place) {
   return Math.round(6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
 }
 
-export function GooglePlacesPanel({ open, onOpenChange, onImported, initialPlaces = null, initialJobId = null }) {
+export function GooglePlacesPanel({ open, onOpenChange, onImported, onSelectCustomBusiness, initialPlaces = null, initialJobId = null }) {
   const [categories, setCategories] = React.useState([]);
   const [categoryQuery, setCategoryQuery] = React.useState('');
   const [categoryOpen, setCategoryOpen] = React.useState(false);
+  const [customOpen, setCustomOpen] = React.useState(false);
+  const categoryBoxRef = React.useRef(null);
   const [locationQuery, setLocationQuery] = React.useState('');
   const [location, setLocation] = React.useState(null);
   const [suggestions, setSuggestions] = React.useState([]);
@@ -52,7 +56,34 @@ export function GooglePlacesPanel({ open, onOpenChange, onImported, initialPlace
     setSelected([]); setOutcomes({}); setIndependentFields({}); setDetail(null);
   }, [open, initialPlaces, initialJobId]);
   const [limit, setLimit] = React.useState(20);
-  const categorySuggestions = PLACE_CATEGORIES.filter((item) => item.toLowerCase().includes(categoryQuery.trim().toLowerCase()) && !categories.includes(item)).slice(0, 8);
+  const normalizedCategoryQuery = categoryQuery.trim().toLowerCase();
+  const categorySuggestions = PLACE_CATEGORIES.filter((item) => item.toLowerCase().includes(normalizedCategoryQuery) && !categories.includes(item)).slice(0, 8);
+  const showCustomBusinessOption = !normalizedCategoryQuery || CUSTOM_BUSINESS_CATEGORY.toLowerCase().includes(normalizedCategoryQuery);
+  React.useEffect(() => {
+    if (!categoryOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (categoryBoxRef.current && !categoryBoxRef.current.contains(event.target)) {
+        setCategoryOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+  }, [categoryOpen]);
+  const handleSelectCustomBusiness = () => {
+    setCategoryQuery('');
+    setCategoryOpen(false);
+    setError('');
+    if (onSelectCustomBusiness) {
+      onSelectCustomBusiness();
+      return;
+    }
+    onOpenChange(false);
+    setCustomOpen(true);
+  };
   React.useEffect(() => {
     if (!open) return undefined;
     const previous = document.body.style.overflow;
@@ -73,13 +104,14 @@ export function GooglePlacesPanel({ open, onOpenChange, onImported, initialPlace
     return () => clearTimeout(timer);
   }, [location, locationQuery]);
   const search = async () => {
-    if (!categories.length) { setError('Select at least one business category.'); return; }
+    const googleCategories = categories.filter((item) => item.trim().toLowerCase() !== CUSTOM_BUSINESS_CATEGORY.toLowerCase());
+    if (!googleCategories.length) { setError('Select at least one business category.'); return; }
     if (!location?.address || location.latitude == null || location.longitude == null) { setError('Select a location from the suggestions.'); return; }
     setLoading(true);
     setError('');
     setSearched(true);
     try {
-      const result = unwrap(await searchGooglePlaces({ categories, searchLocation, location: location.address, latitude: location.latitude, longitude: location.longitude, maxResults: limit }));
+      const result = unwrap(await searchGooglePlaces({ categories: googleCategories, searchLocation, location: location.address, latitude: location.latitude, longitude: location.longitude, maxResults: limit }));
       const rows = result.places || result.records || [];
       const unique = [];
       const seen = new Set();
@@ -141,17 +173,30 @@ export function GooglePlacesPanel({ open, onOpenChange, onImported, initialPlace
     }
   };
   const failedIds = selected.filter((id) => outcomes[id]?.status === 'failed');
-  return <FormDrawer open={open} onOpenChange={(value) => { if (!importing) onOpenChange(value); }} title="Find Leads from Google" description="Google Maps details are shown as an attributed live preview. CRM fields must come from your own records or another authorized source." size="xl" showFooter={false} bodyClassName="!flex !min-h-0 !flex-1 !flex-col !overflow-hidden !space-y-0 !p-0" contentClassName="w-full sm:max-w-[760px]">
+  return <><FormDrawer open={open} onOpenChange={(value) => { if (!importing) onOpenChange(value); }} title="Find Leads from Google" description="Google Maps details are shown as an attributed live preview. CRM fields must come from your own records or another authorized source." size="xl" showFooter={false} bodyClassName="!flex !min-h-0 !flex-1 !flex-col !overflow-hidden !space-y-0 !p-0" contentClassName="w-full sm:max-w-[760px]">
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-        <div className="relative">
+        <div ref={categoryBoxRef} className="relative">
           <Label className="mb-1 block text-xs">Business Category</Label>
           <div className="flex min-h-10 flex-wrap items-center gap-1 rounded-lg border border-[#E2E8E5] bg-white px-2 py-1">
             {categories.map((item) => <button key={item} type="button" className="inline-flex items-center gap-1 rounded-full bg-[#E8F1EC] px-2 py-1 text-xs text-[#163A2E]" onClick={() => setCategories(categories.filter((value) => value !== item))}>{item} <FontAwesomeIcon icon={faXmark} className="size-3" /></button>)}
-            <input aria-label="Search business categories" className="h-8 min-w-40 flex-1 bg-transparent text-sm outline-none" placeholder="Search business categories..." value={categoryQuery} onFocus={() => setCategoryOpen(true)} onChange={(event) => { setCategoryQuery(event.target.value); setCategoryOpen(true); }} />
+            <input aria-label="Search business categories" className="h-8 min-w-40 flex-1 bg-transparent text-sm outline-none" placeholder="Search business categories..." value={categoryQuery} onFocus={() => setCategoryOpen(true)} onClick={() => setCategoryOpen(true)} onChange={(event) => { setCategoryQuery(event.target.value); setCategoryOpen(true); }} />
             {categories.length > 0 && <button type="button" className="text-xs text-[#718078]" onClick={() => setCategories([])}>Clear</button>}
           </div>
-          {categoryOpen && <div className="absolute z-30 mt-1 max-h-52 w-full overflow-auto rounded-lg border border-[#E2E8E5] bg-white shadow-lg">{categorySuggestions.map((item) => <button key={item} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#E8F1EC]" onClick={() => { setCategories([...categories, item]); setCategoryQuery(''); setCategoryOpen(false); }}>{item}</button>)}{!categorySuggestions.length && <p className="px-3 py-2 text-sm text-[#718078]">No matching categories</p>}</div>}
+          {categoryOpen && <div className="absolute z-30 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-[#E2E8E5] bg-white shadow-lg">
+            {showCustomBusinessOption && (
+              <button
+                type="button"
+                onClick={handleSelectCustomBusiness}
+                className="flex w-full items-center justify-between gap-2 border-b border-[#E2E8E5] bg-[#F4FAF6] px-3 py-2.5 text-left text-sm font-semibold text-[#163A2E] hover:bg-[#E8F1EC]"
+              >
+                <span>{CUSTOM_BUSINESS_CATEGORY}</span>
+                <span className="rounded-full bg-[#E8F1EC] px-2 py-0.5 text-[11px] font-medium text-[#163A2E]">Manual entry</span>
+              </button>
+            )}
+            {categorySuggestions.map((item) => <button key={item} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#E8F1EC]" onClick={() => { setCategories([...categories, item]); setCategoryQuery(''); setCategoryOpen(false); }}>{item}</button>)}
+            {!categorySuggestions.length && !showCustomBusinessOption && <p className="px-3 py-2 text-sm text-[#718078]">No matching categories</p>}
+          </div>}
         </div>
         <div className="relative">
           <Label className="mb-1 block text-xs">Location</Label>
@@ -225,6 +270,13 @@ export function GooglePlacesPanel({ open, onOpenChange, onImported, initialPlace
         </div>
       </div>
     </div>
-  </FormDrawer>;
+  </FormDrawer>
+  {!onSelectCustomBusiness && (
+    <CustomBusinessDrawer
+      open={customOpen}
+      onOpenChange={setCustomOpen}
+      onCreated={() => onImported?.()}
+    />
+  )}</>;
 }
 
