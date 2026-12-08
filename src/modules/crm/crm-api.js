@@ -166,6 +166,19 @@ export const resolveGoogleLocation = (placeId) => api.post('/data-capture/locati
 export const importGooglePlaces = (placeIds, jobId, places) => api.post('/data-capture/import-to-leads', { placeIds, jobId, places });
 export const loadCapturedPlace = (id) => api.get(`/data-capture/${id}`);
 export const bulkAssignLeads = (body) => api.post('/leads/bulk/assign', body);
+export function updateLeadStage(id, { stageId, status, notes } = {}) {
+  const body = {
+    ...(stageId != null && stageId !== '' ? { stageId: Number(stageId) } : {}),
+    ...(status ? { status } : {}),
+    ...(notes ? { notes } : {}),
+  };
+  return api.patch(`/leads/${id}/status`, body).then((response) => {
+    const updated = response?.data?.lead || response?.data?.data?.lead || response?.data?.data || response?.data || response;
+    const stage = String(updated?.stage?.key || updated?.status || status || '').toUpperCase();
+    if (stage === 'WON' || stage === 'FINAL_CALL' || stage === 'CLOSED_WON') notifyCustomersChanged();
+    return updated;
+  });
+}
 export const bulkLeadStatus = (body) => api.post('/leads/bulk/status', body).then((response) => {
   const stage = String(body?.status || '').toUpperCase();
   if (stage === 'WON' || stage === 'FINAL_CALL') notifyCustomersChanged();
