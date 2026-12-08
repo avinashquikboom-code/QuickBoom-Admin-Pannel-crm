@@ -563,7 +563,7 @@ export default function PointOfSalePage() {
     if (submitting) return;
 
     if (!selectedLead?.id) {
-      toast.error('Please search and select an eligible lead (DETAILS_SENT or later).');
+      toast.error('Please search and select a CRM lead.');
       return;
     }
     if (!customerName.trim()) {
@@ -1237,7 +1237,7 @@ export default function PointOfSalePage() {
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
         title="Create New Proposal"
-        description="Select an eligible lead, load packages, and calculate proposal totals."
+        description="Select a CRM lead, load packages, and calculate proposal totals."
         size="xl"
         onSubmit={handleSubmit}
         submitLabel={submitting ? 'Creating Proposal...' : 'Create Proposal'}
@@ -1337,7 +1337,7 @@ export default function PointOfSalePage() {
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
               <User className="size-4 text-[#16A34A]" />
-              <span>Customer Selection (DETAILS_SENT+)</span>
+              <span>Customer Selection</span>
             </div>
 
             <div ref={leadBoxRef} className="relative">
@@ -1361,10 +1361,10 @@ export default function PointOfSalePage() {
               {leadDropdownOpen ? (
                 <div className="absolute z-30 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
                   {leadsLoading ? (
-                    <div className="p-3 text-xs text-slate-500">Searching eligible leads...</div>
+                    <div className="p-3 text-xs text-slate-500">Searching leads...</div>
                   ) : leads.length === 0 ? (
                     <div className="p-3 text-xs text-slate-500">
-                      No eligible leads found at DETAILS_SENT stage or later.
+                      No matching leads found.
                     </div>
                   ) : (
                     leads.map((lead) => (

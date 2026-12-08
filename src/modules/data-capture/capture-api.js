@@ -9,6 +9,91 @@ export async function loadCaptures(params = {}) {
   return { rows: rowsOf(payload), pagination: pageOf(payload), total: payload?.total ?? payload?.pagination?.total ?? payload?.data?.pagination?.total };
 }
 
+export async function loadCaptureDetail(id) {
+  const payload = await api.get(`/data-capture/${encodeURIComponent(id)}`);
+  if (payload?.data && !Array.isArray(payload.data) && typeof payload.data === 'object') {
+    return payload.data;
+  }
+  return payload;
+}
+
+const PLACEHOLDER_PHOTO_RE = /unsplash|pexels|placeholder|dummy|_sample|sample\d|default_avatar/i;
+
+export function getBackendOrigin() {
+  try {
+    const base = api?.defaults?.baseURL;
+    if (base && /^https?:\/\//i.test(base)) {
+      return new URL(base).origin;
+    }
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return '';
+}
+
+export function resolveCaptureImageUrl(rawValue) {
+  const raw = String(rawValue || '').trim();
+  if (!raw || PLACEHOLDER_PHOTO_RE.test(raw)) return '';
+  if (raw.startsWith('/')) {
+    const origin = getBackendOrigin();
+    return origin ? `${origin}${raw}` : raw;
+  }
+  try {
+    const toTest = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    const url = new URL(toTest);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+export function extractCaptureImages(record) {
+  if (!record || typeof record !== 'object') {
+    return { logoUrl: '', photos: [] };
+  }
+  const rawData = record.rawData && typeof record.rawData === 'object' ? record.rawData : {};
+  const logoCandidates = [
+    record.logoUrl,
+    rawData.logoUrl,
+    rawData.businessLogo,
+    rawData.logo,
+  ];
+  const logoUrl = logoCandidates.map(resolveCaptureImageUrl).find(Boolean) || '';
+
+  const seen = new Set();
+  const photos = [];
+  const pushPhoto = (candidate) => {
+    const rawUrl = typeof candidate === 'string' ? candidate : candidate?.url || candidate?.photoUrl || candidate?.imageUrl;
+    const url = resolveCaptureImageUrl(rawUrl);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    photos.push({
+      url,
+      name: typeof candidate === 'object' ? candidate?.name || undefined : undefined,
+      width: typeof candidate === 'object' ? candidate?.width : undefined,
+      height: typeof candidate === 'object' ? candidate?.height : undefined,
+    });
+  };
+
+  const sources = [
+    record.googlePhotos,
+    record.photos,
+    rawData.googlePhotos,
+    rawData.photos,
+  ];
+  for (const list of sources) {
+    if (Array.isArray(list)) {
+      list.forEach(pushPhoto);
+    }
+  }
+
+  return { logoUrl, photos };
+}
+
 export async function loadCaptureUsage() {
   const payload = await api.get('/data-capture/usage');
   const body = payload?.data && !Array.isArray(payload.data) && payload.data.totalLeadsCaptured != null ? payload.data : payload;

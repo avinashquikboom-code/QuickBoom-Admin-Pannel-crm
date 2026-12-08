@@ -57,6 +57,7 @@ import {
   LeadPhotos,
 } from '@/modules/crm/ManualLeadDrawer';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { listPosProposals } from '@/modules/pos/pos-api';
 import { Input } from '@/components/common/Input';
 import { Label } from '@/components/common/Label';
 import { Button } from '@/components/common/Button';
@@ -2120,8 +2121,105 @@ function LeadDossierContent({ lead, stages = [], onEdit }) {
       {/* Customer-Specific Proposals & Revisions */}
       <LeadProposalsSection leadId={lead.id} />
 
+      {/* POS Proposals created / sent for this lead */}
+      <LeadPosProposalsSection leadId={lead.id} />
+
       {/* Notes & History */}
       <LeadNotes id={lead.id} />
+    </div>
+  );
+}
+
+const POS_BILLING_CYCLE_LABELS = {
+  MONTHLY: 'Monthly',
+  QUARTERLY: 'Quarterly',
+  HALF_YEARLY: 'Half-Yearly',
+  YEARLY: 'Yearly',
+};
+
+function posDeliveryLabel(status) {
+  if (!status) return 'Not sent';
+  if (['SENT', 'DELIVERED', 'READ'].includes(status)) return status.charAt(0) + status.slice(1).toLowerCase();
+  if (status === 'FAILED') return 'Failed';
+  return status;
+}
+
+function LeadPosProposalsSection({ leadId }) {
+  const [state, setState] = React.useState({ loading: true, error: '', rows: [] });
+
+  React.useEffect(() => {
+    let active = true;
+    setState({ loading: true, error: '', rows: [] });
+    listPosProposals({ leadId, limit: 20 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setState({ loading: false, error: '', rows });
+      })
+      .catch((err) => {
+        if (!active) return;
+        const status = err?.response?.status;
+        setState({
+          loading: false,
+          rows: [],
+          error: status === 403 ? 'You do not have access to POS proposals.' : 'Could not load POS proposals.',
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [leadId]);
+
+  return (
+    <div className="p-3 bg-white rounded-xl border border-slate-200/80 space-y-2.5">
+      <h4 className="font-semibold text-slate-800 flex items-center gap-1.5 text-xs">
+        <FileText className="size-3.5 text-[#20C466]" />
+        POS Proposals {state.loading || state.error ? '' : `(${state.rows.length})`}
+      </h4>
+
+      {state.loading ? (
+        <p className="text-[11px] text-slate-400">Loading POS proposals...</p>
+      ) : state.error ? (
+        <p role="alert" className="text-[11px] text-red-700">{state.error}</p>
+      ) : state.rows.length === 0 ? (
+        <p className="text-slate-400 italic text-[11px]">No POS proposals for this lead yet.</p>
+      ) : (
+        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+          {state.rows.map((p) => {
+            const plans = (p.items || [])
+              .map((item) => {
+                const cycle = POS_BILLING_CYCLE_LABELS[String(item.planType || '').toUpperCase()] || item.planType;
+                return `${item.planName}${cycle ? ` – ${cycle}` : ''}`;
+              })
+              .join(', ');
+            return (
+              <div key={p.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5 text-[11px]">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link
+                      href={`/admin/master/point-of-sale/${p.id}`}
+                      className="font-mono font-semibold text-slate-900 hover:text-[#16A34A] hover:underline"
+                    >
+                      {p.proposalNumber}
+                    </Link>
+                    <div className="text-slate-600 truncate">{plans || '—'}</div>
+                    <div className="text-slate-800 font-bold">₹{Number(p.netTotal || 0).toLocaleString('en-IN')}</div>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                    {p.status || 'DRAFT'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-500 pt-1 border-t border-slate-200/60">
+                  <span>Created: {p.createdAt ? new Date(p.createdAt).toLocaleString('en-IN') : '—'}</span>
+                  <span>Sent: {p.sentOn ? new Date(p.sentOn).toLocaleString('en-IN') : '—'}</span>
+                  <span>WhatsApp: {posDeliveryLabel(p.whatsappStatus)}</span>
+                  <span>Email: {posDeliveryLabel(p.emailStatus)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
