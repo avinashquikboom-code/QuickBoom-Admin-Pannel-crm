@@ -652,18 +652,55 @@ export function MetaWhatsAppInbox() {
 
   const isOptInBlocked = Boolean(activeConv && !liveWindow.isOpen && activeConv.whatsappOptIn === false);
 
+  const resolveCrmDefaultsForTemplate = React.useCallback((tpl, conv) => {
+    if (!tpl || !conv) return {};
+    const lead = conv.linkedLead || {};
+    const cust = conv.linkedCustomer || {};
+    const contact = conv.linkedContact || {};
+    const contactName =
+      [lead.firstName, lead.lastName].filter(Boolean).join(' ').trim() ||
+      cust.name ||
+      contact.name ||
+      conv.name ||
+      '';
+    const businessName = lead.companyName || cust.name || contact.companyName || '';
+    const phone = conv.phone ? `+${conv.phone}` : (lead.phone || cust.phone || '');
+    const email = lead.email || cust.email || contact.email || '';
+
+    const text = String(tpl.body || '');
+    const matches = [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+    const maxIdx = Math.max(0, ...matches, Array.isArray(tpl.variables) ? tpl.variables.length : 0);
+    const out = {};
+    for (let idx = 1; idx <= maxIdx; idx++) {
+      const varHint = String(tpl.variables?.[idx - 1] || '').toLowerCase();
+      if (varHint.includes('business') || varHint.includes('company')) {
+        if (businessName) out[idx] = businessName;
+      } else if (varHint.includes('phone') || varHint.includes('mobile')) {
+        if (phone) out[idx] = phone;
+      } else if (varHint.includes('email')) {
+        if (email) out[idx] = email;
+      } else if (varHint.includes('name') || varHint.includes('customer') || varHint.includes('lead') || idx === 1) {
+        if (contactName) out[idx] = contactName;
+      }
+    }
+    return out;
+  }, []);
+
   const canSendTemplate = React.useMemo(() => {
     if (!selectedTemplate || isOptInBlocked) return false;
     if (String(selectedTemplate.status || '').toUpperCase() !== 'APPROVED') return false;
     if (requiresHeaderMedia && !headerMediaUrl.trim()) return false;
     for (const idx of headerVarIndexes) {
-      if (!String(headerVars[idx] || '').trim()) return false;
+      const val = String(headerVars[idx] || '').trim();
+      if (!val || /\{\{\d+\}\}/.test(val)) return false;
     }
     for (const idx of templateVarIndexes) {
-      if (!String(templateVars[idx] || '').trim()) return false;
+      const val = String(templateVars[idx] || '').trim();
+      if (!val || /\{\{\d+\}\}/.test(val)) return false;
     }
     for (const { idx } of dynamicButtonIndexes) {
-      if (!String(buttonVars[idx] || '').trim()) return false;
+      const val = String(buttonVars[idx] || '').trim();
+      if (!val || /\{\{\d+\}\}/.test(val)) return false;
     }
     return true;
   }, [
@@ -1524,58 +1561,114 @@ export function MetaWhatsAppInbox() {
                     </div>
 
                     {isOptInBlocked && (
-                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex items-center gap-2">
-                        <AlertCircle className="size-4 shrink-0 text-rose-600" />
-                        <span>
-                          WhatsApp opt-in is not recorded for this contact. Enable WhatsApp opt-in in Contacts before sending business-initiated templates.
-                        </span>
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <AlertCircle className="size-4 shrink-0 text-rose-600" />
+                          <span>
+                            WhatsApp opt-in is not recorded for this contact. Enable WhatsApp opt-in before sending business-initiated templates.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setChatEditContact(buildChatContactPayload(activeConv))}
+                          className="rounded-md border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                        >
+                          Edit Contact
+                        </button>
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={selectedTemplateId}
-                        onChange={(e) => {
-                          setSelectedTemplateId(e.target.value);
-                          setTemplateVars({});
-                          setHeaderVars({});
-                          setHeaderMediaUrl('');
-                          setButtonVars({});
-                        }}
-                        className="h-9 flex-1 min-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800"
-                      >
-                        <option value="">Select approved WhatsApp template...</option>
-                        {approvedTemplates.map((tpl) => (
-                          <option key={tpl.id} value={tpl.id}>
-                            {tpl.name} ({tpl.category} • {tpl.language})
-                          </option>
-                        ))}
-                      </select>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={sending || !canSendTemplate}
-                        onClick={handleSend}
-                        className="h-9 px-4 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs"
-                      >
-                        <FileText className="size-3.5 mr-1.5" />
-                        {sending ? 'Sending...' : 'Send Template'}
-                      </Button>
-                    </div>
+                    {approvedTemplates.length === 0 ? (
+                      <div className="rounded-lg border border-amber-300 bg-white px-3 py-2.5 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          No approved WhatsApp templates available. An approved template must be configured in Meta WhatsApp Manager and synced before initiating conversations.
+                        </span>
+                        <a
+                          href="/admin/sections/meta-templates"
+                          className="rounded-md bg-[#16A34A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#15803D]"
+                        >
+                          Manage Templates
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={selectedTemplateId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedTemplateId(nextId);
+                            const nextTpl = approvedTemplates.find((t) => String(t.id) === String(nextId));
+                            setTemplateVars(resolveCrmDefaultsForTemplate(nextTpl, activeConv));
+                            setHeaderVars({});
+                            setHeaderMediaUrl('');
+                            setButtonVars({});
+                          }}
+                          className="h-9 flex-1 min-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800"
+                        >
+                          <option value="">Select approved WhatsApp template...</option>
+                          {approvedTemplates.map((tpl) => (
+                            <option key={tpl.id} value={tpl.id}>
+                              {tpl.name} ({tpl.category} • {tpl.language})
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={sending || !canSendTemplate}
+                          onClick={handleSend}
+                          className="h-9 px-4 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs"
+                        >
+                          <FileText className="size-3.5 mr-1.5" />
+                          {sending ? 'Sending...' : 'Send Template'}
+                        </Button>
+                      </div>
+                    )}
 
                     {selectedTemplate && (
                       <div className="space-y-2 pt-1">
                         {requiresHeaderMedia && (
                           <div>
                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                              {selectedTemplate.headerType} Header URL *
+                              {selectedTemplate.headerType} Header URL or Upload *
                             </label>
-                            <Input
-                              value={headerMediaUrl}
-                              onChange={(e) => setHeaderMediaUrl(e.target.value)}
-                              placeholder={`https://... (${selectedTemplate.headerType.toLowerCase()} URL)`}
-                              className="h-8 text-xs bg-white border-slate-200"
-                            />
+                            <div className="flex items-center gap-2">
+                              <Input
+                                value={headerMediaUrl}
+                                onChange={(e) => setHeaderMediaUrl(e.target.value)}
+                                placeholder={`https://... (${selectedTemplate.headerType.toLowerCase()} URL)`}
+                                className="h-8 flex-1 text-xs bg-white border-slate-200"
+                              />
+                              <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">
+                                <Paperclip className="size-3" />
+                                Upload
+                                <input
+                                  type="file"
+                                  className="hidden"
+                                  accept={
+                                    selectedTemplate.headerType === 'IMAGE'
+                                      ? 'image/*'
+                                      : selectedTemplate.headerType === 'VIDEO'
+                                        ? 'video/*'
+                                        : '.pdf,.doc,.docx'
+                                  }
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (!file) return;
+                                    try {
+                                      const uploaded = await uploadInboxMedia(file);
+                                      if (uploaded?.url) {
+                                        setHeaderMediaUrl(uploaded.url);
+                                        toast.success(`Uploaded ${uploaded.fileName || 'header file'}`);
+                                      }
+                                    } catch (err) {
+                                      toast.error(err?.response?.data?.message || 'Header upload failed');
+                                    }
+                                  }}
+                                />
+                              </label>
+                            </div>
                           </div>
                         )}
 
@@ -1597,17 +1690,24 @@ export function MetaWhatsAppInbox() {
 
                         {templateVarIndexes.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {templateVarIndexes.map((idx) => (
-                              <Input
-                                key={idx}
-                                value={templateVars[idx] || ''}
-                                onChange={(e) =>
-                                  setTemplateVars((prev) => ({ ...prev, [idx]: e.target.value }))
-                                }
-                                placeholder={`Body variable {{${idx}}} *`}
-                                className="h-8 text-xs bg-white border-slate-200"
-                              />
-                            ))}
+                            {templateVarIndexes.map((idx) => {
+                              const varLabel = selectedTemplate.variables?.[idx - 1];
+                              return (
+                                <Input
+                                  key={idx}
+                                  value={templateVars[idx] || ''}
+                                  onChange={(e) =>
+                                    setTemplateVars((prev) => ({ ...prev, [idx]: e.target.value }))
+                                  }
+                                  placeholder={
+                                    varLabel
+                                      ? `{{${idx}}} ${varLabel} *`
+                                      : `Body variable {{${idx}}} *`
+                                  }
+                                  className="h-8 text-xs bg-white border-slate-200"
+                                />
+                              );
+                            })}
                           </div>
                         )}
 
