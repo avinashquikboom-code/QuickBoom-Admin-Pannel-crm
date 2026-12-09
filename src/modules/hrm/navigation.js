@@ -1,4 +1,4 @@
-import { faBuilding, faBullseye, faClock, faIndianRupeeSign, faGauge, faLocationDot, faMugHot, faPeopleGroup, faPercent, faSackDollar, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
+import { faBuilding, faBullseye, faChartColumn, faClock, faCode, faDiagramProject, faGauge, faIndianRupeeSign, faListCheck, faLocationDot, faMugHot, faPeopleGroup, faPercent, faSackDollar, faTimeline, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
 import { faCalendar, faCalendarCheck, faCalendarXmark, faFileLines } from '@fortawesome/free-regular-svg-icons';
 export const navigation = [
         {
@@ -68,10 +68,24 @@ export const navigation = [
                 { name: 'Salary Slips', href: '/admin/hrm/salary-slips', icon: faFileLines },
                 { name: 'Employee Penalty & Deductions', href: '/admin/hrm/deductions', icon: faIndianRupeeSign },
                 { name: 'Expense Claims', href: '/admin/hrm/expense-claims', icon: faIndianRupeeSign },
+                { name: 'Office Expenses', href: '/admin/hrm/office-expenses', icon: faIndianRupeeSign },
                 { name: 'Target Salary', href: '/admin/hrm/salary-targets', icon: faBullseye },
                 { name: 'Loans', href: '/admin/hrm/loans', icon: faSackDollar },
                 { name: 'Shifts', href: '/admin/hrm/shifts', icon: faClock },
                 { name: 'Commission', href: '/admin/hrm/commissions', icon: faPercent },
+            ],
+        },
+        {
+            name: 'Project Management',
+            href: '/admin/hrm/projects',
+            icon: faDiagramProject,
+            children: [
+                { name: 'Project Dashboard', href: '/admin/hrm/projects', icon: faGauge, matchExact: true },
+                { name: 'All Projects', href: '/admin/hrm/projects/all', icon: faCode },
+                { name: 'Project Resources', href: '/admin/hrm/projects/resources', icon: faPeopleGroup },
+                { name: 'Developer Tasks', href: '/admin/hrm/projects/tasks', icon: faListCheck },
+                { name: 'Project Timeline', href: '/admin/hrm/projects/timeline', icon: faTimeline },
+                { name: 'Project Reports', href: '/admin/hrm/projects/reports', icon: faChartColumn },
             ],
         },
     ];

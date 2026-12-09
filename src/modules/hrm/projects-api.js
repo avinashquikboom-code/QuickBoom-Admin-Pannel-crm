@@ -1,0 +1,171 @@
+import api from '../../../lib/api';
+
+const BASE = '/hrm/projects';
+
+export const hrmProjectsApi = {
+  getDashboard: async () => {
+    const res = await api.get(`${BASE}/dashboard`);
+    return res.data;
+  },
+
+  getReports: async () => {
+    const res = await api.get(`${BASE}/reports`);
+    return res.data;
+  },
+
+  exportReport: async (format = 'csv') => {
+    const res = await api.get(`${BASE}/reports/export`, {
+      params: { format },
+      responseType: 'blob',
+    });
+    return res.data;
+  },
+
+  uploadAttachment: async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await api.post(`${BASE}/attachments`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  },
+
+  listTechnologies: async (category) => {
+    const res = await api.get(`${BASE}/technologies`, {
+      params: category ? { category } : {},
+    });
+    return res.data;
+  },
+
+  createTechnology: async (payload) => {
+    const res = await api.post(`${BASE}/technologies`, payload);
+    return res.data;
+  },
+
+  listEmployeeSkills: async (employeeId) => {
+    const res = await api.get(`${BASE}/skills`, {
+      params: employeeId ? { employeeId } : {},
+    });
+    return res.data;
+  },
+
+  upsertEmployeeSkill: async (payload) => {
+    const res = await api.post(`${BASE}/skills`, payload);
+    return res.data;
+  },
+
+  getAvailableEmployees: async (params = {}) => {
+    const res = await api.get(`${BASE}/resources/available-employees`, { params });
+    return res.data;
+  },
+
+  listProjects: async (params = {}) => {
+    const res = await api.get(BASE, { params });
+    return res.data;
+  },
+
+  getProject: async (id) => {
+    const res = await api.get(`${BASE}/${id}`);
+    return res.data;
+  },
+
+  createProject: async (payload) => {
+    const res = await api.post(BASE, payload);
+    return res.data;
+  },
+
+  updateProject: async (id, payload) => {
+    const res = await api.patch(`${BASE}/${id}`, payload);
+    return res.data;
+  },
+
+  addProjectTechnology: async (projectId, payload) => {
+    const res = await api.post(`${BASE}/${projectId}/technologies`, payload);
+    return res.data;
+  },
+
+  removeProjectTechnology: async (projectId, technologyId) => {
+    const res = await api.delete(`${BASE}/${projectId}/technologies/${technologyId}`);
+    return res.data;
+  },
+
+  addResourceRequirement: async (projectId, payload) => {
+    const res = await api.post(`${BASE}/${projectId}/requirements`, payload);
+    return res.data;
+  },
+
+  deleteResourceRequirement: async (requirementId) => {
+    const res = await api.delete(`${BASE}/requirements/${requirementId}`);
+    return res.data;
+  },
+
+  assignEmployee: async (projectId, payload) => {
+    const res = await api.post(`${BASE}/${projectId}/assignments`, payload);
+    return res.data;
+  },
+
+  updateAssignment: async (assignmentId, payload) => {
+    const res = await api.patch(`${BASE}/assignments/${assignmentId}`, payload);
+    return res.data;
+  },
+
+  removeAssignment: async (assignmentId) => {
+    const res = await api.delete(`${BASE}/assignments/${assignmentId}`);
+    return res.data;
+  },
+
+  listTasks: async (params = {}) => {
+    const res = await api.get(`${BASE}/tasks`, { params });
+    return res.data;
+  },
+
+  getTask: async (taskId) => {
+    const res = await api.get(`${BASE}/tasks/${taskId}`);
+    return res.data;
+  },
+
+  createTask: async (payload) => {
+    const res = await api.post(`${BASE}/tasks`, payload);
+    return res.data;
+  },
+
+  updateTask: async (taskId, payload) => {
+    const res = await api.patch(`${BASE}/tasks/${taskId}`, payload);
+    return res.data;
+  },
+
+  addTaskComment: async (taskId, payload) => {
+    const res = await api.post(`${BASE}/tasks/${taskId}/comments`, payload);
+    return res.data;
+  },
+
+  logTaskHours: async (taskId, payload) => {
+    const res = await api.post(`${BASE}/tasks/${taskId}/time-logs`, payload);
+    return res.data;
+  },
+
+  createMilestone: async (projectId, payload) => {
+    const res = await api.post(`${BASE}/${projectId}/milestones`, payload);
+    return res.data;
+  },
+
+  updateMilestone: async (milestoneId, payload) => {
+    const res = await api.patch(`${BASE}/milestones/${milestoneId}`, payload);
+    return res.data;
+  },
+
+  deleteMilestone: async (milestoneId) => {
+    const res = await api.delete(`${BASE}/milestones/${milestoneId}`);
+    return res.data;
+  },
+
+  createDocument: async (projectId, payload) => {
+    const res = await api.post(`${BASE}/${projectId}/documents`, payload);
+    return res.data;
+  },
+
+  deleteDocument: async (docId) => {
+    const res = await api.delete(`${BASE}/documents/${docId}`);
+    return res.data;
+  },
+};

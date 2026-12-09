@@ -171,7 +171,12 @@ function getRouteMetadata(pathname) {
             'salary-slips': { title: 'Salary Slips', icon: faFileLines },
             'deductions': { title: 'Employee Penalty & Deductions', icon: faIndianRupeeSign },
             'expense-claims': { title: 'Expense Claims', icon: faIndianRupeeSign },
-            'announcements': { title: 'Announcements', icon: faBell },
+            'office-expenses': { title: 'Office Expenses', icon: faIndianRupeeSign },
+            'projects': { title: 'Project Dashboard', icon: faChartBar },
+            'all': { title: 'All Projects', icon: faUsers },
+            'resources': { title: 'Project Resources', icon: faUsers },
+            'tasks': { title: 'Developer Tasks', icon: faFileLines },
+            'timeline': { title: 'Project Timeline', icon: faFileLines },
             'reports': { title: 'HRM Reports', icon: faChartBar },
         };
         const meta = hrmNames[lastSegment] || { title: lastSegment, icon: faUsers };
