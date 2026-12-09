@@ -293,6 +293,11 @@ export const permanentDeleteCustomer = (id, reason) =>
     notifyCustomersChanged();
     return res.data?.data || res.data;
   });
+export const bulkPermanentDeleteCustomers = (ids = [], reason) =>
+  api.post('/customers/recycle-bin/bulk-permanent-delete', { ids, reason }).then((res) => {
+    notifyCustomersChanged();
+    return res.data?.data || res.data;
+  });
 export const backfillWonLeads = (body = {}) =>
   api.post('/customers/backfill-won-leads', body).then((res) => {
     notifyCustomersChanged();
