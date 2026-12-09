@@ -271,7 +271,7 @@ export default function AccountDeletionRequestsPage() {
             <table className="w-full min-w-[1200px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-emerald-50/60 text-xs font-bold uppercase tracking-wider text-slate-600">
-                  {['Customer', 'Customer ID', 'Email', 'Mobile', 'Requested', 'Reason', 'Subs', 'Pending Work', 'Status', 'Actions'].map((h) => (
+                  {['Customer', 'Customer ID', 'Email', 'Mobile', 'Requested', 'Last Updated', 'Reason', 'Subs', 'Pending Work', 'Status', 'Actions'].map((h) => (
                     <th key={h} className={`px-4 py-3.5 ${h === 'Actions' ? 'text-right' : ''}`}>{h}</th>
                   ))}
                 </tr>
@@ -279,11 +279,15 @@ export default function AccountDeletionRequestsPage() {
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => (
                   <tr key={r.id} className="hover:bg-emerald-50/30">
-                    <td className="px-4 py-3.5 font-semibold text-slate-900">{r.customerName}</td>
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-slate-900">{r.customerName}</div>
+                      {r.companyName ? <div className="text-xs text-slate-500">{r.companyName}</div> : null}
+                    </td>
                     <td className="px-4 py-3.5 font-mono text-xs">{r.customerId ? `QB-CUST-${String(r.customerId).padStart(4, '0')}` : '—'}</td>
                     <td className="px-4 py-3.5 text-slate-700">{r.registeredEmail || '—'}</td>
                     <td className="px-4 py-3.5 text-slate-700">{r.mobileNumber || '—'}</td>
                     <td className="px-4 py-3.5 text-xs text-slate-600">{fmt(r.requestedAt)}</td>
+                    <td className="px-4 py-3.5 text-xs text-slate-600">{fmt(r.updatedAt)}</td>
                     <td className="max-w-[220px] px-4 py-3.5"><p className="line-clamp-2 text-xs text-slate-600" title={r.reason || ''}>{r.reason || '—'}</p></td>
                     <td className="px-4 py-3.5 text-center">{r.subscriptionCount}</td>
                     <td className="px-4 py-3.5 text-center">{r.pendingWorkCount}</td>
