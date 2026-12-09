@@ -268,7 +268,11 @@ export const removeCustomer = (id, reason) => api.delete(`/customers/${id}`, { d
 });
 // ── Customer account deletion requests (customer-initiated, Super Admin approval) ──
 export const loadAccountDeletionRequests = (params = {}) =>
-  api.get('/admin/account-deletion-requests', { params }).then((res) => res.data);
+  api.get('/admin/account-deletion-requests', { params }).then((res) => {
+    if (res && Array.isArray(res.data)) return res;
+    if (res?.data && Array.isArray(res.data.data)) return res.data;
+    return res;
+  });
 export const getAccountDeletionRequest = (id) =>
   api.get(`/admin/account-deletion-requests/${id}`).then((res) => res.data?.data || res.data);
 export const approveAccountDeletionRequest = (id) =>
