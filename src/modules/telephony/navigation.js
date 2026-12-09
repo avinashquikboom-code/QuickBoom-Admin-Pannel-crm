@@ -22,4 +22,20 @@ export const telephonyNavigation = [
   { name: 'Business Hours', href: '/admin/telephony/business-hours', icon: Clock },
   { name: 'SIP & PBX Settings', href: '/admin/telephony/sip-settings', icon: ServerCog },
   { name: 'Call Reports', href: '/admin/telephony/reports', icon: BarChart3 },
+  {
+    name: 'Automatic Calling',
+    icon: PhoneOutgoing,
+    children: [
+      { name: 'Calling Dashboard', href: '/admin/telephony/auto-calling/dashboard' },
+      { name: 'Campaign Management', href: '/admin/telephony/auto-calling/campaigns' },
+      { name: 'Create Campaign', href: '/admin/telephony/auto-calling/create' },
+      { name: 'Auto IVR Campaigns', href: '/admin/telephony/auto-calling/ivr-campaigns' },
+      { name: 'Auto Dialer Campaigns', href: '/admin/telephony/auto-calling/dialer-campaigns' },
+      { name: 'Campaign Contacts', href: '/admin/telephony/auto-calling/contacts' },
+      { name: 'Call Activity', href: '/admin/telephony/auto-calling/activity' },
+      { name: 'Scheduled Calls', href: '/admin/telephony/auto-calling/scheduled' },
+      { name: 'Campaign Reports', href: '/admin/telephony/auto-calling/reports' },
+      { name: 'Campaign Settings', href: '/admin/telephony/auto-calling/settings' },
+    ],
+  },
 ];
