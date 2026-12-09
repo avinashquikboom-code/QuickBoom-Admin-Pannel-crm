@@ -83,7 +83,7 @@ export default function ProjectReportsPage() {
         }
       />
 
-      {error && <HrmNotice tone="error" title="Failed to load reports" message={error} />}
+      <HrmNotice error={error} onRetry={load} />
 
       {/* Estimated vs Actual Cost & Project Expenses */}
       <div className="rounded-xl border border-slate-200 bg-white p-5">

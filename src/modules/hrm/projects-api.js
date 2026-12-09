@@ -69,6 +69,26 @@ export const hrmProjectsApi = {
     return res.data;
   },
 
+  getProjectFinancials: async (id, params = {}) => {
+    const res = await api.get(`${BASE}/${id}/financials`, { params });
+    return res.data;
+  },
+
+  getDeadlinesSummary: async () => {
+    const res = await api.get(`${BASE}/deadlines/summary`);
+    return res.data;
+  },
+
+  runDeadlineReminders: async () => {
+    const res = await api.post(`${BASE}/deadlines/run-reminders`);
+    return res.data;
+  },
+
+  extendProjectDeadline: async (id, payload) => {
+    const res = await api.post(`${BASE}/${id}/extend-deadline`, payload);
+    return res.data;
+  },
+
   createProject: async (payload) => {
     const res = await api.post(BASE, payload);
     return res.data;

@@ -28,6 +28,7 @@ export function IntegrationConfigDrawer({
   const [form, setForm] = React.useState({});
   const [reveal, setReveal] = React.useState({});
   const [isEnabled, setIsEnabled] = React.useState(true);
+  const [testRecipient, setTestRecipient] = React.useState('');
 
   React.useEffect(() => {
     if (!row) return;
@@ -51,6 +52,7 @@ export function IntegrationConfigDrawer({
     });
     setForm(initial);
     setReveal({});
+    setTestRecipient('');
   }, [row, fields]);
 
   if (!row) return null;
@@ -95,7 +97,22 @@ export function IntegrationConfigDrawer({
       else credentials[field.key] = String(val).trim();
     });
 
-    onTest(row, { credentials, config, environment });
+    if (row.provider === 'MSG91' && !testRecipient.trim()) {
+      toast({
+        title: 'Test mobile number required',
+        description: 'Enter an explicit recipient mobile number to send a test SMS.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    onTest(row, {
+      credentials,
+      config,
+      environment,
+      ...(row.provider === 'SMTP' && testRecipient.trim() ? { testEmail: testRecipient.trim() } : {}),
+      ...(row.provider === 'MSG91' && testRecipient.trim() ? { testPhone: testRecipient.trim() } : {}),
+    });
   };
 
   return (
@@ -289,6 +306,33 @@ export function IntegrationConfigDrawer({
             </Button>
           </div>
 
+          {(row.provider === 'SMTP' || row.provider === 'MSG91') && (
+            <Input
+              value={testRecipient}
+              onChange={(e) => setTestRecipient(e.target.value)}
+              placeholder={
+                row.provider === 'SMTP'
+                  ? 'Test recipient email (e.g. admin@company.com)'
+                  : 'Required test mobile number (e.g. +919876543210)'
+              }
+              className="h-8 text-xs"
+            />
+          )}
+
+          {(row.updatedAt || row.config?.lastTestedAt) && (
+            <div className="flex flex-wrap gap-4 text-[11px] text-slate-500">
+              {row.updatedAt && (
+                <span>Updated: {new Date(row.updatedAt).toLocaleString('en-IN')}</span>
+              )}
+              {row.config?.lastTestedAt && (
+                <span>
+                  Last Tested: {new Date(row.config.lastTestedAt).toLocaleString('en-IN')} (
+                  {row.config.lastTestResult || 'UNKNOWN'})
+                </span>
+              )}
+            </div>
+          )}
+
           {testResult && (
             <div
               className={`flex items-start gap-2 rounded-lg p-2.5 text-xs ${
@@ -322,11 +366,18 @@ export function IntegrationConfigDrawer({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => onDisconnect(row)}
+              onClick={() => {
+                if (
+                  typeof window === 'undefined' ||
+                  window.confirm(`Clear and disconnect all saved ${label} credentials?`)
+                ) {
+                  onDisconnect(row);
+                }
+              }}
               className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
             >
               <Trash2 className="size-3.5 mr-1" />
-              Disconnect Provider
+              Clear Credentials
             </Button>
           </div>
         )}

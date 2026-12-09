@@ -233,6 +233,11 @@ function redactData(obj: any): any {
 // Single-flight refresh promise: prevents duplicate concurrent /auth/refresh network calls
 let refreshPromise: Promise<string> | null = null;
 let refreshSessionKey: string | null = null;
+// After a network/5xx refresh failure, fail fast for a short window instead of
+// re-calling /auth/refresh on every queued request while the API is unreachable.
+const REFRESH_FAILURE_COOLDOWN_MS = 5000;
+let refreshCooldownUntil = 0;
+let refreshCooldownError: any = null;
 
 function currentSessionKey(): string {
   const { token, refreshToken, user } = getPersistedAuthSession();
@@ -319,6 +324,10 @@ async function refreshCurrentSession(): Promise<string> {
   const sessionKey = currentSessionKey();
   if (refreshPromise && refreshSessionKey === sessionKey) {
     return refreshPromise;
+  }
+
+  if (refreshCooldownError && Date.now() < refreshCooldownUntil) {
+    throw refreshCooldownError;
   }
 
   refreshSessionKey = sessionKey;
@@ -430,6 +439,8 @@ async function refreshCurrentSession(): Promise<string> {
       });
       broadcastTokenSync(authStore?.user?.id);
 
+      refreshCooldownUntil = 0;
+      refreshCooldownError = null;
       return newAccessToken;
     } catch (refreshErr: any) {
       const status = refreshErr?.response?.status;
@@ -445,9 +456,17 @@ async function refreshCurrentSession(): Promise<string> {
           reason: refreshErr?.message,
         });
       } else {
+        if (!status || status >= 500) {
+          refreshCooldownUntil = Date.now() + REFRESH_FAILURE_COOLDOWN_MS;
+          refreshCooldownError = refreshErr;
+        }
         emitApiAuthEvent('AUTH_NETWORK_ERROR', {
           httpStatus: status || 0,
           endpoint: '/auth/refresh',
+          baseUrl: apiBaseURL,
+          category: status ? `HTTP_${status}` : 'NETWORK',
+          requestId: refreshErr?.response?.headers?.['x-request-id'],
+          cooldownMs: !status || status >= 500 ? REFRESH_FAILURE_COOLDOWN_MS : 0,
           reason: refreshErr?.message || 'Transient refresh failure',
         });
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
@@ -704,7 +723,8 @@ api.interceptors.response.use(
     const duration = startTime ? Date.now() - startTime : 0;
 
     if (process.env.NODE_ENV !== 'production') {
-      console.error(
+      const logFn = error.response ? console.error : console.warn;
+      logFn(
         `[ADMIN_ERROR] ${originalRequest?.method?.toUpperCase()} ${originalRequest?.url} → ${error.response?.status || 'NETWORK_ERROR'} (${duration}ms)`,
         error.response?.data || error.message
       );

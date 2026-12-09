@@ -128,7 +128,7 @@ export default function ProjectTimelinePage() {
         }
       />
 
-      {error && <HrmNotice tone="error" title="Error loading timeline" message={error} />}
+      <HrmNotice error={error} onRetry={loadProjects} />
 
       <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white p-4">
         <Select value={selectedProjectId} onValueChange={setSelectedProjectId}>

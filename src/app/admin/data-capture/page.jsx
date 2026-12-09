@@ -164,7 +164,11 @@ export default function DataCapturePage() {
       setDeletionResult(result);
       setConfirmation(null);
       setRefresh((value) => value + 1);
-      toast.success(result.message || `Deleted ${result.deleted || 0} captured records`);
+      if (result.deleted > 0) {
+        toast.success(result.message || `Deleted ${result.deleted} captured record(s)`);
+      } else {
+        toast.warning(result.message || 'No captured records were deleted');
+      }
     } catch (error) {
       toast.error(captureError(error));
     } finally {
@@ -554,7 +558,7 @@ export default function DataCapturePage() {
           confirmation?.single
             ? confirmation.rows[0].businessName || `Capture #${confirmation.rows[0].id}`
             : `${confirmation?.rows.length || 0} captured records selected`
-        }. Imported or protected captures will be skipped. CRM Leads will remain untouched.`}
+        }. This removes the record from Data Capture. Any linked CRM Leads will remain untouched.`}
         variant="destructive"
         confirmLabel={deleting ? 'Deleting…' : 'Delete'}
         onConfirm={confirmDelete}

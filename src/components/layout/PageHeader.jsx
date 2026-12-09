@@ -177,6 +177,8 @@ function getRouteMetadata(pathname) {
             'resources': { title: 'Project Resources', icon: faUsers },
             'tasks': { title: 'Developer Tasks', icon: faFileLines },
             'timeline': { title: 'Project Timeline', icon: faFileLines },
+            'expenses': { title: 'Project Expenses', icon: faIndianRupeeSign },
+            'expiry': { title: 'Project Expiry & Alerts', icon: faBell },
             'reports': { title: 'HRM Reports', icon: faChartBar },
         };
         const meta = hrmNames[lastSegment] || { title: lastSegment, icon: faUsers };

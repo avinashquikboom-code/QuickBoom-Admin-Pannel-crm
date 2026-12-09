@@ -1,4 +1,4 @@
-import { faBuilding, faBullseye, faChartColumn, faClock, faCode, faDiagramProject, faGauge, faIndianRupeeSign, faListCheck, faLocationDot, faMugHot, faPeopleGroup, faPercent, faSackDollar, faTimeline, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faBuilding, faBullseye, faChartColumn, faClock, faCode, faDiagramProject, faGauge, faIndianRupeeSign, faListCheck, faLocationDot, faMugHot, faPeopleGroup, faPercent, faSackDollar, faTimeline, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
 import { faCalendar, faCalendarCheck, faCalendarXmark, faFileLines } from '@fortawesome/free-regular-svg-icons';
 export const navigation = [
         {
@@ -85,6 +85,8 @@ export const navigation = [
                 { name: 'Project Resources', href: '/admin/hrm/projects/resources', icon: faPeopleGroup },
                 { name: 'Developer Tasks', href: '/admin/hrm/projects/tasks', icon: faListCheck },
                 { name: 'Project Timeline', href: '/admin/hrm/projects/timeline', icon: faTimeline },
+                { name: 'Project Expenses', href: '/admin/hrm/projects/expenses', icon: faIndianRupeeSign },
+                { name: 'Project Expiry & Alerts', href: '/admin/hrm/projects/expiry', icon: faBell },
                 { name: 'Project Reports', href: '/admin/hrm/projects/reports', icon: faChartColumn },
             ],
         },
