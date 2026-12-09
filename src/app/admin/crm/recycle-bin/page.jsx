@@ -17,6 +17,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
+import { AdminSelectCheckbox } from '@/components/admin/bulk-selection';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { Label } from '@/components/common/Label';
@@ -24,6 +25,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import {
+  bulkPermanentDeleteCustomers,
   crmError,
   getDeletedCustomerDetails,
   loadDeletedCustomers,
@@ -71,11 +73,15 @@ export default function CustomerRecycleBinPage() {
   const [restoreTarget, setRestoreTarget] = React.useState(null);
   const [restoring, setRestoring] = React.useState(false);
 
-  // Permanent Delete Dialog
+  // Permanent Delete Dialog (Single or Bulk)
   const [permDeleteTarget, setPermDeleteTarget] = React.useState(null);
+  const [permDeleteBulkIds, setPermDeleteBulkIds] = React.useState([]);
   const [permDeleteReason, setPermDeleteReason] = React.useState('');
-  const [permDeleteConfirmText, setPermDeleteConfirmText] = React.useState('');
   const [permDeleting, setPermDeleting] = React.useState(false);
+
+  // Selection state (persisted across page/filter changes; Select All applies to current page only)
+  const [selectedIds, setSelectedIds] = React.useState([]);
+  const [bulkResult, setBulkResult] = React.useState(null);
 
   const fetchRecycleBin = React.useCallback(async () => {
     setLoading(true);
@@ -138,6 +144,7 @@ export default function CustomerRecycleBinPage() {
     try {
       await restoreCustomer(restoreTarget.id);
       toast.success(`Customer "${restoreTarget.name}" restored successfully`);
+      setSelectedIds((prev) => prev.filter((id) => id !== restoreTarget.id));
       setRestoreTarget(null);
       fetchRecycleBin();
     } catch (err) {
@@ -147,29 +154,104 @@ export default function CustomerRecycleBinPage() {
     }
   };
 
+  const pageRowIds = React.useMemo(() => rows.map((r) => r.id), [rows]);
+  const allPageSelected = pageRowIds.length > 0 && pageRowIds.every((id) => selectedIds.includes(id));
+  const somePageSelected = pageRowIds.some((id) => selectedIds.includes(id));
+
+  const toggleSelectAllPage = (checked) => {
+    if (checked) {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageRowIds])));
+    } else {
+      setSelectedIds((prev) => prev.filter((id) => !pageRowIds.includes(id)));
+    }
+  };
+
+  const toggleSelectRow = (rowId, checked) => {
+    if (checked) {
+      setSelectedIds((prev) => (prev.includes(rowId) ? prev : [...prev, rowId]));
+    } else {
+      setSelectedIds((prev) => prev.filter((id) => id !== rowId));
+    }
+  };
+
+  const clearSelection = () => {
+    setSelectedIds([]);
+  };
+
+  const openSinglePermDelete = (row) => {
+    setPermDeleteTarget(row);
+    setPermDeleteBulkIds([]);
+    setPermDeleteReason('');
+  };
+
+  const openBulkPermDelete = () => {
+    if (selectedIds.length === 0) return;
+    setPermDeleteTarget(null);
+    setPermDeleteBulkIds([...selectedIds]);
+    setPermDeleteReason('');
+  };
+
+  const closePermDeleteDialog = () => {
+    if (permDeleting) return;
+    setPermDeleteTarget(null);
+    setPermDeleteBulkIds([]);
+    setPermDeleteReason('');
+  };
+
+  const isBulkPermDelete = permDeleteBulkIds.length > 0;
+  const permDeleteOpen = Boolean(permDeleteTarget) || isBulkPermDelete;
+  const permDeleteCount = isBulkPermDelete ? permDeleteBulkIds.length : permDeleteTarget ? 1 : 0;
+
   const handleConfirmPermanentDelete = async () => {
-    if (!permDeleteTarget || permDeleting) return;
-    const reason = permDeleteReason.trim();
-    if (!reason) {
-      toast.error('Please enter a reason for permanent deletion.');
-      return;
-    }
-    if (permDeleteConfirmText.trim().toUpperCase() !== 'DELETE') {
-      toast.error('Please type DELETE to confirm permanent deletion.');
-      return;
-    }
+    if (!permDeleteOpen || permDeleting) return;
+    const reason =
+      permDeleteReason.trim() ||
+      (isBulkPermDelete
+        ? 'Bulk permanent deletion from Customer Recycle Bin'
+        : 'Permanent deletion from Customer Recycle Bin');
+
     setPermDeleting(true);
     try {
-      const res = await permanentDeleteCustomer(permDeleteTarget.id, reason);
-      toast.success(
-        res?.preservedFinancialRecords
-          ? `Customer "${permDeleteTarget.name}" permanently deleted (financial & audit records retained).`
-          : `Customer "${permDeleteTarget.name}" permanently deleted.`,
-      );
-      setPermDeleteTarget(null);
-      setPermDeleteReason('');
-      setPermDeleteConfirmText('');
-      fetchRecycleBin();
+      if (isBulkPermDelete) {
+        const res = await bulkPermanentDeleteCustomers(permDeleteBulkIds, reason);
+        const deletedIds = Array.isArray(res?.deletedIds) ? res.deletedIds : [];
+        const deletedCount = Number(res?.deletedCount ?? deletedIds.length);
+        const failedCount = Number(res?.failedCount ?? 0);
+        const failures = Array.isArray(res?.results) ? res.results.filter((r) => !r.success) : [];
+
+        if (deletedCount > 0) {
+          toast.success(
+            failedCount > 0
+              ? `${deletedCount} customer(s) permanently deleted, ${failedCount} failed.`
+              : `${deletedCount} ${deletedCount === 1 ? 'customer' : 'customers'} permanently deleted.`,
+          );
+        } else {
+          toast.error('Failed to permanently delete selected customers.');
+        }
+
+        setBulkResult({
+          deletedCount,
+          failedCount,
+          failures,
+        });
+
+        // Clear completed selections (keep only failed IDs if any, or clear all deleted)
+        setSelectedIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
+        setPermDeleteBulkIds([]);
+        setPermDeleteReason('');
+        fetchRecycleBin();
+      } else if (permDeleteTarget) {
+        const res = await permanentDeleteCustomer(permDeleteTarget.id, reason);
+        toast.success(
+          res?.preservedFinancialRecords
+            ? `Customer "${permDeleteTarget.name}" permanently deleted (financial & audit records retained).`
+            : `Customer "${permDeleteTarget.name}" permanently deleted.`,
+        );
+        setSelectedIds((prev) => prev.filter((id) => id !== permDeleteTarget.id));
+        setPermDeleteTarget(null);
+        setPermDeleteReason('');
+        fetchRecycleBin();
+      }
     } catch (err) {
       toast.error(crmError(err));
     } finally {
@@ -286,6 +368,82 @@ export default function CustomerRecycleBinPage() {
         </div>
       </div>
 
+      {/* Bulk Deletion Result Summary */}
+      {bulkResult ? (
+        <div
+          className={`rounded-2xl border p-4 shadow-sm ${
+            bulkResult.failedCount > 0
+              ? 'border-amber-200 bg-amber-50/70'
+              : 'border-emerald-200 bg-emerald-50/70'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1 text-sm">
+              <div className="font-semibold text-slate-900">
+                Bulk Permanent Deletion Summary
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="font-semibold text-emerald-700">
+                  Successfully deleted: {bulkResult.deletedCount}
+                </span>
+                <span className="font-semibold text-rose-700">
+                  Failed to delete: {bulkResult.failedCount}
+                </span>
+              </div>
+              {bulkResult.failures?.length > 0 ? (
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-rose-800">
+                  {bulkResult.failures.map((item, idx) => (
+                    <li key={`${item.id}-${idx}`}>
+                      <span className="font-mono font-semibold">#{item.id}</span>:{' '}
+                      {item.reason || 'Failed to delete'}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => setBulkResult(null)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/60 hover:text-slate-600"
+              aria-label="Dismiss summary"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Bulk Selection Toolbar */}
+      {isSuperAdmin && selectedIds.length > 0 ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center rounded-full bg-[#16A34A] px-2.5 py-0.5 text-xs font-semibold text-white">
+              {selectedIds.length} {selectedIds.length === 1 ? 'customer' : 'customers'} selected
+            </span>
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="text-xs font-semibold text-[#15803D] underline hover:text-[#166534]"
+            >
+              Clear Selection
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              disabled={selectedIds.length === 0 || permDeleting}
+              onClick={openBulkPermDelete}
+              className="h-9 rounded-xl bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              <Trash2 className="mr-1.5 size-3.5" />
+              {selectedIds.length === 1
+                ? 'Delete Permanently'
+                : `Delete Selected (${selectedIds.length})`}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {error ? (
@@ -320,6 +478,16 @@ export default function CustomerRecycleBinPage() {
             <table className="w-full min-w-[1150px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-emerald-50/60 text-xs font-bold uppercase tracking-wider text-slate-600">
+                  {isSuperAdmin ? (
+                    <th className="w-11 px-4 py-3.5">
+                      <AdminSelectCheckbox
+                        checked={allPageSelected}
+                        indeterminate={somePageSelected && !allPageSelected}
+                        onChange={toggleSelectAllPage}
+                        label="Select all customers on this page"
+                      />
+                    </th>
+                  ) : null}
                   <th className="px-4 py-3.5">Customer / Business</th>
                   <th className="px-4 py-3.5">Mobile</th>
                   <th className="px-4 py-3.5">Email</th>
@@ -335,7 +503,21 @@ export default function CustomerRecycleBinPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
-                  <tr key={row.id} className="transition-colors hover:bg-emerald-50/30">
+                  <tr
+                    key={row.id}
+                    className={`transition-colors hover:bg-emerald-50/30 ${
+                      selectedIds.includes(row.id) ? 'bg-emerald-50/40' : ''
+                    }`}
+                  >
+                    {isSuperAdmin ? (
+                      <td className="px-4 py-3.5">
+                        <AdminSelectCheckbox
+                          checked={selectedIds.includes(row.id)}
+                          onChange={(checked) => toggleSelectRow(row.id, checked)}
+                          label={`Select ${row.name || `customer #${row.id}`}`}
+                        />
+                      </td>
+                    ) : null}
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900">{row.name || '—'}</div>
                       {row.companyName ? (
@@ -440,11 +622,7 @@ export default function CustomerRecycleBinPage() {
                             <Button
                               type="button"
                               variant="outline"
-                              onClick={() => {
-                                setPermDeleteTarget(row);
-                                setPermDeleteReason('');
-                                setPermDeleteConfirmText('');
-                              }}
+                              onClick={() => openSinglePermDelete(row)}
                               className="h-8 rounded-lg border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                               title="Permanently Delete"
                             >
@@ -638,10 +816,10 @@ export default function CustomerRecycleBinPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Permanent Delete Strong Confirmation Dialog */}
+      {/* Permanent Delete Confirmation Dialog (Single & Bulk) */}
       <Dialog
-        open={Boolean(permDeleteTarget)}
-        onOpenChange={(open) => !open && !permDeleting && setPermDeleteTarget(null)}
+        open={permDeleteOpen}
+        onOpenChange={(open) => !open && closePermDeleteDialog()}
       >
         <DialogContent className="max-w-lg rounded-2xl border border-rose-200 bg-white p-6">
           <div className="flex items-start gap-3">
@@ -649,13 +827,28 @@ export default function CustomerRecycleBinPage() {
               <ShieldAlert className="size-5" />
             </div>
             <div>
-              <DialogTitle className="text-base font-bold text-rose-700">
-                Permanently Delete Customer?
-              </DialogTitle>
-              <DialogDescription className="mt-1 text-sm text-slate-600">
-                This action <span className="font-bold text-rose-700">cannot be undone</span>. Customer{' '}
-                <span className="font-semibold text-slate-900">{permDeleteTarget?.name}</span> will be permanently removed from the Recycle Bin.
+              <div className="flex flex-wrap items-center gap-2">
+                <DialogTitle className="text-base font-bold text-rose-700">
+                  {permDeleteCount > 1
+                    ? `Permanently Delete ${permDeleteCount} Customers?`
+                    : 'Permanently Delete Customer?'}
+                </DialogTitle>
+                <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                  {permDeleteCount} {permDeleteCount === 1 ? 'customer' : 'customers'} selected
+                </span>
+              </div>
+              <DialogDescription className="mt-1.5 text-sm text-slate-600">
+                {permDeleteCount > 1
+                  ? `Are you sure you want to permanently delete ${permDeleteCount} selected customers? This action cannot be undone.`
+                  : 'Are you sure you want to permanently delete this customer? This action cannot be undone.'}
               </DialogDescription>
+              {!isBulkPermDelete && permDeleteTarget ? (
+                <p className="mt-1 text-xs font-medium text-slate-500">
+                  Customer:{' '}
+                  <span className="font-semibold text-slate-800">{permDeleteTarget.name}</span>{' '}
+                  ({permDeleteTarget.customerCode || `#${permDeleteTarget.id}`})
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -670,25 +863,13 @@ export default function CustomerRecycleBinPage() {
           <div className="mt-4 space-y-3">
             <div>
               <Label className="mb-1 block text-xs font-semibold text-slate-700">
-                Permanent Deletion Reason <span className="text-rose-600">*</span>
+                Permanent Deletion Reason <span className="text-slate-400">(Optional)</span>
               </Label>
               <Input
                 value={permDeleteReason}
                 onChange={(e) => setPermDeleteReason(e.target.value)}
                 placeholder="Enter reason (e.g., GDPR erasure request, duplicate test account)"
                 className="h-10 rounded-xl border-slate-200"
-              />
-            </div>
-
-            <div>
-              <Label className="mb-1 block text-xs font-semibold text-slate-700">
-                Type <span className="font-mono font-bold text-rose-700">DELETE</span> to confirm
-              </Label>
-              <Input
-                value={permDeleteConfirmText}
-                onChange={(e) => setPermDeleteConfirmText(e.target.value)}
-                placeholder="DELETE"
-                className="h-10 rounded-xl border-rose-200 font-mono"
               />
             </div>
           </div>
@@ -698,22 +879,18 @@ export default function CustomerRecycleBinPage() {
               type="button"
               variant="outline"
               disabled={permDeleting}
-              onClick={() => setPermDeleteTarget(null)}
+              onClick={closePermDeleteDialog}
               className="rounded-xl border-slate-200"
             >
               Cancel
             </Button>
             <Button
               type="button"
-              disabled={
-                permDeleting ||
-                !permDeleteReason.trim() ||
-                permDeleteConfirmText.trim().toUpperCase() !== 'DELETE'
-              }
+              disabled={permDeleting}
               onClick={handleConfirmPermanentDelete}
               className="rounded-xl bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50"
             >
-              {permDeleting ? 'Deleting Forever...' : 'Permanently Delete'}
+              {permDeleting ? 'Deleting...' : 'Permanently Delete'}
             </Button>
           </div>
         </DialogContent>
