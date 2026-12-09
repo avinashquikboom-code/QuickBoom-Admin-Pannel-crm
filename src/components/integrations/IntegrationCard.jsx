@@ -154,11 +154,11 @@ export function IntegrationCard({
         {errorMessage && status === 'ERROR' && (
           <TooltipProvider>
             <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="flex min-w-0 w-full items-start gap-2 rounded-lg bg-rose-50/90 border border-rose-200/80 px-2.5 py-1.5 text-xs text-rose-700 cursor-help">
-                  <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-rose-500" />
-                  <span className="min-w-0 flex-1 font-medium break-words line-clamp-2">{errorMessage}</span>
-                </div>
+              <TooltipTrigger
+                render={<div className="flex min-w-0 w-full items-start gap-2 rounded-lg bg-rose-50/90 border border-rose-200/80 px-2.5 py-1.5 text-xs text-rose-700 cursor-help" />}
+              >
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-rose-500" />
+                <span className="min-w-0 flex-1 font-medium break-words line-clamp-2">{errorMessage}</span>
               </TooltipTrigger>
               <TooltipContent side="top" className="max-w-xs text-xs">
                 {errorMessage}

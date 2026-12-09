@@ -99,6 +99,16 @@ export const officeExpensesApi = {
     return res.data;
   },
 
+  updateAllocations: async (id, payload) => {
+    const res = await api.patch(`${BASE}/${id}/allocations`, payload);
+    return res.data;
+  },
+
+  getReconciliation: async () => {
+    const res = await api.get(`${BASE}/reconciliation`);
+    return res.data;
+  },
+
   exportExpenses: async (params = {}) => {
     const res = await api.get(`${BASE}/export`, {
       params,

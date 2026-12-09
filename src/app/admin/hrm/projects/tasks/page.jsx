@@ -241,7 +241,7 @@ export default function DeveloperTasksPage() {
         }
       />
 
-      {error && <HrmNotice tone="error" title="Failed to load tasks" message={error} />}
+      <HrmNotice error={error} onRetry={loadAll} />
 
       <div className="flex flex-wrap gap-3 rounded-xl border border-slate-200 bg-white p-4">
         <Select value={projectFilter} onValueChange={setProjectFilter}>

@@ -2,10 +2,15 @@
 
 import * as React from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Legend,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -52,7 +57,7 @@ import { FormDrawer, DrawerFormField } from '@/components/common/drawers/FormDra
 import { toast } from '@/hooks/use-toast';
 import { formatCurrency } from '@/lib/currency';
 import { hrmError } from '@/modules/hrm/hrm-api';
-import { HrmNotice, HrmStats } from '@/modules/hrm/HrmNotice';
+import { HrmGap, HrmNotice, HrmStats } from '@/modules/hrm/HrmNotice';
 import { officeExpensesApi } from '@/modules/hrm/office-expenses-api';
 import { hrmProjectsApi } from '@/modules/hrm/projects-api';
 
@@ -71,6 +76,24 @@ const CONFIG_STATUS_BADGES = {
   DISCONTINUED: 'bg-zinc-100 text-zinc-600 border-zinc-200',
 };
 
+const EXPENSE_TYPE_OPTIONS = [
+  { value: 'REGULAR', label: 'Regular', hint: 'One-time purchase' },
+  { value: 'FIXED', label: 'Fixed', hint: 'One-off fixed-cost entry' },
+];
+const PAYMENT_METHOD_ITEMS_FROM = (list) => list.map((m) => ({ value: m, label: m.replace(/_/g, ' ') }));
+
+function FormSection({ title, description, children }) {
+  return (
+    <section className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+      <header>
+        <h4 className="text-sm font-semibold text-[#163A2E]">{title}</h4>
+        {description && <p className="mt-0.5 text-[11px] text-slate-500">{description}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
 const PAYMENT_METHODS = [
   'BANK_TRANSFER',
   'UPI',
@@ -81,6 +104,7 @@ const PAYMENT_METHODS = [
   'RTGS',
   'AUTO_DEBIT',
 ];
+const PAYMENT_METHOD_ITEMS = PAYMENT_METHOD_ITEMS_FROM(PAYMENT_METHODS);
 
 const FREQUENCIES = [
   { value: 'MONTHLY', label: 'Monthly' },
@@ -138,6 +162,8 @@ export default function OfficeExpensesPage() {
   const [recurringConfigs, setRecurringConfigs] = React.useState([]);
   const [categories, setCategories] = React.useState([]);
   const [projects, setProjects] = React.useState([]);
+  const [chartMode, setChartMode] = React.useState('area');
+  const [donutMode, setDonutMode] = React.useState('type');
 
   // Filters
   const [filters, setFilters] = React.useState({
@@ -177,6 +203,9 @@ export default function OfficeExpensesPage() {
     expenseType: 'REGULAR',
     categoryId: '',
     projectId: '',
+    allocationScope: 'UNALLOCATED',
+    allocationMethod: 'EQUAL',
+    allocations: [],
     title: '',
     description: '',
     vendorName: '',
@@ -193,6 +222,7 @@ export default function OfficeExpensesPage() {
 
   const [recurringForm, setRecurringForm] = React.useState({
     categoryId: '',
+    projectId: '',
     title: '',
     description: '',
     vendorName: '',
@@ -224,8 +254,8 @@ export default function OfficeExpensesPage() {
     if (merged.paymentMethod && merged.paymentMethod !== 'ALL') params.paymentMethod = merged.paymentMethod;
     if (merged.month) params.month = Number(merged.month);
     if (merged.year) params.year = Number(merged.year);
-    if (merged.startDate) params.startDate = merged.startDate;
-    if (merged.endDate) params.endDate = merged.endDate;
+    if (merged.startDate) params.dateFrom = merged.startDate;
+    if (merged.endDate) params.dateTo = merged.endDate;
     return params;
   }, [filters]);
 
@@ -242,7 +272,7 @@ export default function OfficeExpensesPage() {
         hrmProjectsApi.listProjects({ limit: 50 }).catch(() => ({ items: [] })),
       ]);
       setDashboard(dashRes || { summary: {}, monthlyTrend: [], categoryBreakdown: [] });
-      setExpenses(listRes?.items || []);
+      setExpenses(listRes?.data || []);
       setPagination(listRes?.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 });
       setRecurringConfigs(Array.isArray(recRes) ? recRes : []);
       setCategories(Array.isArray(catRes) ? catRes : []);
@@ -263,6 +293,22 @@ export default function OfficeExpensesPage() {
     [categories],
   );
 
+  const expenseCategoryItems = React.useMemo(
+    () => filteredCategoriesForType(expenseForm.expenseType).map((c) => ({ value: String(c.id), label: c.name })),
+    [filteredCategoriesForType, expenseForm.expenseType],
+  );
+  const recurringCategoryItems = React.useMemo(
+    () => filteredCategoriesForType('FIXED').map((c) => ({ value: String(c.id), label: c.name })),
+    [filteredCategoriesForType],
+  );
+  const expenseProjectItems = React.useMemo(
+    () => [
+      { value: 'NONE', label: 'Office-wide expense (no project)' },
+      ...projects.map((p) => ({ value: String(p.id), label: `${p.name} (${p.code})` })),
+    ],
+    [projects],
+  );
+
   const openCreateExpense = (defaultType = 'REGULAR') => {
     const cats = categories.filter((c) => c.expenseType === defaultType);
     setEditingExpense(null);
@@ -270,6 +316,9 @@ export default function OfficeExpensesPage() {
       expenseType: defaultType,
       categoryId: cats[0]?.id ? String(cats[0].id) : '',
       projectId: '',
+      allocationScope: 'UNALLOCATED',
+      allocationMethod: 'EQUAL',
+      allocations: [],
       title: '',
       description: '',
       vendorName: '',
@@ -313,6 +362,7 @@ export default function OfficeExpensesPage() {
     setEditingRecurring(null);
     setRecurringForm({
       categoryId: cats[0]?.id ? String(cats[0].id) : '',
+      projectId: '',
       title: '',
       description: '',
       vendorName: '',
@@ -331,6 +381,7 @@ export default function OfficeExpensesPage() {
     setEditingRecurring(cfg);
     setRecurringForm({
       categoryId: cfg.categoryId ? String(cfg.categoryId) : '',
+      projectId: cfg.projectId ? String(cfg.projectId) : '',
       title: cfg.title || '',
       description: cfg.description || '',
       vendorName: cfg.vendorName || '',
@@ -365,13 +416,15 @@ export default function OfficeExpensesPage() {
         setExpenseForm((p) => ({
           ...p,
           attachmentUrl: uploaded.url,
-          attachmentName: uploaded.fileName || file.name,
+          attachmentPreviewUrl: uploaded.previewUrl || '',
+          attachmentName: uploaded.fileName || uploaded.name || file.name,
         }));
       } else {
         setRecurringForm((p) => ({
           ...p,
           attachmentUrl: uploaded.url,
-          attachmentName: uploaded.fileName || file.name,
+          attachmentPreviewUrl: uploaded.previewUrl || '',
+          attachmentName: uploaded.fileName || uploaded.name || file.name,
         }));
       }
       toast({ title: 'Receipt uploaded', description: file.name });
@@ -417,7 +470,21 @@ export default function OfficeExpensesPage() {
       const payload = {
         expenseType: expenseForm.expenseType,
         categoryId: Number(expenseForm.categoryId),
-        projectId: expenseForm.projectId ? Number(expenseForm.projectId) : undefined,
+        projectId:
+          expenseForm.allocationScope === 'PROJECT_SPECIFIC' && expenseForm.projectId
+            ? Number(expenseForm.projectId)
+            : undefined,
+        allocationScope: expenseForm.allocationScope || 'UNALLOCATED',
+        allocationMethod:
+          expenseForm.allocationScope === 'ALL_PROJECTS' ||
+          expenseForm.allocationScope === 'SELECTED_PROJECTS'
+            ? expenseForm.allocationMethod || 'EQUAL'
+            : undefined,
+        allocations:
+          expenseForm.allocationScope === 'SELECTED_PROJECTS' ||
+          (expenseForm.allocationScope === 'ALL_PROJECTS' && expenseForm.allocationMethod !== 'EQUAL')
+            ? expenseForm.allocations
+            : undefined,
         title: expenseForm.title.trim(),
         description: expenseForm.description.trim() || undefined,
         vendorName: expenseForm.vendorName.trim() || undefined,
@@ -459,6 +526,11 @@ export default function OfficeExpensesPage() {
     try {
       const payload = {
         categoryId: Number(recurringForm.categoryId),
+        projectId: recurringForm.projectId
+          ? Number(recurringForm.projectId)
+          : editingRecurring
+            ? null
+            : undefined,
         title: recurringForm.title.trim(),
         description: recurringForm.description.trim() || undefined,
         vendorName: recurringForm.vendorName.trim() || undefined,
@@ -759,7 +831,7 @@ export default function OfficeExpensesPage() {
                     )}
                     {item.attachmentUrl && (
                       <a
-                        href={item.attachmentUrl}
+                        href={item.attachmentPreviewUrl || item.attachmentUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="ml-2 inline-flex items-center gap-1 text-[10px] text-emerald-700 hover:underline"
@@ -917,22 +989,54 @@ export default function OfficeExpensesPage() {
         }
       />
 
-      {error && <HrmNotice tone="error" title="Failed to load office expenses" message={error} />}
+      <HrmNotice error={error} onRetry={loadAll} />
       {summary.overdueCount > 0 && (
-        <HrmNotice
-          tone="warning"
+        <HrmGap
           title="Overdue Office Expenses"
-          message={`${summary.overdueCount} pending/approved office expense(s) have passed their due date.`}
+          detail={`${summary.overdueCount} pending/approved office expense(s) have passed their due date.`}
         />
       )}
+
+      {/* Executive Hero Summary Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0F3D2E] via-[#14533C] to-[#0D6E52] p-6 text-white shadow-md">
+        <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-white/10 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-12 left-1/3 h-36 w-36 rounded-full bg-emerald-300/10 blur-2xl" />
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
+              HRM Finance &amp; Operations
+            </span>
+            <h2 className="mt-2 text-2xl font-bold tracking-tight">
+              Office Expenses Overview
+            </h2>
+            <p className="mt-1 max-w-xl text-xs text-emerald-100/90">
+              Real-time tracking for recurring fixed bills, one-time operational expenses, approvals, and project-linked spend.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl bg-white/10 px-4 py-3 backdrop-blur-sm">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100">Total Spend</div>
+              <div className="mt-1 text-lg font-bold">{formatCurrency(summary.totalExpenses || 0)}</div>
+            </div>
+            <div className="rounded-xl bg-white/10 px-4 py-3 backdrop-blur-sm">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100">This Month</div>
+              <div className="mt-1 text-lg font-bold">{formatCurrency(summary.currentMonthExpenses || 0)}</div>
+            </div>
+            <div className="col-span-2 rounded-xl bg-white/10 px-4 py-3 backdrop-blur-sm sm:col-span-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100">Pending Approval</div>
+              <div className="mt-1 text-lg font-bold text-amber-200">{formatCurrency(summary.pendingExpenses || 0)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <HrmStats items={statsItems} />
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2">
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+        <div className="flex flex-wrap gap-1.5">
           {[
-            { id: 'overview', label: 'Dashboard & Reports', icon: faChartColumn },
+            { id: 'overview', label: 'Dashboard & Analytics', icon: faChartColumn },
             { id: 'fixed', label: 'Fixed Expenses (Recurring)', icon: faRepeat },
             { id: 'regular', label: 'Regular Expenses', icon: faReceipt },
             { id: 'all', label: 'All Expenses', icon: faFileLines },
@@ -941,10 +1045,10 @@ export default function OfficeExpensesPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all duration-200 ${
                 activeTab === tab.id
                   ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'bg-white text-slate-600 hover:bg-slate-100'
+                  : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               <FontAwesomeIcon icon={tab.icon} className="h-3.5 w-3.5" />
@@ -953,7 +1057,7 @@ export default function OfficeExpensesPage() {
           ))}
         </div>
         <Button variant="ghost" size="sm" onClick={loadAll}>
-          <FontAwesomeIcon icon={faArrowsRotate} className="mr-1.5 h-3.5 w-3.5" />
+          <FontAwesomeIcon icon={faArrowsRotate} className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           Refresh
         </Button>
       </div>
@@ -1104,53 +1208,241 @@ export default function OfficeExpensesPage() {
 
       {/* TAB: OVERVIEW & REPORTS */}
       {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
-            <h3 className="mb-4 text-sm font-semibold text-slate-900">
-              Monthly Expense Trend (Fixed vs Regular)
-            </h3>
-            {dashboard.monthlyTrend?.length > 0 ? (
-              <div className="h-72 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dashboard.monthlyTrend}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(val) => formatCurrency(val)} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="fixed" name="Fixed Expenses" fill="#059669" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="regular" name="Regular Expenses" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            {/* Animated Trend Chart */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Monthly Expense Trend (Fixed vs Regular)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Animated comparison of recurring fixed commitments and regular operational spend
+                  </p>
+                </div>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setChartMode('area')}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      chartMode === 'area' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'
+                    }`}
+                  >
+                    Area Trend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartMode('bar')}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      chartMode === 'bar' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'
+                    }`}
+                  >
+                    Bar Comparison
+                  </button>
+                </div>
               </div>
-            ) : (
-              <div className="flex h-60 items-center justify-center text-xs text-slate-500">
-                No monthly expense data available yet.
+              {dashboard.monthlyTrend?.length > 0 ? (
+                <div className="h-72 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    {chartMode === 'area' ? (
+                      <AreaChart data={dashboard.monthlyTrend}>
+                        <defs>
+                          <linearGradient id="fixedGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#059669" stopOpacity={0.35} />
+                            <stop offset="95%" stopColor="#059669" stopOpacity={0.02} />
+                          </linearGradient>
+                          <linearGradient id="regularGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
+                            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.02} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                        <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                        <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                        <Tooltip
+                          formatter={(val) => formatCurrency(val)}
+                          contentStyle={{ borderRadius: '12px', borderColor: '#e2e8f0', fontSize: '12px' }}
+                        />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Area
+                          type="monotone"
+                          dataKey="fixed"
+                          name="Fixed Expenses"
+                          stroke="#059669"
+                          strokeWidth={2.5}
+                          fillOpacity={1}
+                          fill="url(#fixedGrad)"
+                          isAnimationActive
+                          animationDuration={900}
+                          animationEasing="ease-out"
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="regular"
+                          name="Regular Expenses"
+                          stroke="#3b82f6"
+                          strokeWidth={2.5}
+                          fillOpacity={1}
+                          fill="url(#regularGrad)"
+                          isAnimationActive
+                          animationDuration={900}
+                          animationEasing="ease-out"
+                        />
+                      </AreaChart>
+                    ) : (
+                      <BarChart data={dashboard.monthlyTrend}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                        <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                        <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                        <Tooltip
+                          formatter={(val) => formatCurrency(val)}
+                          contentStyle={{ borderRadius: '12px', borderColor: '#e2e8f0', fontSize: '12px' }}
+                        />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar
+                          dataKey="fixed"
+                          name="Fixed Expenses"
+                          fill="#059669"
+                          radius={[6, 6, 0, 0]}
+                          isAnimationActive
+                          animationDuration={850}
+                        />
+                        <Bar
+                          dataKey="regular"
+                          name="Regular Expenses"
+                          fill="#3b82f6"
+                          radius={[6, 6, 0, 0]}
+                          isAnimationActive
+                          animationDuration={850}
+                        />
+                      </BarChart>
+                    )}
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="flex h-64 items-center justify-center text-xs text-slate-500">
+                  No monthly expense data available yet.
+                </div>
+              )}
+            </div>
+
+            {/* Animated Donut Split */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-slate-900">Expense Distribution</h3>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setDonutMode('type')}
+                    className={`rounded-md px-2 py-0.5 font-medium transition ${
+                      donutMode === 'type' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'
+                    }`}
+                  >
+                    Type
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDonutMode('status')}
+                    className={`rounded-md px-2 py-0.5 font-medium transition ${
+                      donutMode === 'status' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'
+                    }`}
+                  >
+                    Status
+                  </button>
+                </div>
               </div>
-            )}
+              {(() => {
+                const pieData =
+                  donutMode === 'type'
+                    ? [
+                        { name: 'Fixed', value: summary.fixedExpenses || 0, color: '#059669' },
+                        { name: 'Regular', value: summary.regularExpenses || 0, color: '#3b82f6' },
+                      ].filter((d) => d.value > 0)
+                    : [
+                        { name: 'Paid', value: summary.paidExpenses || 0, color: '#059669' },
+                        { name: 'Approved', value: summary.approvedExpenses || 0, color: '#3b82f6' },
+                        { name: 'Pending', value: summary.pendingExpenses || 0, color: '#f59e0b' },
+                        { name: 'Rejected', value: summary.rejectedExpenses || 0, color: '#ef4444' },
+                      ].filter((d) => d.value > 0);
+                if (pieData.length === 0) {
+                  return (
+                    <div className="flex h-64 items-center justify-center text-xs text-slate-500">
+                      No distribution data yet.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={pieData}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="46%"
+                          innerRadius={54}
+                          outerRadius={82}
+                          paddingAngle={4}
+                          isAnimationActive
+                          animationDuration={850}
+                        >
+                          {pieData.map((entry, idx) => (
+                            <Cell key={idx} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip formatter={(val) => formatCurrency(val)} />
+                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                );
+              })()}
+            </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <h3 className="mb-4 text-sm font-semibold text-slate-900">Category-Wise Breakdown</h3>
+          {/* Animated Category Breakdown Bars */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900">Category-Wise Spend Breakdown</h3>
+              <span className="text-xs text-slate-500">
+                {dashboard.categoryBreakdown?.length || 0} active categories
+              </span>
+            </div>
             {dashboard.categoryBreakdown?.length > 0 ? (
-              <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
-                {dashboard.categoryBreakdown.map((c, idx) => (
-                  <div
-                    key={`${c.category}-${idx}`}
-                    className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-medium text-slate-900">{c.category}</div>
-                      <div className="text-[10px] text-slate-500">
-                        {c.type} · {c.count} item(s)
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {dashboard.categoryBreakdown.map((c, idx) => {
+                  const maxAmt = dashboard.categoryBreakdown[0]?.amount || 1;
+                  const pct = Math.max(4, Math.round((c.amount / maxAmt) * 100));
+                  return (
+                    <div
+                      key={`${c.category}-${idx}`}
+                      className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 transition hover:border-emerald-200 hover:bg-emerald-50/20"
+                    >
+                      <div className="mb-1.5 flex items-center justify-between text-xs">
+                        <div>
+                          <span className="font-semibold text-slate-900">{c.category}</span>
+                          <span className="ml-2 rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                            {c.type} · {c.count}
+                          </span>
+                        </div>
+                        <span className="font-bold text-emerald-700">{formatCurrency(c.amount)}</span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                        <div
+                          className={`h-full rounded-full transition-all duration-700 ease-out ${
+                            c.type === 'FIXED' ? 'bg-emerald-600' : 'bg-blue-500'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
                       </div>
                     </div>
-                    <div className="font-semibold text-emerald-700">{formatCurrency(c.amount)}</div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
-              <div className="flex h-60 items-center justify-center text-xs text-slate-500">
+              <div className="flex h-32 items-center justify-center text-xs text-slate-500">
                 No category expenses recorded yet.
               </div>
             )}
@@ -1362,224 +1654,384 @@ export default function OfficeExpensesPage() {
         submitLabel={submitting ? 'Saving...' : editingExpense ? 'Save Changes' : 'Create Expense'}
         size="complex"
       >
-        {!editingExpense && (
-          <DrawerFormField label="Expense Type" required>
-            <Select
-              value={expenseForm.expenseType}
-              onValueChange={(v) => {
-                const cats = filteredCategoriesForType(v);
-                setExpenseForm((p) => ({
-                  ...p,
-                  expenseType: v,
-                  categoryId: cats[0]?.id ? String(cats[0].id) : '',
-                }));
-              }}
-            >
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="REGULAR">Regular (One-Time)</SelectItem>
-                <SelectItem value="FIXED">Fixed (One-Off Entry)</SelectItem>
-              </SelectContent>
-            </Select>
-          </DrawerFormField>
-        )}
-
-        <DrawerFormField label="Category" required>
-          <div className="space-y-2">
-            <Select
-              value={expenseForm.categoryId}
-              onValueChange={(v) => setExpenseForm((p) => ({ ...p, categoryId: v }))}
-            >
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue placeholder="Select category" />
-              </SelectTrigger>
-              <SelectContent>
-                {filteredCategoriesForType(expenseForm.expenseType).map((cat) => (
-                  <SelectItem key={cat.id} value={String(cat.id)}>
-                    {cat.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="flex gap-2">
-              <Input
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="Or add new category..."
-                className="h-8 text-xs"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={addingCategory || !newCategoryName.trim()}
-                onClick={() => handleAddInlineCategory(expenseForm.expenseType)}
-              >
-                Add
-              </Button>
-            </div>
-          </div>
-        </DrawerFormField>
-
-        <DrawerFormField label="Link to Project (Optional)">
-          <Select
-            value={expenseForm.projectId || 'NONE'}
-            onValueChange={(v) => setExpenseForm((p) => ({ ...p, projectId: v === 'NONE' ? '' : v }))}
-          >
-            <SelectTrigger className="h-9 text-xs">
-              <SelectValue placeholder="Office-wide expense (no project)" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="NONE">Office-wide expense (no project)</SelectItem>
-              {projects.map((p) => (
-                <SelectItem key={p.id} value={String(p.id)}>
-                  {p.name} ({p.code})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </DrawerFormField>
-
-        <DrawerFormField label="Expense Title" required>
-          <Input
-            required
-            value={expenseForm.title}
-            onChange={(e) => setExpenseForm((p) => ({ ...p, title: e.target.value }))}
-            placeholder="e.g. Printer Toner & Stationery"
-            className="h-9 text-xs"
-          />
-        </DrawerFormField>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <DrawerFormField label="Vendor / Payee">
-            <Input
-              value={expenseForm.vendorName}
-              onChange={(e) => setExpenseForm((p) => ({ ...p, vendorName: e.target.value }))}
-              placeholder="e.g. Staples India"
-              className="h-9 text-xs"
-            />
-          </DrawerFormField>
-          <DrawerFormField label="Amount (INR)" required>
-            <Input
-              required
-              type="number"
-              step="0.01"
-              min="0.01"
-              value={expenseForm.amount}
-              onChange={(e) => setExpenseForm((p) => ({ ...p, amount: e.target.value }))}
-              placeholder="0.00"
-              className="h-9 text-xs"
-            />
-          </DrawerFormField>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <DrawerFormField label="Expense Date" required>
-            <Input
-              required
-              type="date"
-              value={expenseForm.expenseDate}
-              onChange={(e) => setExpenseForm((p) => ({ ...p, expenseDate: e.target.value }))}
-              className="h-9 text-xs"
-            />
-          </DrawerFormField>
-          <DrawerFormField label="Due Date (Optional)">
-            <Input
-              type="date"
-              value={expenseForm.dueDate}
-              onChange={(e) => setExpenseForm((p) => ({ ...p, dueDate: e.target.value }))}
-              className="h-9 text-xs"
-            />
-          </DrawerFormField>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <DrawerFormField label="Payment Method">
-            <Select
-              value={expenseForm.paymentMethod}
-              onValueChange={(v) => setExpenseForm((p) => ({ ...p, paymentMethod: v }))}
-            >
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PAYMENT_METHODS.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m.replace('_', ' ')}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </DrawerFormField>
-          <DrawerFormField label="Paid By (Optional)">
-            <Input
-              value={expenseForm.paidByName}
-              onChange={(e) => setExpenseForm((p) => ({ ...p, paidByName: e.target.value }))}
-              placeholder="Person / Account name"
-              className="h-9 text-xs"
-            />
-          </DrawerFormField>
-        </div>
-
-        <DrawerFormField label="Receipt / Invoice Attachment">
-          <div className="space-y-2">
-            <Input
-              type="file"
-              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
-              disabled={uploadingFile}
-              onChange={(e) => handleFileUpload(e.target.files?.[0], 'expense')}
-              className="h-9 text-xs"
-            />
-            {expenseForm.attachmentUrl && (
-              <div className="flex items-center justify-between rounded border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs">
-                <span className="truncate text-emerald-800">
-                  {expenseForm.attachmentName || 'Uploaded receipt'}
-                </span>
-                <a
-                  href={expenseForm.attachmentUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-medium text-emerald-700 hover:underline"
-                >
-                  Preview
-                </a>
+        <FormSection title="Expense details" description="What was bought and where it belongs.">
+          {!editingExpense && (
+            <DrawerFormField label="Expense Type" required>
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1" role="radiogroup" aria-label="Expense type">
+                {EXPENSE_TYPE_OPTIONS.map((opt) => {
+                  const active = expenseForm.expenseType === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        const cats = filteredCategoriesForType(opt.value);
+                        setExpenseForm((p) => ({
+                          ...p,
+                          expenseType: opt.value,
+                          categoryId: cats[0]?.id ? String(cats[0].id) : '',
+                        }));
+                      }}
+                      className={`rounded-md px-3 py-2 text-left transition ${active ? 'bg-white shadow-sm ring-1 ring-emerald-200' : 'hover:bg-white/60'}`}
+                    >
+                      <span className={`block text-sm font-semibold ${active ? 'text-emerald-800' : 'text-slate-700'}`}>{opt.label}</span>
+                      <span className="block text-[11px] text-slate-500">{opt.hint}</span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </DrawerFormField>
+          )}
+
+          <DrawerFormField label="Expense Title" required>
+            <Input
+              required
+              value={expenseForm.title}
+              onChange={(e) => setExpenseForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="e.g. Printer Toner & Stationery"
+              className="h-10 text-sm"
+            />
+          </DrawerFormField>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <DrawerFormField label="Category" required>
+              <Select
+                value={expenseForm.categoryId}
+                items={expenseCategoryItems}
+                onValueChange={(v) => setExpenseForm((p) => ({ ...p, categoryId: v }))}
+              >
+                <SelectTrigger className="h-10 w-full text-sm">
+                  <SelectValue placeholder="Select category" />
+                </SelectTrigger>
+                <SelectContent>
+                  {expenseCategoryItems.map((cat) => (
+                    <SelectItem key={cat.value} value={cat.value}>
+                      {cat.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
+
+            <DrawerFormField label="Expense Allocation">
+              <Select
+                value={expenseForm.allocationScope || 'UNALLOCATED'}
+                onValueChange={(v) =>
+                  setExpenseForm((p) => ({
+                    ...p,
+                    allocationScope: v,
+                    allocations:
+                      v === 'ALL_PROJECTS'
+                        ? projects.map((pr) => ({
+                            projectId: pr.id,
+                            allocationPercent: '',
+                            allocatedAmount: '',
+                          }))
+                        : v === 'SELECTED_PROJECTS'
+                        ? p.allocations
+                        : [],
+                  }))
+                }
+              >
+                <SelectTrigger className="h-10 w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="UNALLOCATED">Unallocated Office Expense</SelectItem>
+                  <SelectItem value="PROJECT_SPECIFIC">Project Specific</SelectItem>
+                  <SelectItem value="ALL_PROJECTS">Common Expense — All Projects</SelectItem>
+                  <SelectItem value="SELECTED_PROJECTS">Common Expense — Selected Projects</SelectItem>
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
           </div>
-        </DrawerFormField>
 
-        <DrawerFormField label="Description">
-          <Textarea
-            rows={2}
-            value={expenseForm.description}
-            onChange={(e) => setExpenseForm((p) => ({ ...p, description: e.target.value }))}
-            placeholder="Details of the expense..."
-            className="text-xs"
-          />
-        </DrawerFormField>
+          {expenseForm.allocationScope === 'PROJECT_SPECIFIC' && (
+            <DrawerFormField label="Select Project" required>
+              <Select
+                value={expenseForm.projectId || 'NONE'}
+                items={expenseProjectItems}
+                onValueChange={(v) => setExpenseForm((p) => ({ ...p, projectId: v === 'NONE' ? '' : v }))}
+              >
+                <SelectTrigger className="h-10 w-full text-sm">
+                  <SelectValue placeholder="Choose a project" />
+                </SelectTrigger>
+                <SelectContent>
+                  {expenseProjectItems.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
+          )}
 
-        <DrawerFormField label="Notes">
-          <Textarea
-            rows={2}
-            value={expenseForm.notes}
-            onChange={(e) => setExpenseForm((p) => ({ ...p, notes: e.target.value }))}
-            placeholder="Internal notes..."
-            className="text-xs"
-          />
-        </DrawerFormField>
+          {(expenseForm.allocationScope === 'ALL_PROJECTS' ||
+            expenseForm.allocationScope === 'SELECTED_PROJECTS') && (
+            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 text-xs">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <DrawerFormField label="Allocation Method">
+                  <Select
+                    value={expenseForm.allocationMethod || 'EQUAL'}
+                    onValueChange={(v) => setExpenseForm((p) => ({ ...p, allocationMethod: v }))}
+                  >
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="EQUAL">Equal Split</SelectItem>
+                      <SelectItem value="PERCENTAGE">Percentage Split (100%)</SelectItem>
+                      <SelectItem value="CUSTOM_AMOUNT">Custom Amount Split</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </DrawerFormField>
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-semibold text-slate-700">
+                  {expenseForm.allocationScope === 'ALL_PROJECTS'
+                    ? `Eligible Projects (${projects.length})`
+                    : 'Select Projects & Weights'}
+                </div>
+                {projects.map((pr) => {
+                  const existing = (expenseForm.allocations || []).find((a) => a.projectId === pr.id);
+                  const isChecked =
+                    expenseForm.allocationScope === 'ALL_PROJECTS' || Boolean(existing);
+                  return (
+                    <div key={pr.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-white px-2.5 py-1.5">
+                      <label className="flex items-center gap-2 font-medium text-slate-800">
+                        {expenseForm.allocationScope === 'SELECTED_PROJECTS' && (
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              setExpenseForm((p) => {
+                                const list = p.allocations || [];
+                                return {
+                                  ...p,
+                                  allocations: e.target.checked
+                                    ? [...list, { projectId: pr.id, allocationPercent: '', allocatedAmount: '' }]
+                                    : list.filter((x) => x.projectId !== pr.id),
+                                };
+                              });
+                            }}
+                          />
+                        )}
+                        {pr.name} ({pr.code})
+                      </label>
+                      {isChecked && expenseForm.allocationMethod === 'PERCENTAGE' && (
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="100"
+                          placeholder="%"
+                          value={existing?.allocationPercent ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setExpenseForm((p) => ({
+                              ...p,
+                              allocations: (p.allocations || []).some((x) => x.projectId === pr.id)
+                                ? p.allocations.map((x) =>
+                                    x.projectId === pr.id ? { ...x, allocationPercent: Number(val) } : x,
+                                  )
+                                : [...(p.allocations || []), { projectId: pr.id, allocationPercent: Number(val) }],
+                            }));
+                          }}
+                          className="h-7 w-24 text-xs"
+                        />
+                      )}
+                      {isChecked && expenseForm.allocationMethod === 'CUSTOM_AMOUNT' && (
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="Amount"
+                          value={existing?.allocatedAmount ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setExpenseForm((p) => ({
+                              ...p,
+                              allocations: (p.allocations || []).some((x) => x.projectId === pr.id)
+                                ? p.allocations.map((x) =>
+                                    x.projectId === pr.id ? { ...x, allocatedAmount: Number(val) } : x,
+                                  )
+                                : [...(p.allocations || []), { projectId: pr.id, allocatedAmount: Number(val) }],
+                            }));
+                          }}
+                          className="h-7 w-28 text-xs"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <Input
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              placeholder="Category not listed? Type a new one…"
+              className="h-9 text-sm"
+              aria-label="New category name"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9 shrink-0"
+              disabled={addingCategory || !newCategoryName.trim()}
+              onClick={() => handleAddInlineCategory(expenseForm.expenseType)}
+            >
+              <FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3 w-3" />
+              Add category
+            </Button>
+          </div>
+        </FormSection>
+
+        <FormSection title="Payment" description="Who was paid, how much, and when.">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <DrawerFormField label="Amount (INR)" required>
+              <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-semibold text-slate-500">₹</span>
+                <Input
+                  required
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  inputMode="decimal"
+                  value={expenseForm.amount}
+                  onChange={(e) => setExpenseForm((p) => ({ ...p, amount: e.target.value }))}
+                  placeholder="0.00"
+                  className="h-10 pl-7 text-sm font-semibold"
+                />
+              </div>
+            </DrawerFormField>
+            <DrawerFormField label="Vendor / Payee">
+              <Input
+                value={expenseForm.vendorName}
+                onChange={(e) => setExpenseForm((p) => ({ ...p, vendorName: e.target.value }))}
+                placeholder="e.g. Staples India"
+                className="h-10 text-sm"
+              />
+            </DrawerFormField>
+            <DrawerFormField label="Expense Date" required>
+              <Input
+                required
+                type="date"
+                value={expenseForm.expenseDate}
+                onChange={(e) => setExpenseForm((p) => ({ ...p, expenseDate: e.target.value }))}
+                className="h-10 text-sm"
+              />
+            </DrawerFormField>
+            <DrawerFormField label="Due Date (Optional)">
+              <Input
+                type="date"
+                value={expenseForm.dueDate}
+                onChange={(e) => setExpenseForm((p) => ({ ...p, dueDate: e.target.value }))}
+                className="h-10 text-sm"
+              />
+            </DrawerFormField>
+            <DrawerFormField label="Payment Method">
+              <Select
+                value={expenseForm.paymentMethod}
+                items={PAYMENT_METHOD_ITEMS}
+                onValueChange={(v) => setExpenseForm((p) => ({ ...p, paymentMethod: v }))}
+              >
+                <SelectTrigger className="h-10 w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_METHOD_ITEMS.map((m) => (
+                    <SelectItem key={m.value} value={m.value}>
+                      {m.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
+            <DrawerFormField label="Paid By (Optional)">
+              <Input
+                value={expenseForm.paidByName}
+                onChange={(e) => setExpenseForm((p) => ({ ...p, paidByName: e.target.value }))}
+                placeholder="Person / Account name"
+                className="h-10 text-sm"
+              />
+            </DrawerFormField>
+          </div>
+        </FormSection>
+
+        <FormSection title="Receipt & notes" description="Attach proof of payment and add context for approvers.">
+          <DrawerFormField label="Receipt / Invoice Attachment" hint="JPG, PNG, WebP or PDF, up to 10 MB.">
+            <div className="space-y-2">
+              <Input
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                disabled={uploadingFile}
+                onChange={(e) => handleFileUpload(e.target.files?.[0], 'expense')}
+                className="h-10 cursor-pointer py-1.5 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-emerald-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100"
+              />
+              {uploadingFile && <p className="text-[11px] text-slate-500">Uploading…</p>}
+              {expenseForm.attachmentUrl && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">
+                  <span className="flex min-w-0 items-center gap-2 text-emerald-800">
+                    <FontAwesomeIcon icon={faPaperclip} className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{expenseForm.attachmentName || 'Uploaded receipt'}</span>
+                  </span>
+                  <a
+                    href={expenseForm.attachmentPreviewUrl || expenseForm.attachmentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 font-semibold text-emerald-700 hover:underline"
+                  >
+                    Preview
+                  </a>
+                </div>
+              )}
+            </div>
+          </DrawerFormField>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <DrawerFormField label="Description">
+              <Textarea
+                rows={3}
+                value={expenseForm.description}
+                onChange={(e) => setExpenseForm((p) => ({ ...p, description: e.target.value }))}
+                placeholder="Details of the expense..."
+                className="text-sm"
+              />
+            </DrawerFormField>
+            <DrawerFormField label="Internal Notes">
+              <Textarea
+                rows={3}
+                value={expenseForm.notes}
+                onChange={(e) => setExpenseForm((p) => ({ ...p, notes: e.target.value }))}
+                placeholder="Visible to staff only..."
+                className="text-sm"
+              />
+            </DrawerFormField>
+          </div>
+        </FormSection>
 
         {!editingExpense && (
-          <label className="flex items-center gap-2 text-xs text-slate-700">
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
             <input
               type="checkbox"
+              className="mt-0.5 size-4 accent-emerald-600"
               checked={expenseForm.submitImmediately}
               onChange={(e) =>
                 setExpenseForm((p) => ({ ...p, submitImmediately: e.target.checked }))
               }
             />
-            Submit for approval immediately (otherwise save as Draft)
+            <span className="text-xs">
+              <span className="block text-sm font-semibold text-emerald-900">Submit for approval now</span>
+              <span className="text-slate-600">Leave unticked to save as a Draft you can submit later.</span>
+            </span>
           </label>
         )}
       </FormDrawer>
@@ -1594,150 +2046,176 @@ export default function OfficeExpensesPage() {
         submitLabel={submitting ? 'Saving...' : editingRecurring ? 'Update Config' : 'Create Config'}
         size="complex"
       >
-        <DrawerFormField label="Fixed Expense Category" required>
-          <Select
-            value={recurringForm.categoryId}
-            onValueChange={(v) => setRecurringForm((p) => ({ ...p, categoryId: v }))}
-          >
-            <SelectTrigger className="h-9 text-xs">
-              <SelectValue placeholder="Select category" />
-            </SelectTrigger>
-            <SelectContent>
-              {filteredCategoriesForType('FIXED').map((cat) => (
-                <SelectItem key={cat.id} value={String(cat.id)}>
-                  {cat.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </DrawerFormField>
+        <FormSection
+          title="Bill details"
+          description="What this recurring bill is and where it belongs."
+        >
+          <DrawerFormField label="Expense Title" required>
+            <Input
+              required
+              value={recurringForm.title}
+              onChange={(e) => setRecurringForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="e.g. HQ Office Rent"
+              className="h-10 text-sm"
+            />
+          </DrawerFormField>
 
-        <DrawerFormField label="Link to Project (Optional)">
-          <Select
-            value={expenseForm.projectId || 'NONE'}
-            onValueChange={(v) => setExpenseForm((p) => ({ ...p, projectId: v === 'NONE' ? '' : v }))}
-          >
-            <SelectTrigger className="h-9 text-xs">
-              <SelectValue placeholder="Office-wide expense (no project)" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="NONE">Office-wide expense (no project)</SelectItem>
-              {projects.map((p) => (
-                <SelectItem key={p.id} value={String(p.id)}>
-                  {p.name} ({p.code})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </DrawerFormField>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <DrawerFormField label="Fixed Expense Category" required>
+              <Select
+                value={recurringForm.categoryId}
+                items={recurringCategoryItems}
+                onValueChange={(v) => setRecurringForm((p) => ({ ...p, categoryId: v }))}
+              >
+                <SelectTrigger className="h-10 w-full text-sm">
+                  <SelectValue placeholder="Select category" />
+                </SelectTrigger>
+                <SelectContent>
+                  {recurringCategoryItems.map((cat) => (
+                    <SelectItem key={cat.value} value={cat.value}>
+                      {cat.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
 
-        <DrawerFormField label="Expense Title" required>
-          <Input
-            required
-            value={recurringForm.title}
-            onChange={(e) => setRecurringForm((p) => ({ ...p, title: e.target.value }))}
-            placeholder="e.g. HQ Office Rent"
-            className="h-9 text-xs"
-          />
-        </DrawerFormField>
+            <DrawerFormField label="Link to Project (Optional)">
+              <Select
+                value={recurringForm.projectId || 'NONE'}
+                items={expenseProjectItems}
+                onValueChange={(v) => setRecurringForm((p) => ({ ...p, projectId: v === 'NONE' ? '' : v }))}
+              >
+                <SelectTrigger className="h-10 w-full text-sm">
+                  <SelectValue placeholder="Office-wide expense (no project)" />
+                </SelectTrigger>
+                <SelectContent>
+                  {expenseProjectItems.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
+          </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <DrawerFormField label="Vendor / Payee">
             <Input
               value={recurringForm.vendorName}
               onChange={(e) => setRecurringForm((p) => ({ ...p, vendorName: e.target.value }))}
               placeholder="e.g. Landlord / ISP"
-              className="h-9 text-xs"
+              className="h-10 text-sm"
             />
           </DrawerFormField>
-          <DrawerFormField label="Amount (INR)" required>
-            <Input
-              required
-              type="number"
-              step="0.01"
-              min="0.01"
-              value={recurringForm.amount}
-              onChange={(e) => setRecurringForm((p) => ({ ...p, amount: e.target.value }))}
-              className="h-9 text-xs"
+        </FormSection>
+
+        <FormSection title="Billing schedule" description="How much, how often, and how it is paid.">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <DrawerFormField label="Amount (INR)" required>
+              <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-semibold text-slate-500">₹</span>
+                <Input
+                  required
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  inputMode="decimal"
+                  value={recurringForm.amount}
+                  onChange={(e) => setRecurringForm((p) => ({ ...p, amount: e.target.value }))}
+                  placeholder="0.00"
+                  className="h-10 pl-7 text-sm font-semibold"
+                />
+              </div>
+            </DrawerFormField>
+            <DrawerFormField label="Billing Frequency" required>
+              <Select
+                value={recurringForm.frequency}
+                items={FREQUENCIES}
+                onValueChange={(v) => setRecurringForm((p) => ({ ...p, frequency: v }))}
+              >
+                <SelectTrigger className="h-10 w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {FREQUENCIES.map((f) => (
+                    <SelectItem key={f.value} value={f.value}>
+                      {f.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
+            <DrawerFormField label={editingRecurring ? 'Next Due Date' : 'Start Date'} required>
+              <Input
+                required
+                type="date"
+                value={recurringForm.startDate}
+                onChange={(e) => setRecurringForm((p) => ({ ...p, startDate: e.target.value }))}
+                className="h-10 text-sm"
+              />
+            </DrawerFormField>
+            <DrawerFormField label="Default Payment Method">
+              <Select
+                value={recurringForm.paymentMethod}
+                items={PAYMENT_METHOD_ITEMS}
+                onValueChange={(v) => setRecurringForm((p) => ({ ...p, paymentMethod: v }))}
+              >
+                <SelectTrigger className="h-10 w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_METHOD_ITEMS.map((m) => (
+                    <SelectItem key={m.value} value={m.value}>
+                      {m.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
+          </div>
+        </FormSection>
+
+        <FormSection title="Contract & notes" description="Optional supporting document and internal context.">
+          <DrawerFormField label="Contract / Invoice Attachment" hint="JPG, PNG, WebP or PDF, up to 10 MB.">
+            <div className="space-y-2">
+              <Input
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                disabled={uploadingFile}
+                onChange={(e) => handleFileUpload(e.target.files?.[0], 'recurring')}
+                className="h-10 cursor-pointer py-1.5 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-emerald-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100"
+              />
+              {uploadingFile && <p className="text-[11px] text-slate-500">Uploading…</p>}
+              {recurringForm.attachmentUrl && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">
+                  <span className="flex min-w-0 items-center gap-2 text-emerald-800">
+                    <FontAwesomeIcon icon={faPaperclip} className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{recurringForm.attachmentName || 'Attachment'}</span>
+                  </span>
+                  <a
+                    href={recurringForm.attachmentPreviewUrl || recurringForm.attachmentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 font-semibold text-emerald-700 hover:underline"
+                  >
+                    Preview
+                  </a>
+                </div>
+              )}
+            </div>
+          </DrawerFormField>
+
+          <DrawerFormField label="Notes">
+            <Textarea
+              rows={3}
+              value={recurringForm.notes}
+              onChange={(e) => setRecurringForm((p) => ({ ...p, notes: e.target.value }))}
+              placeholder="Internal notes, e.g. lease terms or account number..."
+              className="text-sm"
             />
           </DrawerFormField>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <DrawerFormField label="Billing Frequency" required>
-            <Select
-              value={recurringForm.frequency}
-              onValueChange={(v) => setRecurringForm((p) => ({ ...p, frequency: v }))}
-            >
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FREQUENCIES.map((f) => (
-                  <SelectItem key={f.value} value={f.value}>
-                    {f.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </DrawerFormField>
-          <DrawerFormField label={editingRecurring ? 'Next Due Date' : 'Start Date'} required>
-            <Input
-              required
-              type="date"
-              value={recurringForm.startDate}
-              onChange={(e) => setRecurringForm((p) => ({ ...p, startDate: e.target.value }))}
-              className="h-9 text-xs"
-            />
-          </DrawerFormField>
-        </div>
-
-        <DrawerFormField label="Default Payment Method">
-          <Select
-            value={recurringForm.paymentMethod}
-            onValueChange={(v) => setRecurringForm((p) => ({ ...p, paymentMethod: v }))}
-          >
-            <SelectTrigger className="h-9 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PAYMENT_METHODS.map((m) => (
-                <SelectItem key={m} value={m}>
-                  {m.replace('_', ' ')}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </DrawerFormField>
-
-        <DrawerFormField label="Contract / Invoice Attachment">
-          <Input
-            type="file"
-            accept="image/*,.pdf,.doc,.docx"
-            disabled={uploadingFile}
-            onChange={(e) => handleFileUpload(e.target.files?.[0], 'recurring')}
-            className="h-9 text-xs"
-          />
-          {recurringForm.attachmentUrl && (
-            <a
-              href={recurringForm.attachmentUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-1 inline-block text-xs text-emerald-700 hover:underline"
-            >
-              Preview: {recurringForm.attachmentName || 'Attachment'}
-            </a>
-          )}
-        </DrawerFormField>
-
-        <DrawerFormField label="Notes">
-          <Textarea
-            rows={2}
-            value={recurringForm.notes}
-            onChange={(e) => setRecurringForm((p) => ({ ...p, notes: e.target.value }))}
-            className="text-xs"
-          />
-        </DrawerFormField>
+        </FormSection>
       </FormDrawer>
 
       {/* EXPENSE DETAILS & AUDIT LOG DRAWER */}
@@ -1808,7 +2286,7 @@ export default function OfficeExpensesPage() {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-700">Receipt / Invoice</span>
                   <a
-                    href={selectedExpense.attachmentUrl}
+                    href={selectedExpense.attachmentPreviewUrl || selectedExpense.attachmentUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
@@ -1819,7 +2297,7 @@ export default function OfficeExpensesPage() {
                 </div>
                 {isImageUrl(selectedExpense.attachmentUrl) && (
                   <img
-                    src={selectedExpense.attachmentUrl}
+                    src={selectedExpense.attachmentPreviewUrl || selectedExpense.attachmentUrl}
                     alt="Receipt preview"
                     className="max-h-56 w-full rounded border border-slate-200 object-contain"
                   />

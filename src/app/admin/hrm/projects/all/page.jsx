@@ -1,6 +1,17 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   faBoxArchive,
   faCode,
@@ -27,6 +38,7 @@ import { toast } from '@/hooks/use-toast';
 import { formatCurrency } from '@/lib/currency';
 import { hrmError } from '@/modules/hrm/hrm-api';
 import { HrmNotice } from '@/modules/hrm/HrmNotice';
+import { AnimatedCounter } from '@/modules/hrm/AnimatedCounter';
 import { hrmProjectsApi } from '@/modules/hrm/projects-api';
 
 const STATUS_COLORS = {
@@ -96,6 +108,8 @@ export default function AllProjectsPage() {
   const [detailOpen, setDetailOpen] = React.useState(false);
   const [detailTab, setDetailTab] = React.useState('overview');
   const [selectedProject, setSelectedProject] = React.useState(null);
+  const [financials, setFinancials] = React.useState(null);
+  const [expFilter, setExpFilter] = React.useState({ dateFrom: '', dateTo: '', status: 'ALL' });
 
   // Sub-forms inside Detail Drawer
   const [newTechId, setNewTechId] = React.useState('');
@@ -125,6 +139,10 @@ export default function AllProjectsPage() {
     externalUrl: '',
     fileUrl: '',
     fileName: '',
+  });
+  const [extendForm, setExtendForm] = React.useState({
+    newEndDate: '',
+    reason: '',
   });
 
   const loadAll = React.useCallback(async () => {
@@ -206,12 +224,28 @@ export default function AllProjectsPage() {
     setDrawerOpen(true);
   };
 
+  const loadProjectFinancials = React.useCallback(async (projectId, f = expFilter) => {
+    try {
+      const params = {};
+      if (f.dateFrom) params.dateFrom = f.dateFrom;
+      if (f.dateTo) params.dateTo = f.dateTo;
+      if (f.status && f.status !== 'ALL') params.status = f.status;
+      const res = await hrmProjectsApi.getProjectFinancials(projectId, params);
+      setFinancials(res);
+    } catch {
+      setFinancials(null);
+    }
+  }, [expFilter]);
+
   const openDetail = async (p) => {
     setSelectedProject(p);
     setDetailTab('overview');
     setDetailOpen(true);
     try {
-      const full = await hrmProjectsApi.getProject(p.id);
+      const [full] = await Promise.all([
+        hrmProjectsApi.getProject(p.id),
+        loadProjectFinancials(p.id),
+      ]);
       setSelectedProject(full);
     } catch {
       // keep summary
@@ -365,7 +399,7 @@ export default function AllProjectsPage() {
         }
       />
 
-      {error && <HrmNotice tone="error" title="Error loading projects" message={error} />}
+      <HrmNotice error={error} onRetry={loadAll} />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -595,7 +629,9 @@ export default function AllProjectsPage() {
           <div className="space-y-4 text-xs">
             <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
               {[
-                { id: 'overview', label: 'Overview & Costs' },
+                { id: 'overview', label: 'Financial Overview' },
+                { id: 'expenses', label: 'Expenses & Allocations' },
+                { id: 'deadlines', label: 'Deadlines & History' },
                 { id: 'tech', label: `Tech Stack (${selectedProject.technologies?.length || 0})` },
                 { id: 'resources', label: `Resources (${selectedProject.assignments?.length || 0})` },
                 { id: 'docs', label: `Documents (${selectedProject.documents?.length || 0})` },
@@ -613,43 +649,223 @@ export default function AllProjectsPage() {
               ))}
             </div>
 
-            {detailTab === 'overview' && (
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <div><span className="text-slate-500">Estimated Budget:</span> <strong>{formatCurrency(selectedProject.estimatedBudget || 0)}</strong></div>
-                  <div><span className="text-slate-500">Actual Cost:</span> <strong>{formatCurrency(selectedProject.actualCost || 0)}</strong></div>
-                  <div><span className="text-slate-500">Remaining Budget:</span> <strong className="text-emerald-700">{formatCurrency(selectedProject.remainingBudget ?? 0)}</strong></div>
-                  <div><span className="text-slate-500">Progress:</span> <strong>{selectedProject.progressPercent || 0}%</strong></div>
-                  <div><span className="text-slate-500">Fixed Office Expenses:</span> <strong>{formatCurrency(selectedProject.expenseSummary?.fixedExpenses || 0)}</strong></div>
-                  <div><span className="text-slate-500">Regular Office Expenses:</span> <strong>{formatCurrency(selectedProject.expenseSummary?.regularExpenses || 0)}</strong></div>
-                </div>
-                {(selectedProject.repositoryUrl || selectedProject.documentationUrl) && (
-                  <div className="flex flex-wrap gap-3">
-                    {selectedProject.repositoryUrl && (
-                      <a href={selectedProject.repositoryUrl} target="_blank" rel="noreferrer" className="text-emerald-700 underline">
-                        Open Repository
-                      </a>
-                    )}
-                    {selectedProject.documentationUrl && (
-                      <a href={selectedProject.documentationUrl} target="_blank" rel="noreferrer" className="text-emerald-700 underline">
-                        Open Documentation
-                      </a>
-                    )}
+            {detailTab === 'overview' && (() => {
+              const fin = financials?.summary || {
+                estimatedBudget: selectedProject.estimatedBudget || 0,
+                directProjectExpenses: selectedProject.expenseSummary?.directProjectExpenses || 0,
+                allocatedCommonExpenses: selectedProject.expenseSummary?.allocatedCommonExpenses || 0,
+                totalProjectExpenses: selectedProject.expenseSummary?.totalExpenses || selectedProject.actualCost || 0,
+                remainingBudget: selectedProject.remainingBudget ?? 0,
+                budgetUtilizationPercent: selectedProject.estimatedBudget > 0
+                  ? Math.round(((selectedProject.actualCost || 0) / selectedProject.estimatedBudget) * 10000) / 100
+                  : 0,
+                actualPaidCost: selectedProject.expenseSummary?.paidExpenses || 0,
+                approvedUnpaidCost: selectedProject.expenseSummary?.approvedUnpaidExpenses || 0,
+                pendingApprovalAmount: selectedProject.expenseSummary?.pendingExpenses || 0,
+              };
+              const utilPct = Math.min(100, Math.max(0, fin.budgetUtilizationPercent || 0));
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-3.5 sm:grid-cols-3">
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase text-slate-500">Estimated Budget</div>
+                      <div className="mt-0.5 text-sm font-bold text-slate-900">
+                        <AnimatedCounter value={fin.estimatedBudget} currency />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase text-slate-500">Direct Expenses</div>
+                      <div className="mt-0.5 text-sm font-bold text-emerald-700">
+                        <AnimatedCounter value={fin.directProjectExpenses} currency />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase text-slate-500">Common Allocation</div>
+                      <div className="mt-0.5 text-sm font-bold text-blue-700">
+                        <AnimatedCounter value={fin.allocatedCommonExpenses} currency />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase text-slate-500">Total Expenses</div>
+                      <div className="mt-0.5 text-sm font-bold text-slate-900">
+                        <AnimatedCounter value={fin.totalProjectExpenses} currency />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase text-slate-500">Remaining Budget</div>
+                      <div className={`mt-0.5 text-sm font-bold ${fin.remainingBudget < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                        <AnimatedCounter value={fin.remainingBudget} currency />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase text-slate-500">Budget Used</div>
+                      <div className="mt-0.5 text-sm font-bold text-slate-900">
+                        <AnimatedCounter value={fin.budgetUtilizationPercent} decimals={1} suffix="%" />
+                      </div>
+                    </div>
                   </div>
-                )}
-                {selectedProject.linkedExpenses?.length > 0 && (
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <div className="mb-2 font-semibold text-slate-800">Linked Office Expenses</div>
+
+                  {/* Animated Budget Utilization Bar */}
+                  <div className="rounded-xl border border-slate-200 p-3">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-700">Budget Utilization</span>
+                      <span className="font-bold text-emerald-700">{fin.budgetUtilizationPercent}%</span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className={`h-full rounded-full transition-all duration-700 ease-out ${
+                          fin.budgetUtilizationPercent > 100 ? 'bg-rose-600' : 'bg-emerald-600'
+                        }`}
+                        style={{ width: `${utilPct}%` }}
+                      />
+                    </div>
+                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-2.5 text-[11px]">
+                      <div>
+                        <span className="text-slate-500">Paid:</span>{' '}
+                        <strong className="text-emerald-700"><AnimatedCounter value={fin.actualPaidCost} currency /></strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Approved Unpaid:</span>{' '}
+                        <strong className="text-blue-700"><AnimatedCounter value={fin.approvedUnpaidCost} currency /></strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Pending:</span>{' '}
+                        <strong className="text-amber-700"><AnimatedCounter value={fin.pendingApprovalAmount} currency /></strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Animated Direct vs Common Monthly Chart */}
+                  {financials?.monthlyExpenseTrend?.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 p-3">
+                      <div className="mb-2 font-semibold text-slate-800">Direct vs Common Expense Trend</div>
+                      <div className="h-44 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={financials.monthlyExpenseTrend}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                            <XAxis dataKey="month" tick={{ fontSize: 10 }} />
+                            <YAxis tick={{ fontSize: 10 }} />
+                            <Tooltip formatter={(val) => formatCurrency(val)} />
+                            <Legend wrapperStyle={{ fontSize: 10 }} />
+                            <Bar dataKey="direct" name="Direct" fill="#059669" radius={[3, 3, 0, 0]} isAnimationActive animationDuration={800} />
+                            <Bar dataKey="common" name="Common" fill="#3b82f6" radius={[3, 3, 0, 0]} isAnimationActive animationDuration={800} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  )}
+
+                  {(selectedProject.repositoryUrl || selectedProject.documentationUrl) && (
+                    <div className="flex flex-wrap gap-3">
+                      {selectedProject.repositoryUrl && (
+                        <a href={selectedProject.repositoryUrl} target="_blank" rel="noreferrer" className="text-emerald-700 underline">
+                          Open Repository
+                        </a>
+                      )}
+                      {selectedProject.documentationUrl && (
+                        <a href={selectedProject.documentationUrl} target="_blank" rel="noreferrer" className="text-emerald-700 underline">
+                          Open Documentation
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {detailTab === 'expenses' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      type="date"
+                      value={expFilter.dateFrom}
+                      onChange={(e) => {
+                        const next = { ...expFilter, dateFrom: e.target.value };
+                        setExpFilter(next);
+                        loadProjectFinancials(selectedProject.id, next);
+                      }}
+                      className="h-8 w-36 text-xs"
+                    />
+                    <Input
+                      type="date"
+                      value={expFilter.dateTo}
+                      onChange={(e) => {
+                        const next = { ...expFilter, dateTo: e.target.value };
+                        setExpFilter(next);
+                        loadProjectFinancials(selectedProject.id, next);
+                      }}
+                      className="h-8 w-36 text-xs"
+                    />
+                    <Select
+                      value={expFilter.status}
+                      onValueChange={(v) => {
+                        const next = { ...expFilter, status: v };
+                        setExpFilter(next);
+                        loadProjectFinancials(selectedProject.id, next);
+                      }}
+                    >
+                      <SelectTrigger className="h-8 w-36 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">All Statuses</SelectItem>
+                        <SelectItem value="PENDING_APPROVAL">Pending</SelectItem>
+                        <SelectItem value="APPROVED">Approved</SelectItem>
+                        <SelectItem value="PAID">Paid</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Link href="/admin/hrm/office-expenses">
+                    <Button type="button" size="sm" variant="outline" className="h-8 text-xs">
+                      Manage in Office Expenses
+                    </Button>
+                  </Link>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <div className="mb-2 font-semibold text-slate-800">
+                    Direct Project Expenses ({financials?.directExpenses?.length || 0})
+                  </div>
+                  {(financials?.directExpenses || []).length === 0 ? (
+                    <div className="py-3 text-slate-500">No direct expenses linked to this project.</div>
+                  ) : (
                     <div className="space-y-1.5">
-                      {selectedProject.linkedExpenses.map((e) => (
-                        <div key={e.id} className="flex justify-between border-b border-slate-100 pb-1">
-                          <span>{e.title} ({e.expenseType})</span>
-                          <span className="font-semibold">{formatCurrency(e.amount)}</span>
+                      {financials.directExpenses.map((e) => (
+                        <div key={e.id} className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <div>
+                            <div className="font-medium text-slate-900">{e.title}</div>
+                            <div className="text-[10px] text-slate-500">
+                              {e.category?.name} · {e.expenseType} · {e.status} · {formatDate(e.expenseDate)}
+                            </div>
+                          </div>
+                          <div className="font-semibold text-emerald-700">{formatCurrency(e.paidAmount ?? e.amount)}</div>
                         </div>
                       ))}
                     </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <div className="mb-2 font-semibold text-slate-800">
+                    Common Expense Allocations ({financials?.commonAllocations?.length || 0})
                   </div>
-                )}
+                  {(financials?.commonAllocations || []).length === 0 ? (
+                    <div className="py-3 text-slate-500">No common expenses allocated to this project.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {financials.commonAllocations.map((a) => (
+                        <div key={a.id} className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <div>
+                            <div className="font-medium text-slate-900">{a.expense?.title}</div>
+                            <div className="text-[10px] text-slate-500">
+                              {a.expense?.allocationMethod} · {a.allocationPercent ?? 0}% of {formatCurrency(a.expense?.amount || 0)} · {a.expense?.status}
+                            </div>
+                          </div>
+                          <div className="font-semibold text-blue-700">{formatCurrency(a.allocatedAmount)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -838,6 +1054,108 @@ export default function AllProjectsPage() {
                     className="h-8 text-xs sm:col-span-2"
                   />
                   <Button type="button" size="sm" onClick={handleAddDocument}>Save Document</Button>
+                </div>
+              </div>
+            )}
+
+            {detailTab === 'deadlines' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
+                  <div><span className="text-slate-500">Start Date:</span> <strong>{formatDate(selectedProject.startDate)}</strong></div>
+                  <div><span className="text-slate-500">Original End Date:</span> <strong>{formatDate(selectedProject.originalExpectedEndDate || selectedProject.expectedEndDate)}</strong></div>
+                  <div><span className="text-slate-500">Revised End Date:</span> <strong>{formatDate(selectedProject.revisedEndDate)}</strong></div>
+                  <div><span className="text-slate-500">Actual Completion:</span> <strong>{formatDate(selectedProject.actualEndDate)}</strong></div>
+                  <div>
+                    <span className="text-slate-500">Days Remaining:</span>{' '}
+                    <strong className={selectedProject.deadlineMeta?.isOverdue ? 'text-rose-600' : 'text-emerald-700'}>
+                      {selectedProject.deadlineMeta?.alertLabel || '—'}
+                    </strong>
+                  </div>
+                  {selectedProject.delayReason && (
+                    <div className="col-span-2 sm:col-span-3 text-rose-700">
+                      <strong>Delay Reason:</strong> {selectedProject.delayReason}
+                    </div>
+                  )}
+                </div>
+
+                {/* Extend Deadline Form */}
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2">
+                  <div className="font-semibold text-slate-800">Extend Project Deadline</div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <Input
+                      type="date"
+                      value={extendForm.newEndDate}
+                      onChange={(e) => setExtendForm((p) => ({ ...p, newEndDate: e.target.value }))}
+                      className="h-8 text-xs"
+                    />
+                    <Input
+                      value={extendForm.reason}
+                      onChange={(e) => setExtendForm((p) => ({ ...p, reason: e.target.value }))}
+                      placeholder="Mandatory reason for extension..."
+                      className="h-8 text-xs sm:col-span-2"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={async () => {
+                      if (!extendForm.newEndDate || !extendForm.reason.trim()) {
+                        toast({ title: 'New date and reason are required', variant: 'destructive' });
+                        return;
+                      }
+                      try {
+                        await hrmProjectsApi.extendProjectDeadline(selectedProject.id, extendForm);
+                        setExtendForm({ newEndDate: '', reason: '' });
+                        toast({ title: 'Project deadline extended' });
+                        await refreshSelected(selectedProject.id);
+                      } catch (err) {
+                        toast({ title: 'Extension failed', description: hrmError(err), variant: 'destructive' });
+                      }
+                    }}
+                  >
+                    Save Extended Deadline
+                  </Button>
+                </div>
+
+                {/* Extension History */}
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <div className="mb-2 font-semibold text-slate-800">
+                    Deadline Extension History ({selectedProject.deadlineExtensions?.length || 0})
+                  </div>
+                  {(selectedProject.deadlineExtensions || []).length === 0 ? (
+                    <div className="text-slate-500">No deadline extensions recorded.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {selectedProject.deadlineExtensions.map((ext) => (
+                        <div key={ext.id} className="border-b border-slate-100 pb-1.5">
+                          <div className="font-medium text-slate-900">
+                            {formatDate(ext.previousEndDate)} → {formatDate(ext.newEndDate)}
+                          </div>
+                          <div className="text-[11px] text-slate-600">{ext.reason}</div>
+                          <div className="text-[10px] text-slate-400">By {ext.extendedByLabel} · {formatDate(ext.createdAt)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Reminder History */}
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <div className="mb-2 font-semibold text-slate-800">
+                    Reminder History ({selectedProject.reminderLogs?.length || 0})
+                  </div>
+                  {(selectedProject.reminderLogs || []).length === 0 ? (
+                    <div className="text-slate-500">No automated reminders sent yet.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {selectedProject.reminderLogs.map((r) => (
+                        <div key={r.id} className="flex items-center justify-between border-b border-slate-100 pb-1">
+                          <span>{r.reminderType} ({r.recipientsCount} recipients)</span>
+                          <span className="text-[11px] text-slate-500">{r.status} · {formatDate(r.sentAt || r.createdAt)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

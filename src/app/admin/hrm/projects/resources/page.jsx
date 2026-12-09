@@ -152,7 +152,7 @@ export default function ProjectResourcesPage() {
         }
       />
 
-      {error && <HrmNotice tone="error" title="Error loading resources" message={error} />}
+      <HrmNotice error={error} onRetry={loadAll} />
 
       <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
         <div className="relative">

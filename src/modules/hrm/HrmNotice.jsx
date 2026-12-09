@@ -1,4 +1,5 @@
 'use client';
+import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 
 export function HrmNotice({ error, loading, onRetry, empty, children, loadingSkeleton = false }) {
   if (loading) {
@@ -43,7 +44,11 @@ export function HrmStats({ items, layout = 'default' }) {
           </div>
           {item.icon && (
             <span className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${item.iconTone || 'bg-[#EAF7EF] text-[#173D30]'}`}>
-              <item.icon className="size-5" aria-hidden="true" />
+              {typeof item.icon === 'object' && 'iconName' in item.icon ? (
+                <FontAwesomeIcon icon={item.icon} className="size-5" aria-hidden="true" />
+              ) : (
+                <item.icon className="size-5" aria-hidden="true" />
+              )}
             </span>
           )}
         </div>
