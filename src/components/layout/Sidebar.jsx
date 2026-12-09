@@ -5,7 +5,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { MessageSquare, Mail, Megaphone, Video, HardDrive } from 'lucide-react';
+import { MessageSquare, Mail, Megaphone, Video, HardDrive, PhoneCall } from 'lucide-react';
 import {
     faBriefcase,
     faBullhorn,
@@ -29,6 +29,7 @@ import { navigation as crm } from '@/modules/crm/navigation';
 import { navigation as hrm } from '@/modules/hrm/navigation';
 import { navigation as customer } from '@/modules/customer/navigation';
 import { storageNavigation } from '@/modules/storage/navigation';
+import { telephonyNavigation } from '@/modules/telephony/navigation';
 import {
     aiSocialNavigation,
     businessGrowthNavigation,
@@ -55,6 +56,7 @@ const groups = [
     { name: 'CRM', icon: faUser, items: crm },
     { name: 'Customers', icon: faFileLines, items: customer },
     { name: 'Storage Management', icon: HardDrive, items: storageNavigation },
+    { name: 'Telephony & IVR', icon: PhoneCall, items: telephonyNavigation },
     { name: 'Marketing', icon: Megaphone, items: marketingNavigation },
     { name: 'Business Ads', icon: faArrowTrendUp, href: '/admin/business-growth' },
     { name: 'Influencer Management', icon: faBullhorn, items: influencerNavigation },
