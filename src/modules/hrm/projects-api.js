@@ -59,6 +59,11 @@ export const hrmProjectsApi = {
     return res.data;
   },
 
+  getAvailableTeams: async (params = {}) => {
+    const res = await api.get(`${BASE}/resources/available-teams`, { params });
+    return res.data;
+  },
+
   listProjects: async (params = {}) => {
     const res = await api.get(BASE, { params });
     return res.data;
@@ -138,6 +143,28 @@ export const hrmProjectsApi = {
 
   assignEmployee: async (projectId, payload) => {
     const res = await api.post(`${BASE}/${projectId}/assignments`, payload);
+    return res.data;
+  },
+
+  bulkAssignEmployees: async (projectId, payload) => {
+    const res = await api.post(`${BASE}/${projectId}/assignments/bulk`, payload);
+    return res.data;
+  },
+
+  listProjectTeams: async (projectId, includeHistory = false) => {
+    const res = await api.get(`${BASE}/${projectId}/teams`, {
+      params: { includeHistory: includeHistory ? 'true' : 'false' },
+    });
+    return res.data;
+  },
+
+  assignTeamsToProject: async (projectId, payload) => {
+    const res = await api.post(`${BASE}/${projectId}/teams`, payload);
+    return res.data;
+  },
+
+  removeTeamFromProject: async (projectId, teamId) => {
+    const res = await api.delete(`${BASE}/${projectId}/teams/${teamId}`);
     return res.data;
   },
 
