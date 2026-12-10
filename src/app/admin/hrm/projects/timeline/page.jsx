@@ -114,12 +114,12 @@ export default function ProjectTimelinePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Project Timeline & Milestones"
+        title="Timeline & Milestones"
         description="Track project start dates, deadlines, milestones, and auto-calculated completion percentages."
         actions={
           <Button
             size="sm"
-            className="bg-emerald-600 text-white hover:bg-emerald-700"
+            className="bg-slate-900 text-white hover:bg-slate-800"
             disabled={!selectedProjectId}
             onClick={() => setMsOpen(true)}
           >
@@ -131,7 +131,7 @@ export default function ProjectTimelinePage() {
 
       <HrmNotice error={error} onRetry={loadProjects} />
 
-      <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <Select value={selectedProjectId} onValueChange={setSelectedProjectId}>
           <SelectTrigger className="h-9 w-72 text-xs">
             <SelectValue placeholder={loading ? 'Loading projects...' : 'Select project'} />
@@ -148,10 +148,10 @@ export default function ProjectTimelinePage() {
           <div className="flex flex-wrap gap-6 text-xs text-slate-700">
             <div>Start: <strong>{formatDate(projectDetail.startDate)}</strong></div>
             <div>Deadline: <strong>{formatDate(projectDetail.expectedEndDate)}</strong></div>
-            <div>Auto Progress: <strong className="text-emerald-700">{projectDetail.progressPercent || 0}%</strong></div>
+            <div>Auto Progress: <strong className="text-slate-900">{projectDetail.progressPercent || 0}%</strong></div>
           </div>
         )}
-        <div className="ml-auto flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+        <div className="ml-auto flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
           {[
             { id: 'timeline', label: 'Timeline' },
             { id: 'gantt', label: 'Gantt' },
@@ -161,9 +161,9 @@ export default function ProjectTimelinePage() {
               key={m.id}
               type="button"
               onClick={() => setViewMode(m.id)}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+              className={`rounded-lg px-3 py-1 text-xs font-medium transition-colors ${
                 viewMode === m.id
-                  ? 'bg-emerald-600 text-white shadow-sm'
+                  ? 'bg-slate-900 text-white shadow-sm'
                   : 'text-slate-600 hover:bg-slate-200/70'
               }`}
             >
@@ -200,7 +200,7 @@ export default function ProjectTimelinePage() {
           })),
         ];
         return (
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">Gantt Schedule View</h3>
               <span className="text-xs text-slate-500">
@@ -217,14 +217,14 @@ export default function ProjectTimelinePage() {
                   return (
                     <div key={item.id} className="grid grid-cols-12 items-center gap-3">
                       <div className="col-span-4 truncate">
-                        <span className={`mr-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${item.kind === 'Milestone' ? 'bg-purple-50 text-purple-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                        <span className={`mr-1.5 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${item.kind === 'Milestone' ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-slate-700'}`}>
                           {item.kind}
                         </span>
                         <span className="text-xs font-medium text-slate-800">{item.title}</span>
                       </div>
                       <div className="col-span-6 relative h-6 rounded-full bg-slate-100 overflow-hidden">
                         <div
-                          className={`absolute top-1 bottom-1 rounded-full ${item.progress === 100 ? 'bg-emerald-600' : 'bg-emerald-400'}`}
+                          className={`absolute top-1 bottom-1 rounded-full ${item.progress === 100 ? 'bg-slate-900' : 'bg-slate-500'}`}
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                           title={`${item.title} (${item.status})`}
                         />
@@ -266,14 +266,14 @@ export default function ProjectTimelinePage() {
         }, {});
         const dates = Object.keys(grouped);
         return (
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h3 className="mb-4 text-sm font-semibold text-slate-900">Chronological Calendar Schedule</h3>
             {dates.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500">No scheduled milestones or tasks.</div>
             ) : (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {dates.map((dateKey) => (
-                  <div key={dateKey} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                  <div key={dateKey} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                     <div className="mb-2 flex items-center justify-between border-b border-slate-200 pb-1.5">
                       <span className="text-xs font-semibold text-slate-900">
                         {dateKey === 'Unscheduled' ? 'Unscheduled' : formatDate(dateKey)}
@@ -284,10 +284,10 @@ export default function ProjectTimelinePage() {
                     </div>
                     <div className="space-y-2">
                       {grouped[dateKey].map((item) => (
-                        <div key={item.id} className="rounded-md border border-slate-200 bg-white p-2 text-xs">
+                        <div key={item.id} className="rounded-lg border border-slate-200 bg-white p-2 text-xs">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-medium text-slate-800 truncate">{item.title}</span>
-                            <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${item.kind === 'Milestone' ? 'bg-purple-50 text-purple-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                            <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${item.kind === 'Milestone' ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-slate-700'}`}>
                               {item.kind}
                             </span>
                           </div>
@@ -308,7 +308,7 @@ export default function ProjectTimelinePage() {
 
       {projectDetail && viewMode === 'timeline' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h3 className="mb-4 text-sm font-semibold text-slate-900">Milestones</h3>
             {(projectDetail.milestones || []).length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500">No milestones added yet.</div>
@@ -317,7 +317,7 @@ export default function ProjectTimelinePage() {
                 {projectDetail.milestones.map((m) => {
                   const isDelayed = m.status !== 'COMPLETED' && new Date(m.dueDate) < new Date();
                   return (
-                    <div key={m.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-xs">
+                    <div key={m.id} className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-xs transition-colors hover:bg-slate-50/70">
                       <div className="flex items-start gap-2.5">
                         <FontAwesomeIcon
                           icon={m.status === 'COMPLETED' ? faCheckCircle : isDelayed ? faExclamationTriangle : faClock}
@@ -342,21 +342,21 @@ export default function ProjectTimelinePage() {
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h3 className="mb-4 text-sm font-semibold text-slate-900">Task Deadlines</h3>
             {(projectDetail.tasks || []).length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500">No tasks created for this project yet.</div>
             ) : (
               <div className="space-y-2.5">
                 {projectDetail.tasks.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                  <div key={t.id} className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs transition-colors hover:bg-slate-100/70">
                     <div>
                       <div className="font-medium text-slate-900">{t.title}</div>
                       <div className="text-[11px] text-slate-500">
                         Due: {formatDate(t.dueDate)} · {t.assignedEmployee ? `${t.assignedEmployee.firstName} ${t.assignedEmployee.lastName}` : 'Unassigned'}
                       </div>
                     </div>
-                    <span className="font-semibold text-emerald-700">{t.completionPercent || 0}% ({t.status})</span>
+                    <span className="font-semibold text-slate-900">{t.completionPercent || 0}% ({t.status})</span>
                   </div>
                 ))}
               </div>

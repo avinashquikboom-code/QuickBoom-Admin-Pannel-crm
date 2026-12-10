@@ -63,12 +63,12 @@ export default function ProjectReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Project Reports & Analytics"
+        title="Reports & Analytics"
         description="Estimated vs actual project costs, office expenses, developer workload, technology usage, and delayed tasks."
         actions={
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-              <FontAwesomeIcon icon={faArrowsRotate} className="mr-1.5 h-3.5 w-3.5" />
+              <FontAwesomeIcon icon={faArrowsRotate} className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </Button>
             <Button variant="outline" size="sm" onClick={() => handleExport('csv')}>
@@ -76,7 +76,7 @@ export default function ProjectReportsPage() {
               CSV
             </Button>
             <Button variant="outline" size="sm" onClick={() => handleExport('xlsx')}>
-              <FontAwesomeIcon icon={faFileExcel} className="mr-1.5 h-3.5 w-3.5 text-emerald-700" />
+              <FontAwesomeIcon icon={faFileExcel} className="mr-1.5 h-3.5 w-3.5" />
               Excel
             </Button>
           </div>
@@ -86,27 +86,34 @@ export default function ProjectReportsPage() {
       <HrmNotice error={error} onRetry={load} />
 
       {/* Estimated vs Actual Cost & Project Expenses */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h3 className="mb-3 text-sm font-semibold text-slate-900">Estimated vs Actual Project Cost & Office Expenses</h3>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+            <thead className="border-b border-slate-200 bg-slate-50/80">
               <tr>
-                <th className="px-3 py-2">Project</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2">Progress</th>
-                <th className="px-3 py-2 text-right">Estimated Budget</th>
-                <th className="px-3 py-2 text-right">Office Expenses</th>
-                <th className="px-3 py-2 text-right">Actual Cost</th>
-                <th className="px-3 py-2 text-right">Remaining</th>
+                <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Project</th>
+                <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</th>
+                <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Progress</th>
+                <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Estimated Budget</th>
+                <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Office Expenses</th>
+                <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Actual Cost</th>
+                <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Remaining</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(reports.costComparison || []).map((r) => (
-                <tr key={r.projectId}>
+                <tr key={r.projectId} className="hover:bg-slate-50/70 transition-colors">
                   <td className="px-3 py-2 font-medium text-slate-900">{r.name} ({r.code})</td>
                   <td className="px-3 py-2">{r.status}</td>
-                  <td className="px-3 py-2">{r.progressPercent}%</td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200">
+                        <div className="h-full rounded-full bg-slate-900" style={{ width: `${r.progressPercent}%` }} />
+                      </div>
+                      <span>{r.progressPercent}%</span>
+                    </div>
+                  </td>
                   <td className="px-3 py-2 text-right">{formatCurrency(r.estimatedBudget)}</td>
                   <td className="px-3 py-2 text-right">{formatCurrency(r.officeExpenses)}</td>
                   <td className="px-3 py-2 text-right font-semibold">{formatCurrency(r.actualCost)}</td>
@@ -122,22 +129,22 @@ export default function ProjectReportsPage() {
 
       {/* Employee Workload & Productivity */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h3 className="mb-3 text-sm font-semibold text-slate-900">Developer Workload & Transparent Metrics</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50/80">
                 <tr>
-                  <th className="px-3 py-2">Employee</th>
-                  <th className="px-3 py-2">Alloc %</th>
-                  <th className="px-3 py-2">Projects</th>
-                  <th className="px-3 py-2">Tasks (Done/Total)</th>
-                  <th className="px-3 py-2 text-right">Logged Hours</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Employee</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Alloc %</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Projects</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Tasks (Done/Total)</th>
+                  <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Logged Hours</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(reports.employeeWorkload || []).map((w) => (
-                  <tr key={w.employeeId}>
+                  <tr key={w.employeeId} className="hover:bg-slate-50/70 transition-colors">
                     <td className="px-3 py-2 font-medium text-slate-900">{w.employeeName}</td>
                     <td className={`px-3 py-2 font-semibold ${w.totalAllocationPercent > 100 ? 'text-rose-600' : ''}`}>
                       {w.totalAllocationPercent}%
@@ -152,11 +159,11 @@ export default function ProjectReportsPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h3 className="mb-3 text-sm font-semibold text-slate-900">Technology-Wise Projects & Delayed Tasks</h3>
           <div className="mb-4 flex flex-wrap gap-2">
             {(reports.technologyReport || []).map((t) => (
-              <span key={t.technology} className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-800">
+              <span key={t.technology} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-800">
                 {t.technology}: <strong>{t.projectCount}</strong> project(s)
               </span>
             ))}
@@ -169,7 +176,7 @@ export default function ProjectReportsPage() {
           ) : (
             <div className="space-y-1.5 text-xs">
               {reports.delayedTasks.map((t) => (
-                <div key={t.id} className="flex justify-between rounded bg-rose-50/70 px-3 py-1.5">
+                <div key={t.id} className="flex justify-between rounded-lg bg-rose-50/70 px-3 py-1.5">
                   <span><strong>{t.title}</strong> ({t.projectName})</span>
                   <span className="text-rose-700">{t.assignee}</span>
                 </div>

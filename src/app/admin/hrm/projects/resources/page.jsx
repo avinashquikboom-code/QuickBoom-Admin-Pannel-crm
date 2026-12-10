@@ -8,6 +8,8 @@ import {
   faPlus,
   faTrash,
   faUserPlus,
+  faUsers,
+  faChartBar,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -49,7 +51,6 @@ export default function ProjectResourcesPage() {
   const [search, setSearch] = React.useState('');
   const [skillFilter, setSkillFilter] = React.useState('');
 
-  // Assign Drawer
   const [assignOpen, setAssignOpen] = React.useState(false);
   const [targetEmp, setTargetEmp] = React.useState(null);
   const [editingAssignment, setEditingAssignment] = React.useState(null);
@@ -63,7 +64,6 @@ export default function ProjectResourcesPage() {
     allowOverAllocation: false,
   });
 
-  // Add Skill Drawer
   const [skillOpen, setSkillOpen] = React.useState(false);
   const [skillForm, setSkillForm] = React.useState({
     employeeId: '',
@@ -196,6 +196,13 @@ export default function ProjectResourcesPage() {
     }
   };
 
+  const totalEmployees = employees.length;
+  const overAllocated = employees.filter((e) => e.isOverAllocated).length;
+  const fullyAvailable = employees.filter((e) => (e.totalAllocationPercent || 0) === 0).length;
+  const avgAllocation = totalEmployees
+    ? Math.round(employees.reduce((s, e) => s + (e.totalAllocationPercent || 0), 0) / totalEmployees)
+    : 0;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -204,7 +211,7 @@ export default function ProjectResourcesPage() {
         actions={
           <Button
             size="sm"
-            variant="outline"
+            className="bg-slate-900 text-white hover:bg-slate-800"
             onClick={() => {
               setSkillForm({
                 employeeId: employees[0]?.id ? String(employees[0].id) : '',
@@ -223,7 +230,26 @@ export default function ProjectResourcesPage() {
 
       <HrmNotice error={error} onRetry={loadAll} />
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
+      {/* Stats Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { label: 'Total Employees', value: totalEmployees, icon: faUsers, color: 'text-slate-900' },
+          { label: 'Fully Available', value: fullyAvailable, icon: faChartBar, color: 'text-emerald-700' },
+          { label: 'Over-Allocated', value: overAllocated, icon: faExclamationTriangle, color: 'text-rose-600' },
+          { label: 'Avg Allocation', value: `${avgAllocation}%`, icon: faChartBar, color: 'text-blue-600' },
+        ].map((s) => (
+          <div key={s.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center gap-2">
+              <FontAwesomeIcon icon={s.icon} className={`h-3.5 w-3.5 ${s.color}`} />
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{s.label}</span>
+            </div>
+            <div className={`mt-1 text-xl font-bold ${s.color}`}>{s.value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Filters */}
+      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2">
         <div className="relative">
           <FontAwesomeIcon icon={faMagnifyingGlass} className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
           <Input
@@ -241,16 +267,17 @@ export default function ProjectResourcesPage() {
         />
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      {/* Employee Table */}
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+          <thead className="border-b border-slate-200 bg-slate-50/80">
             <tr>
-              <th className="px-4 py-3">Employee</th>
-              <th className="px-4 py-3">Designation & Teams</th>
-              <th className="px-4 py-3">Skills</th>
-              <th className="px-4 py-3">Active Projects</th>
-              <th className="px-4 py-3">Allocation</th>
-              <th className="px-4 py-3 text-right">Action</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Employee</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Designation & Teams</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Skills</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Active Projects</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Allocation</th>
+              <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -260,7 +287,7 @@ export default function ProjectResourcesPage() {
               <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No active Development Department employees match your filters.</td></tr>
             ) : (
               employees.map((emp) => (
-                <tr key={emp.id} className="hover:bg-slate-50/70">
+                <tr key={emp.id} className="hover:bg-slate-50/70 transition-colors">
                   <td className="px-4 py-3">
                     <div className="font-semibold text-slate-900">{emp.name}</div>
                     <div className="text-[11px] text-slate-500">{emp.employeeCode} · {emp.email}</div>
@@ -274,7 +301,7 @@ export default function ProjectResourcesPage() {
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
                       {(emp.skills || []).map((s) => (
-                        <span key={s.id} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                        <span key={s.id} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
                           {s.skillName} ({s.proficiency})
                         </span>
                       ))}
@@ -292,7 +319,7 @@ export default function ProjectResourcesPage() {
                             <button
                               type="button"
                               onClick={() => openEditAssignment(emp, a)}
-                              className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-emerald-700"
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-900 transition-colors"
                               title="Edit allocation or project"
                             >
                               <FontAwesomeIcon icon={faPenToSquare} className="h-3 w-3" />
@@ -300,7 +327,7 @@ export default function ProjectResourcesPage() {
                             <button
                               type="button"
                               onClick={() => handleRemoveAssignment(a)}
-                              className="rounded p-0.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                              className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
                               title="Remove from project"
                             >
                               <FontAwesomeIcon icon={faTrash} className="h-3 w-3" />
@@ -315,24 +342,24 @@ export default function ProjectResourcesPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200">
+                      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
                         <div
-                          className={`h-full ${emp.isOverAllocated ? 'bg-rose-600' : 'bg-emerald-600'}`}
+                          className={`h-full rounded-full transition-all duration-500 ${emp.isOverAllocated ? 'bg-rose-600' : 'bg-slate-900'}`}
                           style={{ width: `${Math.min(100, emp.totalAllocationPercent || 0)}%` }}
                         />
                       </div>
-                      <span className={`font-semibold ${emp.isOverAllocated ? 'text-rose-600' : 'text-slate-700'}`}>
+                      <span className={`text-xs font-semibold ${emp.isOverAllocated ? 'text-rose-600' : 'text-slate-700'}`}>
                         {emp.totalAllocationPercent || 0}%
                       </span>
                       {emp.isOverAllocated && (
                         <FontAwesomeIcon icon={faExclamationTriangle} className="h-3.5 w-3.5 text-rose-600" title="Over-allocated (>100%)" />
                       )}
                     </div>
-                    <div className="text-[10px] text-slate-500">{emp.availablePercent}% available</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">{emp.availablePercent}% available</div>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <Button size="sm" variant="outline" className="h-7 px-2.5 text-[11px]" onClick={() => openAssign(emp)}>
-                      <FontAwesomeIcon icon={faUserPlus} className="mr-1 h-3 w-3 text-emerald-700" />
+                      <FontAwesomeIcon icon={faUserPlus} className="mr-1 h-3 w-3" />
                       Assign
                     </Button>
                   </td>
@@ -343,7 +370,6 @@ export default function ProjectResourcesPage() {
         </table>
       </div>
 
-      {/* ASSIGN / UPDATE EMPLOYEE DRAWER */}
       <FormDrawer
         open={assignOpen}
         onOpenChange={setAssignOpen}
@@ -353,7 +379,7 @@ export default function ProjectResourcesPage() {
         submitLabel={editingAssignment ? 'Save Assignment' : 'Assign to Project'}
       >
         {targetEmp && (
-          <div className="grid grid-cols-2 gap-2 rounded-lg border border-emerald-100 bg-emerald-50/50 p-3 text-xs">
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
             <div><span className="text-slate-500">Employee:</span> <strong>{targetEmp.name}</strong></div>
             <div><span className="text-slate-500">Employee ID:</span> <strong>{targetEmp.employeeCode || targetEmp.id}</strong></div>
             <div><span className="text-slate-500">Department:</span> <strong>{targetEmp.department?.name || 'Development'}</strong></div>
@@ -415,7 +441,6 @@ export default function ProjectResourcesPage() {
         </label>
       </FormDrawer>
 
-      {/* ADD SKILL DRAWER */}
       <FormDrawer
         open={skillOpen}
         onOpenChange={setSkillOpen}

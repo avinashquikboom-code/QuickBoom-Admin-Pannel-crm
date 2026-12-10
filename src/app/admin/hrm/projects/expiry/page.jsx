@@ -53,7 +53,6 @@ export default function ProjectExpiryAlertsPage() {
   const [activeBucket, setActiveBucket] = React.useState('expiringSoon');
   const [search, setSearch] = React.useState('');
 
-  // Extend Deadline Drawer
   const [extendOpen, setExtendOpen] = React.useState(false);
   const [targetProject, setTargetProject] = React.useState(null);
   const [extendForm, setExtendForm] = React.useState({ newEndDate: '', reason: '' });
@@ -158,7 +157,7 @@ export default function ProjectExpiryAlertsPage() {
             </Button>
             <Button
               size="sm"
-              className="bg-emerald-600 text-white hover:bg-emerald-700"
+              className="bg-slate-900 text-white hover:bg-slate-800"
               disabled={runningReminders}
               onClick={handleRunReminders}
             >
@@ -174,7 +173,7 @@ export default function ProjectExpiryAlertsPage() {
       <HrmStats items={stats} />
 
       {/* Filter Tabs & Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap gap-1.5 text-xs">
           {[
             { id: 'expiringSoon', label: `Expiring Soon (${c.expiringSoonCount ?? 0})` },
@@ -189,9 +188,9 @@ export default function ProjectExpiryAlertsPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveBucket(tab.id)}
-              className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+              className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${
                 activeBucket === tab.id
-                  ? 'bg-emerald-600 text-white shadow-sm'
+                  ? 'bg-slate-900 text-white shadow-sm'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -213,16 +212,16 @@ export default function ProjectExpiryAlertsPage() {
       {/* Expiry Table */}
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+          <thead className="border-b border-slate-200 bg-slate-50/80">
             <tr>
-              <th className="px-4 py-3">Project Name</th>
-              <th className="px-4 py-3">Project Manager</th>
-              <th className="px-4 py-3">Start Date</th>
-              <th className="px-4 py-3">Expected End Date</th>
-              <th className="px-4 py-3">Remaining Days</th>
-              <th className="px-4 py-3">Completion %</th>
-              <th className="px-4 py-3">Current Status</th>
-              <th className="px-4 py-3 text-right">Action</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Project Name</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Project Manager</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Start Date</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Expected End Date</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Remaining Days</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Completion %</th>
+              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Current Status</th>
+              <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -232,7 +231,7 @@ export default function ProjectExpiryAlertsPage() {
               <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">No projects match this deadline filter.</td></tr>
             ) : (
               filteredRows.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/70">
+                <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
                   <td className="px-4 py-3">
                     <div className="font-semibold text-slate-900">{p.name}</div>
                     <div className="text-[11px] text-slate-500">{p.code}</div>
@@ -247,8 +246,8 @@ export default function ProjectExpiryAlertsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <div className="h-2 w-20 overflow-hidden rounded-full bg-slate-200">
-                        <div className="h-full bg-emerald-600 transition-all duration-500" style={{ width: `${p.progressPercent || 0}%` }} />
+                      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200">
+                        <div className="h-full rounded-full bg-slate-900 transition-all duration-500" style={{ width: `${p.progressPercent || 0}%` }} />
                       </div>
                       <span className="font-semibold text-slate-700">{p.progressPercent || 0}%</span>
                     </div>
@@ -257,7 +256,7 @@ export default function ProjectExpiryAlertsPage() {
                   <td className="px-4 py-3 text-right">
                     {!p.isArchived && p.status !== 'COMPLETED' && p.status !== 'CANCELLED' && (
                       <Button variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={() => openExtend(p)}>
-                        <FontAwesomeIcon icon={faCalendarPlus} className="mr-1 h-3 w-3 text-emerald-700" />
+                        <FontAwesomeIcon icon={faCalendarPlus} className="mr-1 h-3 w-3" />
                         Extend
                       </Button>
                     )}
@@ -269,7 +268,6 @@ export default function ProjectExpiryAlertsPage() {
         </table>
       </div>
 
-      {/* Extend Deadline Drawer */}
       <FormDrawer
         open={extendOpen}
         onOpenChange={setExtendOpen}
