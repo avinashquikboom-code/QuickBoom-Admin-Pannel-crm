@@ -521,9 +521,11 @@ export function saveTeam(values, id) {
     name: values.name?.trim(),
     code: values.code?.trim(),
     capacity: values.capacity ? Number(values.capacity) : undefined,
-    description: values.description?.trim() || undefined,
+    description: values.description !== undefined ? (values.description?.trim() || '') : undefined,
     leaderId: values.leaderId ? Number(values.leaderId) : null,
     memberIds: Array.isArray(values.memberIds) ? values.memberIds.map(Number) : undefined,
+    projectIds: Array.isArray(values.projectIds) ? values.projectIds.map(Number) : undefined,
+    devOnly: values.devOnly !== undefined ? Boolean(values.devOnly) : undefined,
     isActive: values.isActive !== undefined ? Boolean(values.isActive) : values.status !== 'Inactive',
   };
   return id ? api.patch(`/teams/${id}`, body) : api.post('/teams', body);

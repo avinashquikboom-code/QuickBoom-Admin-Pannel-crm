@@ -269,35 +269,28 @@ export function ProjectResourceAssignDrawer({
       onOpenChange={onOpenChange}
       title={project ? `Assign Resources · ${project.name}` : 'Assign Resources'}
       description="Assign active Development Department employees or existing teams to this project."
-      widthClass="w-full sm:max-w-2xl"
-      footer={
-        <div className="flex w-full items-center justify-between gap-2">
-          <div className="text-xs text-slate-500">
-            {activeTab === 'employees'
-              ? `${selectedEmployeeIds.length} employee(s) selected`
-              : `${selectedTeamIds.length} team(s) selected`}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={
-                saving ||
-                (activeTab === 'employees'
-                  ? selectedEmployeeIds.length === 0
-                  : selectedTeamIds.length === 0)
-              }
-              onClick={handleSave}
-            >
-              {saving
-                ? 'Saving...'
-                : activeTab === 'employees'
-                  ? `Assign Employees (${selectedEmployeeIds.length})`
-                  : `Assign Teams (${selectedTeamIds.length})`}
-            </Button>
-          </div>
+      size="md"
+      onSubmit={(e) => {
+        e?.preventDefault?.();
+        handleSave();
+      }}
+      loading={saving}
+      disabled={
+        saving ||
+        (activeTab === 'employees'
+          ? selectedEmployeeIds.length === 0
+          : selectedTeamIds.length === 0)
+      }
+      submitLabel={
+        activeTab === 'employees'
+          ? `Assign Employees (${selectedEmployeeIds.length})`
+          : `Assign Teams (${selectedTeamIds.length})`
+      }
+      footerExtra={
+        <div className="mr-auto text-xs text-slate-500">
+          {activeTab === 'employees'
+            ? `${selectedEmployeeIds.length} employee(s) selected`
+            : `${selectedTeamIds.length} team(s) selected`}
         </div>
       }
     >
