@@ -4,7 +4,9 @@ import * as React from 'react';
 import {
   faExclamationTriangle,
   faMagnifyingGlass,
+  faPenToSquare,
   faPlus,
+  faTrash,
   faUserPlus,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
@@ -24,6 +26,21 @@ import { hrmError } from '@/modules/hrm/hrm-api';
 import { HrmNotice } from '@/modules/hrm/HrmNotice';
 import { hrmProjectsApi } from '@/modules/hrm/projects-api';
 
+const PROJECT_ROLES = [
+  'Project Manager',
+  'Technical Lead',
+  'Senior Developer',
+  'Developer',
+  'Flutter Developer',
+  'Android Developer',
+  'iOS Developer',
+  'Frontend Developer',
+  'Backend Developer',
+  'Full Stack Developer',
+  'QA Engineer',
+  'DevOps Engineer',
+];
+
 export default function ProjectResourcesPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
@@ -35,11 +52,14 @@ export default function ProjectResourcesPage() {
   // Assign Drawer
   const [assignOpen, setAssignOpen] = React.useState(false);
   const [targetEmp, setTargetEmp] = React.useState(null);
+  const [editingAssignment, setEditingAssignment] = React.useState(null);
   const [assignForm, setAssignForm] = React.useState({
     projectId: '',
-    roleName: '',
+    roleName: 'Developer',
     allocationPercent: '50',
     startDate: new Date().toISOString().slice(0, 10),
+    endDate: '',
+    notes: '',
     allowOverAllocation: false,
   });
 
@@ -78,11 +98,32 @@ export default function ProjectResourcesPage() {
 
   const openAssign = (emp) => {
     setTargetEmp(emp);
+    setEditingAssignment(null);
+    const matchedRole = PROJECT_ROLES.find(
+      (r) => r.toLowerCase() === String(emp.designation?.name || '').toLowerCase(),
+    );
     setAssignForm({
       projectId: projects[0]?.id ? String(projects[0].id) : '',
-      roleName: emp.designation?.name || 'Developer',
+      roleName: matchedRole || emp.designation?.name || 'Developer',
       allocationPercent: String(Math.min(100, Math.max(25, emp.availablePercent || 50))),
       startDate: new Date().toISOString().slice(0, 10),
+      endDate: '',
+      notes: '',
+      allowOverAllocation: false,
+    });
+    setAssignOpen(true);
+  };
+
+  const openEditAssignment = (emp, assignment) => {
+    setTargetEmp(emp);
+    setEditingAssignment(assignment);
+    setAssignForm({
+      projectId: String(assignment.projectId),
+      roleName: assignment.roleName || 'Developer',
+      allocationPercent: String(assignment.allocationPercent || 50),
+      startDate: assignment.startDate ? String(assignment.startDate).slice(0, 10) : new Date().toISOString().slice(0, 10),
+      endDate: assignment.endDate ? String(assignment.endDate).slice(0, 10) : '',
+      notes: assignment.notes || '',
       allowOverAllocation: false,
     });
     setAssignOpen(true);
@@ -92,21 +133,49 @@ export default function ProjectResourcesPage() {
     e.preventDefault();
     if (!targetEmp || !assignForm.projectId) return;
     try {
-      const res = await hrmProjectsApi.assignEmployee(Number(assignForm.projectId), {
-        employeeId: targetEmp.id,
-        roleName: assignForm.roleName.trim(),
-        allocationPercent: Number(assignForm.allocationPercent),
-        startDate: assignForm.startDate,
-        allowOverAllocation: assignForm.allowOverAllocation,
-      });
-      toast({
-        title: 'Employee assigned to project',
-        description: res?.overAllocationWarning || undefined,
-      });
+      if (editingAssignment) {
+        await hrmProjectsApi.updateAssignment(editingAssignment.id, {
+          projectId: Number(assignForm.projectId),
+          roleName: assignForm.roleName.trim(),
+          allocationPercent: Number(assignForm.allocationPercent),
+          startDate: assignForm.startDate,
+          endDate: assignForm.endDate || undefined,
+          notes: assignForm.notes.trim() || undefined,
+          allowOverAllocation: assignForm.allowOverAllocation,
+        });
+        toast({ title: 'Project assignment updated' });
+      } else {
+        const res = await hrmProjectsApi.assignEmployee(Number(assignForm.projectId), {
+          employeeId: targetEmp.id,
+          roleName: assignForm.roleName.trim(),
+          allocationPercent: Number(assignForm.allocationPercent),
+          startDate: assignForm.startDate,
+          endDate: assignForm.endDate || undefined,
+          notes: assignForm.notes.trim() || undefined,
+          allowOverAllocation: assignForm.allowOverAllocation,
+        });
+        toast({
+          title: 'Employee assigned to project',
+          description: res?.overAllocationWarning || undefined,
+        });
+      }
       setAssignOpen(false);
       await loadAll();
     } catch (err) {
       toast({ title: 'Assignment blocked', description: hrmError(err), variant: 'destructive' });
+    }
+  };
+
+  const handleRemoveAssignment = async (assignment) => {
+    if (!window.confirm(`Remove this employee from ${assignment.projectCode || assignment.projectName}? Historical assignment records will be preserved.`)) {
+      return;
+    }
+    try {
+      await hrmProjectsApi.removeAssignment(assignment.id);
+      toast({ title: 'Employee removed from project' });
+      await loadAll();
+    } catch (err) {
+      toast({ title: 'Removal failed', description: hrmError(err), variant: 'destructive' });
     }
   };
 
@@ -213,14 +282,36 @@ export default function ProjectResourcesPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    {(emp.activeAssignments || []).map((a) => (
-                      <div key={a.id} className="text-[11px] text-slate-700">
-                        <strong>{a.projectCode || a.projectName}</strong> · {a.roleName} ({a.allocationPercent}%)
-                      </div>
-                    ))}
-                    {(emp.activeAssignments || []).length === 0 && (
-                      <span className="text-emerald-700 font-medium">Available (0%)</span>
-                    )}
+                    <div className="space-y-1">
+                      {(emp.activeAssignments || []).map((a) => (
+                        <div key={a.id} className="flex items-center justify-between gap-2 text-[11px] text-slate-700">
+                          <span>
+                            <strong>{a.projectCode || a.projectName}</strong> · {a.roleName} ({a.allocationPercent}%)
+                          </span>
+                          <span className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditAssignment(emp, a)}
+                              className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-emerald-700"
+                              title="Edit allocation or project"
+                            >
+                              <FontAwesomeIcon icon={faPenToSquare} className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveAssignment(a)}
+                              className="rounded p-0.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                              title="Remove from project"
+                            >
+                              <FontAwesomeIcon icon={faTrash} className="h-3 w-3" />
+                            </button>
+                          </span>
+                        </div>
+                      ))}
+                      {(emp.activeAssignments || []).length === 0 && (
+                        <span className="text-emerald-700 font-medium">Available (0%)</span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
@@ -252,16 +343,24 @@ export default function ProjectResourcesPage() {
         </table>
       </div>
 
-      {/* ASSIGN EMPLOYEE DRAWER */}
+      {/* ASSIGN / UPDATE EMPLOYEE DRAWER */}
       <FormDrawer
         open={assignOpen}
         onOpenChange={setAssignOpen}
-        title={`Assign ${targetEmp?.name || 'Employee'}`}
+        title={editingAssignment ? `Update Assignment — ${targetEmp?.name || 'Employee'}` : `Assign ${targetEmp?.name || 'Employee'}`}
         description={`Current allocation: ${targetEmp?.totalAllocationPercent || 0}% (${targetEmp?.availablePercent ?? 100}% available)`}
         onSubmit={handleAssignSubmit}
-        submitLabel="Assign to Project"
+        submitLabel={editingAssignment ? 'Save Assignment' : 'Assign to Project'}
       >
-        <DrawerFormField label="Project" required>
+        {targetEmp && (
+          <div className="grid grid-cols-2 gap-2 rounded-lg border border-emerald-100 bg-emerald-50/50 p-3 text-xs">
+            <div><span className="text-slate-500">Employee:</span> <strong>{targetEmp.name}</strong></div>
+            <div><span className="text-slate-500">Employee ID:</span> <strong>{targetEmp.employeeCode || targetEmp.id}</strong></div>
+            <div><span className="text-slate-500">Department:</span> <strong>{targetEmp.department?.name || 'Development'}</strong></div>
+            <div><span className="text-slate-500">Designation:</span> <strong>{targetEmp.designation?.name || '—'}</strong></div>
+          </div>
+        )}
+        <DrawerFormField label="Select Project" required>
           <Select value={assignForm.projectId} onValueChange={(v) => setAssignForm((p) => ({ ...p, projectId: v }))}>
             <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Select project" /></SelectTrigger>
             <SelectContent>
@@ -269,17 +368,43 @@ export default function ProjectResourcesPage() {
             </SelectContent>
           </Select>
         </DrawerFormField>
-        <DrawerFormField label="Role in Project" required>
-          <Input required value={assignForm.roleName} onChange={(e) => setAssignForm((p) => ({ ...p, roleName: e.target.value }))} className="h-9 text-xs" />
+        <DrawerFormField label="Project Role" required>
+          <Select
+            value={PROJECT_ROLES.includes(assignForm.roleName) ? assignForm.roleName : '__custom__'}
+            onValueChange={(v) => {
+              if (v !== '__custom__') setAssignForm((p) => ({ ...p, roleName: v }));
+            }}
+          >
+            <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Select project role" /></SelectTrigger>
+            <SelectContent>
+              {PROJECT_ROLES.map((r) => (
+                <SelectItem key={r} value={r}>{r}</SelectItem>
+              ))}
+              {!PROJECT_ROLES.includes(assignForm.roleName) && assignForm.roleName && (
+                <SelectItem value="__custom__">{assignForm.roleName}</SelectItem>
+              )}
+            </SelectContent>
+          </Select>
         </DrawerFormField>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-3 gap-3">
           <DrawerFormField label="Allocation %" required>
             <Input required type="number" min="5" max="100" value={assignForm.allocationPercent} onChange={(e) => setAssignForm((p) => ({ ...p, allocationPercent: e.target.value }))} className="h-9 text-xs" />
           </DrawerFormField>
           <DrawerFormField label="Start Date" required>
             <Input required type="date" value={assignForm.startDate} onChange={(e) => setAssignForm((p) => ({ ...p, startDate: e.target.value }))} className="h-9 text-xs" />
           </DrawerFormField>
+          <DrawerFormField label="End Date">
+            <Input type="date" value={assignForm.endDate} onChange={(e) => setAssignForm((p) => ({ ...p, endDate: e.target.value }))} className="h-9 text-xs" />
+          </DrawerFormField>
         </div>
+        <DrawerFormField label="Responsibilities / Notes">
+          <Input
+            value={assignForm.notes}
+            onChange={(e) => setAssignForm((p) => ({ ...p, notes: e.target.value }))}
+            placeholder="Key deliverables, modules, or responsibilities..."
+            className="h-9 text-xs"
+          />
+        </DrawerFormField>
         <label className="flex items-center gap-2 text-xs text-slate-700">
           <input
             type="checkbox"

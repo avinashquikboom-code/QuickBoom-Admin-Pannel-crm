@@ -119,6 +119,18 @@ export const hrmProjectsApi = {
     return res.data;
   },
 
+  listProjectAssignments: async (projectId, includeHistory = false) => {
+    const res = await api.get(`${BASE}/${projectId}/assignments`, {
+      params: { includeHistory: includeHistory ? 'true' : 'false' },
+    });
+    return res.data;
+  },
+
+  listEmployeeAssignments: async (employeeId) => {
+    const res = await api.get(`${BASE}/employees/${employeeId}/assignments`);
+    return res.data;
+  },
+
   assignEmployee: async (projectId, payload) => {
     const res = await api.post(`${BASE}/${projectId}/assignments`, payload);
     return res.data;
