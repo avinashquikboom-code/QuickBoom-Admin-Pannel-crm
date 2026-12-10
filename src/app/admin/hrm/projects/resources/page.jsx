@@ -106,7 +106,7 @@ export default function ProjectResourcesPage() {
       setAssignOpen(false);
       await loadAll();
     } catch (err) {
-      toast({ title: 'Over-allocation blocked', description: hrmError(err), variant: 'destructive' });
+      toast({ title: 'Assignment blocked', description: hrmError(err), variant: 'destructive' });
     }
   };
 
@@ -188,7 +188,7 @@ export default function ProjectResourcesPage() {
             {loading ? (
               <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">Loading employees...</td></tr>
             ) : employees.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No matching employees found.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No active Development Department employees match your filters.</td></tr>
             ) : (
               employees.map((emp) => (
                 <tr key={emp.id} className="hover:bg-slate-50/70">
