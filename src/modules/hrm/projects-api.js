@@ -99,6 +99,11 @@ export const hrmProjectsApi = {
     return res.data;
   },
 
+  reviewProjectApproval: async (id, payload) => {
+    const res = await api.post(`${BASE}/${id}/approval`, payload);
+    return res.data;
+  },
+
   addProjectTechnology: async (projectId, payload) => {
     const res = await api.post(`${BASE}/${projectId}/technologies`, payload);
     return res.data;

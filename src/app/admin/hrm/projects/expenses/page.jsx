@@ -64,7 +64,6 @@ export default function ProjectExpensesPage() {
   const [filters, setFilters] = React.useState({ dateFrom: '', dateTo: '', status: 'ALL' });
   const [historyTab, setHistoryTab] = React.useState('direct');
 
-  // Add Expense Drawer
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [form, setForm] = React.useState({
@@ -221,7 +220,7 @@ export default function ProjectExpensesPage() {
               <FontAwesomeIcon icon={faArrowsRotate} className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </Button>
-            <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={openAddExpense}>
+            <Button size="sm" className="bg-slate-900 text-white hover:bg-slate-800" onClick={openAddExpense}>
               <FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3.5 w-3.5" />
               Add Project / Common Expense
             </Button>
@@ -233,26 +232,26 @@ export default function ProjectExpensesPage() {
 
       {/* Company-wide Reconciliation Strip */}
       {reconciliation && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#0F3D2E] via-[#14533C] to-[#0D6E52] px-5 py-4 text-xs text-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 px-5 py-4 text-xs text-white shadow-sm">
           <div className="flex flex-wrap items-center gap-6">
             <div>
-              <div className="text-[10px] uppercase text-emerald-100">Direct Project Spend</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Direct Project Spend</div>
               <div className="text-base font-bold"><AnimatedCounter value={reconciliation.totalDirectProjectExpenses || 0} currency /></div>
             </div>
             <div>
-              <div className="text-[10px] uppercase text-emerald-100">Common Allocated</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Common Allocated</div>
               <div className="text-base font-bold"><AnimatedCounter value={reconciliation.totalAllocatedCommonExpenses || 0} currency /></div>
             </div>
             <div>
-              <div className="text-[10px] uppercase text-emerald-100">Unallocated Office</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Unallocated Office</div>
               <div className="text-base font-bold"><AnimatedCounter value={reconciliation.totalUnallocatedOfficeExpenses || 0} currency /></div>
             </div>
             <div>
-              <div className="text-[10px] uppercase text-emerald-100">Total Company Spend</div>
-              <div className="text-base font-bold text-emerald-200"><AnimatedCounter value={reconciliation.totalEligibleOfficeExpenses || 0} currency /></div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total Company Spend</div>
+              <div className="text-base font-bold text-slate-300"><AnimatedCounter value={reconciliation.totalEligibleOfficeExpenses || 0} currency /></div>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 font-semibold">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-semibold">
             <FontAwesomeIcon icon={faShieldHalved} className="h-3.5 w-3.5" />
             {reconciliation.reconciled ? 'Reconciled (No Double Counting)' : `Discrepancy: ${formatCurrency(reconciliation.discrepancyAmount || 0)}`}
           </span>
@@ -260,7 +259,7 @@ export default function ProjectExpensesPage() {
       )}
 
       {/* Project Selector & Filters */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <Select
           value={selectedProjectId}
           items={projects.map((p) => ({ value: String(p.id), label: `${p.name} (${p.code})` }))}
@@ -328,14 +327,14 @@ export default function ProjectExpensesPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-900">Direct vs Common Expense Trend</h3>
-            <span className="text-xs font-semibold text-emerald-700">
+            <span className="text-xs font-semibold text-slate-900">
               Budget Used: {fin.budgetUtilizationPercent || 0}%
             </span>
           </div>
-          <div className="mb-4 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+          <div className="mb-4 h-2 w-full overflow-hidden rounded-full bg-slate-200">
             <div
               className={`h-full rounded-full transition-all duration-700 ease-out ${
-                (fin.budgetUtilizationPercent || 0) > 100 ? 'bg-rose-600' : 'bg-emerald-600'
+                (fin.budgetUtilizationPercent || 0) > 100 ? 'bg-rose-600' : 'bg-slate-900'
               }`}
               style={{ width: `${utilPct}%` }}
             />
@@ -347,10 +346,13 @@ export default function ProjectExpensesPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(val) => formatCurrency(val)} />
+                  <Tooltip
+                    formatter={(val) => formatCurrency(val)}
+                    contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }}
+                  />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="direct" name="Direct Expenses" fill="#059669" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={850} />
-                  <Bar dataKey="common" name="Common Allocation" fill="#3b82f6" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={850} />
+                  <Bar dataKey="direct" name="Direct Expenses" fill="#0f172a" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={850} />
+                  <Bar dataKey="common" name="Common Allocation" fill="#94a3b8" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={850} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -361,7 +363,6 @@ export default function ProjectExpensesPage() {
           )}
         </div>
 
-        {/* All Projects Budget vs Actual Summary */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h3 className="mb-3 text-sm font-semibold text-slate-900">
             Project-Wise Budget vs Actual ({dashSummary.totalProjects ?? projects.length})
@@ -371,7 +372,7 @@ export default function ProjectExpensesPage() {
               <div key={p.projectId} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
                 <div className="flex justify-between font-semibold text-slate-900">
                   <span>{p.name} ({p.code})</span>
-                  <span className="text-emerald-700">{formatCurrency(p.totalExpenses)}</span>
+                  <span>{formatCurrency(p.totalExpenses)}</span>
                 </div>
                 <div className="mt-1 flex justify-between text-[11px] text-slate-500">
                   <span>Budget: {formatCurrency(p.estimatedBudget)}</span>
@@ -389,8 +390,8 @@ export default function ProjectExpensesPage() {
           <button
             type="button"
             onClick={() => setHistoryTab('direct')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-              historyTab === 'direct' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              historyTab === 'direct' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
             Direct Project Expenses ({financials?.directExpenses?.length || 0})
@@ -398,8 +399,8 @@ export default function ProjectExpensesPage() {
           <button
             type="button"
             onClick={() => setHistoryTab('common')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-              historyTab === 'common' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              historyTab === 'common' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
             Common Expense Allocations ({financials?.commonAllocations?.length || 0})
@@ -409,14 +410,14 @@ export default function ProjectExpensesPage() {
         {historyTab === 'direct' ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50/80">
                 <tr>
-                  <th className="px-3 py-2">Title</th>
-                  <th className="px-3 py-2">Category</th>
-                  <th className="px-3 py-2">Vendor</th>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2 text-right">Amount</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Title</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Category</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Vendor</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Date</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</th>
+                  <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Amount</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -424,13 +425,13 @@ export default function ProjectExpensesPage() {
                   <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No direct expenses for this project.</td></tr>
                 ) : (
                   financials.directExpenses.map((e) => (
-                    <tr key={e.id}>
+                    <tr key={e.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-3 py-2 font-medium text-slate-900">{e.title}</td>
                       <td className="px-3 py-2">{e.category?.name || '—'}</td>
                       <td className="px-3 py-2">{e.vendorName || '—'}</td>
                       <td className="px-3 py-2">{formatDate(e.expenseDate)}</td>
                       <td className="px-3 py-2">{e.status}</td>
-                      <td className="px-3 py-2 text-right font-semibold text-emerald-700">
+                      <td className="px-3 py-2 text-right font-semibold text-slate-900">
                         {formatCurrency(e.paidAmount ?? e.amount)}
                       </td>
                     </tr>
@@ -442,14 +443,14 @@ export default function ProjectExpensesPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50/80">
                 <tr>
-                  <th className="px-3 py-2">Common Expense</th>
-                  <th className="px-3 py-2">Method</th>
-                  <th className="px-3 py-2">Original Total</th>
-                  <th className="px-3 py-2">Share %</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2 text-right">Allocated Amount</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Common Expense</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Method</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Original Total</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Share %</th>
+                  <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</th>
+                  <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Allocated Amount</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -457,7 +458,7 @@ export default function ProjectExpensesPage() {
                   <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No common expense allocations for this project.</td></tr>
                 ) : (
                   financials.commonAllocations.map((a) => (
-                    <tr key={a.id}>
+                    <tr key={a.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-3 py-2 font-medium text-slate-900">{a.expense?.title}</td>
                       <td className="px-3 py-2">{a.expense?.allocationMethod || 'EQUAL'}</td>
                       <td className="px-3 py-2">{formatCurrency(a.expense?.amount || 0)}</td>
@@ -514,9 +515,8 @@ export default function ProjectExpensesPage() {
 
           return (
             <div className="space-y-5">
-              {/* Section 1: Classification & Allocation */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   1. Classification &amp; Allocation
                 </div>
 
@@ -581,7 +581,7 @@ export default function ProjectExpensesPage() {
                           }
                           className={`rounded-xl border p-2.5 text-left transition ${
                             active
-                              ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600'
+                              ? 'border-slate-900 bg-slate-50 text-slate-900 ring-1 ring-slate-900'
                               : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                           }`}
                         >
@@ -611,7 +611,7 @@ export default function ProjectExpensesPage() {
                     </Select>
                   </DrawerFormField>
                 ) : (
-                  <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 text-xs">
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-xs">
                     <DrawerFormField label="Allocation Method">
                       <Select
                         value={form.allocationMethod}
@@ -673,7 +673,7 @@ export default function ProjectExpensesPage() {
                               <Input
                                 type="number"
                                 step="0.01"
-                                placeholder="₹ Amount"
+                                placeholder="Amount"
                                 value={existing?.allocatedAmount ?? ''}
                                 onChange={(e) => {
                                   const v = Number(e.target.value);
@@ -695,9 +695,8 @@ export default function ProjectExpensesPage() {
                 )}
               </div>
 
-              {/* Section 2: Expense Details */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   2. Expense Details
                 </div>
 
@@ -766,7 +765,6 @@ export default function ProjectExpensesPage() {
                 </div>
               </div>
 
-              {/* Section 3: Notes & Submission */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                 <DrawerFormField label="Notes">
                   <Textarea

@@ -9,6 +9,9 @@ import {
   faList,
   faPlus,
   faUserPlus,
+  faArrowsRotate,
+  faSearch,
+  faFilter,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -54,15 +57,30 @@ const TASK_TYPES = [
 ];
 
 const STATUS_BADGE = {
-  TODO: 'bg-slate-100 text-slate-700',
-  ASSIGNED: 'bg-indigo-50 text-indigo-700',
-  IN_PROGRESS: 'bg-blue-50 text-blue-700',
-  CODE_REVIEW: 'bg-purple-50 text-purple-700',
-  TESTING: 'bg-amber-50 text-amber-700',
-  BLOCKED: 'bg-rose-50 text-rose-700',
-  COMPLETED: 'bg-emerald-50 text-emerald-700',
-  CANCELLED: 'bg-zinc-100 text-zinc-500',
+  TODO: 'bg-slate-100 text-slate-700 border-slate-200',
+  ASSIGNED: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  IN_PROGRESS: 'bg-blue-50 text-blue-700 border-blue-200',
+  IN_REVIEW: 'bg-violet-50 text-violet-700 border-violet-200',
+  CODE_REVIEW: 'bg-purple-50 text-purple-700 border-purple-200',
+  TESTING: 'bg-amber-50 text-amber-700 border-amber-200',
+  BLOCKED: 'bg-rose-50 text-rose-700 border-rose-200',
+  COMPLETED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  CANCELLED: 'bg-zinc-100 text-zinc-500 border-zinc-200',
 };
+
+const PRIORITY_BADGE = {
+  LOW: 'bg-slate-50 text-slate-600',
+  MEDIUM: 'bg-blue-50 text-blue-700',
+  HIGH: 'bg-orange-50 text-orange-700',
+  CRITICAL: 'bg-rose-50 text-rose-700',
+};
+
+const KANBAN_COLS = [
+  { key: 'TODO', label: 'To Do', dot: 'bg-slate-400' },
+  { key: 'IN_PROGRESS', label: 'In Progress', dot: 'bg-blue-500' },
+  { key: 'CODE_REVIEW', label: 'Code Review', dot: 'bg-purple-500' },
+  { key: 'COMPLETED', label: 'Completed', dot: 'bg-emerald-500' },
+];
 
 export default function DeveloperTasksPage() {
   const [viewMode, setViewMode] = React.useState('list');
@@ -97,7 +115,6 @@ export default function DeveloperTasksPage() {
   const [commentText, setCommentText] = React.useState('');
   const [logHours, setLogHours] = React.useState({ hours: '', workDate: new Date().toISOString().slice(0, 10), description: '' });
 
-  // Assign / Reassign Modal Drawer
   const [assignModalTask, setAssignModalTask] = React.useState(null);
   const [assignSearch, setAssignSearch] = React.useState('');
   const [assignTargetEmp, setAssignTargetEmp] = React.useState(null);
@@ -229,22 +246,52 @@ export default function DeveloperTasksPage() {
     }
   };
 
+  const taskCounts = React.useMemo(() => {
+    const c = { total: tasks.length, todo: 0, inProgress: 0, review: 0, completed: 0, blocked: 0 };
+    tasks.forEach((t) => {
+      if (t.status === 'TODO' || t.status === 'ASSIGNED') c.todo++;
+      else if (t.status === 'IN_PROGRESS') c.inProgress++;
+      else if (t.status === 'CODE_REVIEW' || t.status === 'IN_REVIEW' || t.status === 'TESTING') c.review++;
+      else if (t.status === 'COMPLETED') c.completed++;
+      else if (t.status === 'BLOCKED') c.blocked++;
+    });
+    return c;
+  }, [tasks]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Developer Tasks"
-        description="Assign and track project tasks across Frontend, Backend, Flutter, QA, and DevOps."
+        title="Tasks"
+        description="Track and manage developer tasks across all projects."
         actions={
-          <div className="flex gap-2">
-            <Button variant={viewMode === 'list' ? 'default' : 'outline'} size="sm" onClick={() => setViewMode('list')}>
-              <FontAwesomeIcon icon={faList} className="mr-1.5 h-3.5 w-3.5" />
-              List
+          <div className="flex items-center gap-2">
+            <div className="flex overflow-hidden rounded-lg border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold transition ${
+                  viewMode === 'list' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <FontAwesomeIcon icon={faList} className="h-3 w-3" />
+                List
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('kanban')}
+                className={`flex items-center gap-1.5 border-l border-slate-200 px-3 py-1.5 text-[11px] font-semibold transition ${
+                  viewMode === 'kanban' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <FontAwesomeIcon icon={faColumns} className="h-3 w-3" />
+                Board
+              </button>
+            </div>
+            <Button variant="outline" size="sm" onClick={loadAll} disabled={loading}>
+              <FontAwesomeIcon icon={faArrowsRotate} className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
             </Button>
-            <Button variant={viewMode === 'kanban' ? 'default' : 'outline'} size="sm" onClick={() => setViewMode('kanban')}>
-              <FontAwesomeIcon icon={faColumns} className="mr-1.5 h-3.5 w-3.5" />
-              Kanban
-            </Button>
-            <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={openCreate}>
+            <Button size="sm" onClick={openCreate}>
               <FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3.5 w-3.5" />
               New Task
             </Button>
@@ -254,71 +301,107 @@ export default function DeveloperTasksPage() {
 
       <HrmNotice error={error} onRetry={loadAll} />
 
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <Input
-          value={searchFilter}
-          onChange={(e) => setSearchFilter(e.target.value)}
-          placeholder="Search tasks by title or description..."
-          className="h-9 w-64 text-xs"
-        />
+      {/* Stats Strip */}
+      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+        {[
+          { label: 'Total', value: taskCounts.total, color: 'text-slate-900' },
+          { label: 'To Do', value: taskCounts.todo, color: 'text-slate-600' },
+          { label: 'In Progress', value: taskCounts.inProgress, color: 'text-blue-700' },
+          { label: 'Review', value: taskCounts.review, color: 'text-purple-700' },
+          { label: 'Completed', value: taskCounts.completed, color: 'text-emerald-700' },
+          { label: 'Blocked', value: taskCounts.blocked, color: 'text-rose-700' },
+        ].map((s) => (
+          <div key={s.label} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-sm">
+            <div className={`text-lg font-bold ${s.color}`}>{s.value}</div>
+            <div className="text-[10px] font-medium text-slate-500">{s.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <div className="relative flex-1">
+          <FontAwesomeIcon icon={faSearch} className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Input
+            value={searchFilter}
+            onChange={(e) => setSearchFilter(e.target.value)}
+            placeholder="Search tasks..."
+            className="h-9 pl-9 text-xs"
+          />
+        </div>
         <Select value={projectFilter} onValueChange={setProjectFilter}>
-          <SelectTrigger className="h-9 w-56 text-xs"><SelectValue placeholder="All Projects" /></SelectTrigger>
+          <SelectTrigger className="h-9 w-52 text-xs">
+            <FontAwesomeIcon icon={faFilter} className="mr-1.5 h-3 w-3 text-slate-400" />
+            <SelectValue placeholder="All Projects" />
+          </SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Projects</SelectItem>
             {projects.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.name} ({p.code})</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-9 w-48 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
+          <SelectTrigger className="h-9 w-44 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Statuses</SelectItem>
-            {TASK_STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replace('_', ' ')}</SelectItem>)}
+            {TASK_STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replace(/_/g, ' ')}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
 
+      {/* LIST VIEW */}
       {viewMode === 'list' ? (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
-              <tr>
-                <th className="px-4 py-3">Task & Project</th>
-                <th className="px-4 py-3">Type / Tech</th>
-                <th className="px-4 py-3">Developer</th>
-                <th className="px-4 py-3">Hours</th>
-                <th className="px-4 py-3">Completion</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+            <thead>
+              <tr className="border-b border-slate-100 bg-slate-50/80">
+                <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Task</th>
+                <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Type / Tech</th>
+                <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Developer</th>
+                <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Hours</th>
+                <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Progress</th>
+                <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Status</th>
+                <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-500">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">Loading tasks...</td></tr>
+                <tr>
+                  <td colSpan={7} className="px-4 py-16 text-center">
+                    <div className="inline-flex items-center gap-2 text-xs text-slate-400">
+                      <FontAwesomeIcon icon={faArrowsRotate} className="h-3.5 w-3.5 animate-spin" />
+                      Loading tasks...
+                    </div>
+                  </td>
+                </tr>
               ) : tasks.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">No tasks found.</td></tr>
+                <tr>
+                  <td colSpan={7} className="px-4 py-16 text-center text-xs text-slate-400">
+                    No tasks match your filters.
+                  </td>
+                </tr>
               ) : (
                 tasks.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50/70">
+                  <tr key={t.id} className="group transition-colors hover:bg-slate-50/70">
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <span className="font-semibold text-slate-900">{t.title}</span>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
                             t.source === 'DEV_APP'
-                              ? 'bg-indigo-50 text-indigo-700'
-                              : 'bg-slate-100 text-slate-600'
+                              ? 'bg-indigo-50 text-indigo-600'
+                              : 'bg-slate-100 text-slate-500'
                           }`}
                         >
-                          {t.source === 'DEV_APP' ? 'Dev App' : 'Admin'}
+                          {t.source === 'DEV_APP' ? 'Dev' : 'Admin'}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-500">{t.project?.name} ({t.project?.code})</div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">{t.project?.name} ({t.project?.code})</div>
                     </td>
                     <td className="px-4 py-3">
-                      <div>{t.taskType.replace(/_/g, ' ')}</div>
-                      {t.technology && <span className="text-[11px] text-emerald-700">{t.technology.name}</span>}
+                      <div className="text-slate-700">{t.taskType.replace(/_/g, ' ')}</div>
+                      {t.technology && <span className="text-[11px] font-medium text-emerald-600">{t.technology.name}</span>}
                     </td>
-                    <td className="px-4 py-3 text-slate-700">
+                    <td className="px-4 py-3">
                       {t.assignedEmployee ? (
                         <div className="flex items-center justify-between gap-2">
                           <div>
@@ -326,19 +409,13 @@ export default function DeveloperTasksPage() {
                               {t.assignedEmployee.firstName} {t.assignedEmployee.lastName}
                             </div>
                             {t.assignedEmployee.designation?.name && (
-                              <div className="text-[11px] text-slate-500">
-                                {t.assignedEmployee.designation.name}
-                              </div>
+                              <div className="text-[11px] text-slate-500">{t.assignedEmployee.designation.name}</div>
                             )}
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              setAssignModalTask(t);
-                              setAssignSearch('');
-                              setAssignTargetEmp(null);
-                            }}
-                            className="rounded border border-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"
+                            onClick={() => { setAssignModalTask(t); setAssignSearch(''); setAssignTargetEmp(null); }}
+                            className="rounded-lg border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-500 opacity-0 transition-all hover:border-slate-300 hover:text-slate-700 group-hover:opacity-100"
                           >
                             Reassign
                           </button>
@@ -346,31 +423,42 @@ export default function DeveloperTasksPage() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => {
-                            setAssignModalTask(t);
-                            setAssignSearch('');
-                            setAssignTargetEmp(null);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                          onClick={() => { setAssignModalTask(t); setAssignSearch(''); setAssignTargetEmp(null); }}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-500 transition-colors hover:border-slate-900 hover:text-slate-900"
                         >
                           <FontAwesomeIcon icon={faUserPlus} className="h-3 w-3" />
-                          Unassigned · Assign
+                          Assign
                         </button>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      {t.actualHours || 0}h / {t.estimatedHours ?? '—'}h
-                    </td>
-                    <td className="px-4 py-3 font-semibold text-slate-700">{t.completionPercent || 0}%</td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[t.status] || ''}`}>
-                        {t.status.replace('_', ' ')}
+                      <span className="font-semibold text-slate-700">{t.actualHours || 0}h</span>
+                      <span className="text-slate-400"> / {t.estimatedHours ?? '—'}h</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
+                          <div
+                            className="h-full rounded-full bg-slate-900 transition-all duration-500"
+                            style={{ width: `${Math.min(100, t.completionPercent || 0)}%` }}
+                          />
+                        </div>
+                        <span className="text-[11px] font-bold text-slate-700">{t.completionPercent || 0}%</span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[t.status] || ''}`}>
+                        {t.status.replace(/_/g, ' ')}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button variant="ghost" size="sm" onClick={() => openTaskDetail(t)}>
-                        <FontAwesomeIcon icon={faEye} className="h-3.5 w-3.5 text-emerald-700" />
-                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => openTaskDetail(t)}
+                        className="rounded-lg border border-slate-200 p-1.5 text-slate-400 transition-colors hover:border-slate-300 hover:text-slate-700"
+                      >
+                        <FontAwesomeIcon icon={faEye} className="h-3.5 w-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -379,46 +467,73 @@ export default function DeveloperTasksPage() {
           </table>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          {['TODO', 'IN_PROGRESS', 'CODE_REVIEW', 'COMPLETED'].map((col) => (
-            <div key={col} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="mb-3 flex items-center justify-between text-xs font-semibold text-slate-800">
-                <span>{col.replace('_', ' ')}</span>
-                <span className="rounded bg-white px-2 py-0.5 text-[11px]">
-                  {tasks.filter((t) => t.status === col).length}
-                </span>
-              </div>
-              <div className="space-y-2.5">
-                {tasks
-                  .filter((t) => t.status === col)
-                  .map((t) => (
+        /* KANBAN VIEW */
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          {KANBAN_COLS.map((col) => {
+            const colTasks = tasks.filter((t) => t.status === col.key);
+            return (
+              <div key={col.key} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                    <span className={`h-2 w-2 rounded-full ${col.dot}`} />
+                    {col.label}
+                  </div>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 shadow-sm">
+                    {colTasks.length}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {colTasks.map((t) => (
                     <div
                       key={t.id}
                       onClick={() => openTaskDetail(t)}
-                      className="cursor-pointer rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-sm hover:border-emerald-300"
+                      className="cursor-pointer rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-sm transition-all hover:border-slate-300 hover:shadow-md"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-semibold text-slate-900">{t.title}</span>
+                        <span className="font-semibold text-slate-900 leading-snug">{t.title}</span>
                         <span
-                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${
                             t.source === 'DEV_APP'
-                              ? 'bg-indigo-50 text-indigo-700'
-                              : 'bg-slate-100 text-slate-600'
+                              ? 'bg-indigo-50 text-indigo-600'
+                              : 'bg-slate-100 text-slate-500'
                           }`}
                         >
-                          {t.source === 'DEV_APP' ? 'Dev App' : 'Admin'}
+                          {t.source === 'DEV_APP' ? 'Dev' : 'Adm'}
                         </span>
                       </div>
-                      <div className="mt-1 text-[11px] text-slate-500">{t.project?.code} · {t.technology?.name || t.taskType}</div>
-                      <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
-                        <span>{t.assignedEmployee ? `${t.assignedEmployee.firstName}` : 'Unassigned'}</span>
-                        <span className="font-semibold text-emerald-700">{t.completionPercent || 0}%</span>
+                      <div className="mt-1 text-[11px] text-slate-500">
+                        {t.project?.code} · {t.technology?.name || t.taskType.replace(/_/g, ' ')}
+                      </div>
+                      {t.priority && (
+                        <span className={`mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${PRIORITY_BADGE[t.priority] || ''}`}>
+                          {t.priority}
+                        </span>
+                      )}
+                      <div className="mt-2.5 flex items-center justify-between">
+                        <span className="text-[11px] text-slate-500">
+                          {t.assignedEmployee ? t.assignedEmployee.firstName : 'Unassigned'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <div className="h-1 w-10 overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className="h-full rounded-full bg-slate-900"
+                              style={{ width: `${Math.min(100, t.completionPercent || 0)}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] font-bold text-slate-700">{t.completionPercent || 0}%</span>
+                        </div>
                       </div>
                     </div>
                   ))}
+                  {colTasks.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-[11px] text-slate-400">
+                      No tasks
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -426,7 +541,7 @@ export default function DeveloperTasksPage() {
       <FormDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
-        title="Create Developer Task"
+        title="Create Task"
         description="Assign a task to a developer with technology stack and estimated hours."
         onSubmit={handleCreateTask}
         submitLabel={saving ? 'Creating...' : 'Create Task'}
@@ -496,66 +611,72 @@ export default function DeveloperTasksPage() {
       >
         {selectedTask && (
           <div className="space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div>
-                <div className="text-[11px] text-slate-500">Status</div>
-                <Select value={selectedTask.status} onValueChange={(v) => handleStatusChange(selectedTask, v)}>
-                  <SelectTrigger className="mt-1 h-8 w-44 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {TASK_STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replace('_', ' ')}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-500">Assigned Developer</div>
-                <Select
-                  value={selectedTask.assignedEmployeeId ? String(selectedTask.assignedEmployeeId) : 'NONE'}
-                  onValueChange={async (v) => {
-                    try {
-                      const updated = await hrmProjectsApi.updateTask(selectedTask.id, {
-                        assignedEmployeeId: v === 'NONE' ? null : Number(v),
-                      });
-                      setSelectedTask(updated);
-                      toast({ title: 'Task assignee updated' });
-                      await loadAll();
-                    } catch (err) {
-                      toast({ title: 'Update failed', description: hrmError(err), variant: 'destructive' });
-                    }
-                  }}
-                >
-                  <SelectTrigger className="mt-1 h-8 w-48 text-xs"><SelectValue placeholder="Unassigned" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NONE">Unassigned</SelectItem>
-                    {employees.map((e) => <SelectItem key={e.id} value={String(e.id)}>{e.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-500">Source · Logged / Est.</div>
-                <div className="mt-1 font-semibold text-slate-900">
-                  {selectedTask.source === 'DEV_APP' ? 'Development App' : 'Admin Panel'} · {selectedTask.actualHours || 0}h / {selectedTask.estimatedHours ?? '—'}h
+            {/* Status + Assignment Bar */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</div>
+                  <Select value={selectedTask.status} onValueChange={(v) => handleStatusChange(selectedTask, v)}>
+                    <SelectTrigger className="mt-1.5 h-8 w-full text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {TASK_STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replace(/_/g, ' ')}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Developer</div>
+                  <Select
+                    value={selectedTask.assignedEmployeeId ? String(selectedTask.assignedEmployeeId) : 'NONE'}
+                    onValueChange={async (v) => {
+                      try {
+                        const updated = await hrmProjectsApi.updateTask(selectedTask.id, {
+                          assignedEmployeeId: v === 'NONE' ? null : Number(v),
+                        });
+                        setSelectedTask(updated);
+                        toast({ title: 'Task assignee updated' });
+                        await loadAll();
+                      } catch (err) {
+                        toast({ title: 'Update failed', description: hrmError(err), variant: 'destructive' });
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="mt-1.5 h-8 w-full text-xs"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NONE">Unassigned</SelectItem>
+                      {employees.map((e) => <SelectItem key={e.id} value={String(e.id)}>{e.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Hours Logged</div>
+                  <div className="mt-2.5 flex items-baseline gap-1">
+                    <span className="text-lg font-bold text-slate-900">{selectedTask.actualHours || 0}h</span>
+                    <span className="text-slate-400">/ {selectedTask.estimatedHours ?? '—'}h est.</span>
+                  </div>
                 </div>
               </div>
             </div>
 
+            {/* Assignment History */}
             {Array.isArray(selectedTask.assignmentHistory) && selectedTask.assignmentHistory.length > 0 && (
-              <div className="rounded-lg border border-slate-200 p-3">
-                <div className="mb-2 font-semibold text-slate-800">
-                  Assignment & Transfer History ({selectedTask.assignmentHistory.length})
+              <div className="rounded-xl border border-slate-200 p-4">
+                <div className="mb-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Assignment History ({selectedTask.assignmentHistory.length})
                 </div>
                 <div className="max-h-40 space-y-2 overflow-y-auto">
                   {selectedTask.assignmentHistory.map((h) => (
-                    <div key={h.id} className="rounded bg-slate-50 p-2 text-[11px]">
-                      <div className="flex items-center justify-between font-semibold text-slate-800">
-                        <span>{h.action || 'TRANSFERRED'}</span>
-                        <span className="text-slate-500">{h.createdAt ? new Date(h.createdAt).toLocaleString('en-IN') : ''}</span>
+                    <div key={h.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-[11px]">
+                      <div>
+                        <span className="font-semibold text-slate-700">{h.action || 'TRANSFERRED'}</span>
+                        <span className="ml-2 text-slate-500">
+                          {h.previousAssignee ? `${h.previousAssignee.firstName} ${h.previousAssignee.lastName}` : 'Unassigned'}{' '}
+                          → {h.newAssignee ? `${h.newAssignee.firstName} ${h.newAssignee.lastName}` : 'Unassigned'}
+                        </span>
+                        {h.reason && <div className="mt-0.5 text-slate-400">Reason: {h.reason}</div>}
                       </div>
-                      <div className="text-slate-700">
-                        {h.previousAssignee ? `${h.previousAssignee.firstName} ${h.previousAssignee.lastName}` : 'Unassigned'} →{' '}
-                        {h.newAssignee ? `${h.newAssignee.firstName} ${h.newAssignee.lastName}` : 'Unassigned'}
-                        {h.transferredBy ? ` (by ${h.transferredBy.firstName} ${h.transferredBy.lastName})` : ''}
-                      </div>
-                      {h.reason && <div className="text-slate-500">Reason: {h.reason}</div>}
+                      <span className="shrink-0 text-[10px] text-slate-400">
+                        {h.createdAt ? new Date(h.createdAt).toLocaleDateString('en-IN') : ''}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -563,15 +684,15 @@ export default function DeveloperTasksPage() {
             )}
 
             {selectedTask.description && (
-              <div className="rounded-lg border border-slate-200 p-3 text-slate-700">
+              <div className="rounded-xl border border-slate-200 p-4 text-slate-600 leading-relaxed">
                 {selectedTask.description}
               </div>
             )}
 
             {/* Log Hours */}
-            <div className="rounded-lg border border-slate-200 p-3">
-              <div className="mb-2 flex items-center gap-1.5 font-semibold text-slate-800">
-                <FontAwesomeIcon icon={faClock} className="h-3.5 w-3.5 text-emerald-700" />
+            <div className="rounded-xl border border-slate-200 p-4">
+              <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <FontAwesomeIcon icon={faClock} className="h-3 w-3" />
                 Log Working Hours
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
@@ -583,18 +704,21 @@ export default function DeveloperTasksPage() {
             </div>
 
             {/* Comments */}
-            <div className="rounded-lg border border-slate-200 p-3">
-              <div className="mb-2 flex items-center gap-1.5 font-semibold text-slate-800">
-                <FontAwesomeIcon icon={faComment} className="h-3.5 w-3.5 text-emerald-700" />
+            <div className="rounded-xl border border-slate-200 p-4">
+              <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <FontAwesomeIcon icon={faComment} className="h-3 w-3" />
                 Comments ({selectedTask.comments?.length || 0})
               </div>
-              <div className="mb-2 max-h-40 space-y-2 overflow-y-auto">
+              <div className="mb-3 max-h-44 space-y-2 overflow-y-auto">
                 {(selectedTask.comments || []).map((c) => (
-                  <div key={c.id} className="rounded bg-slate-50 p-2">
-                    <div className="font-semibold text-slate-800">{c.authorName}</div>
-                    <div className="text-slate-700">{c.comment}</div>
+                  <div key={c.id} className="rounded-lg bg-slate-50 p-3">
+                    <div className="font-semibold text-slate-700">{c.authorName}</div>
+                    <div className="mt-0.5 text-slate-600">{c.comment}</div>
                   </div>
                 ))}
+                {(!selectedTask.comments || selectedTask.comments.length === 0) && (
+                  <div className="py-4 text-center text-[11px] text-slate-400">No comments yet.</div>
+                )}
               </div>
               <div className="flex gap-2">
                 <Input value={commentText} onChange={(e) => setCommentText(e.target.value)} placeholder="Write a comment..." className="h-8 text-xs" />
@@ -614,7 +738,7 @@ export default function DeveloperTasksPage() {
             setAssignTargetEmp(null);
           }
         }}
-        title={assignModalTask?.assignedEmployee ? 'Reassign Task' : 'Assign Task to Developer'}
+        title={assignModalTask?.assignedEmployee ? 'Reassign Task' : 'Assign Developer'}
         description={
           assignModalTask
             ? `${assignModalTask.title} · ${assignModalTask.project?.name || 'No Project'}`
@@ -678,17 +802,20 @@ export default function DeveloperTasksPage() {
 
           return (
             <div className="space-y-4 text-xs">
-              <Input
-                value={assignSearch}
-                onChange={(e) => setAssignSearch(e.target.value)}
-                placeholder="Search active Development employees by name, ID, designation, or skill..."
-                className="h-9 text-xs"
-              />
+              <div className="relative">
+                <FontAwesomeIcon icon={faSearch} className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Input
+                  value={assignSearch}
+                  onChange={(e) => setAssignSearch(e.target.value)}
+                  placeholder="Search by name, ID, designation, or skill..."
+                  className="h-9 pl-9 text-xs"
+                />
+              </div>
 
               <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                 {filteredEmps.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-slate-200 py-8 text-center text-slate-500">
-                    No active Development Department employees match your search.
+                  <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-[11px] text-slate-400">
+                    No active Development employees match.
                   </div>
                 ) : (
                   filteredEmps.map((emp) => {
@@ -698,49 +825,44 @@ export default function DeveloperTasksPage() {
                       <div
                         key={emp.id}
                         onClick={() => setAssignTargetEmp(emp)}
-                        className={`cursor-pointer rounded-xl border p-3 transition-colors ${
+                        className={`cursor-pointer rounded-xl border p-3 transition-all ${
                           selected
-                            ? 'border-emerald-600 bg-emerald-50/70'
-                            : 'border-slate-200 bg-white hover:border-emerald-300'
+                            ? 'border-slate-900 bg-slate-50 shadow-sm'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="font-semibold text-slate-900">
                               {emp.name}{' '}
-                              <span className="font-normal text-slate-500">
-                                ({emp.employeeCode})
-                              </span>
+                              <span className="font-normal text-slate-400">({emp.employeeCode})</span>
                             </div>
-                            <div className="text-[11px] text-slate-600">
+                            <div className="text-[11px] text-slate-500">
                               {emp.designation?.name || 'Developer'} · {emp.department?.name || 'Development'}
                             </div>
                           </div>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                               inProject
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-amber-50 text-amber-700'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-amber-200 bg-amber-50 text-amber-700'
                             }`}
                           >
-                            {inProject ? 'Project Member' : 'Not in Project'}
+                            {inProject ? 'Member' : 'Not in Project'}
                           </span>
                         </div>
                         {(emp.skills || []).length > 0 && (
                           <div className="mt-1.5 flex flex-wrap gap-1">
                             {emp.skills.slice(0, 5).map((s) => (
-                              <span
-                                key={s.id}
-                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600"
-                              >
+                              <span key={s.id} className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">
                                 {s.skillName}
                               </span>
                             ))}
                           </div>
                         )}
                         {!inProject && selected && assignModalTask.projectId && (
-                          <div className="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
-                            <span>Must be added to Project Resources before task assignment.</span>
+                          <div className="mt-2.5 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                            <span>Must be added to Project Resources first.</span>
                             <Button
                               type="button"
                               size="sm"
@@ -792,20 +914,21 @@ export default function DeveloperTasksPage() {
               </div>
 
               {assignTargetEmp && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-1">
-                  <div className="font-semibold text-slate-900">Assignment Confirmation</div>
-                  <div><span className="text-slate-500">Task:</span> <strong>{assignModalTask.title}</strong></div>
-                  <div><span className="text-slate-500">Project:</span> <strong>{assignModalTask.project?.name || '—'}</strong></div>
-                  <div>
-                    <span className="text-slate-500">Current Assignee:</span>{' '}
-                    <strong>
-                      {assignModalTask.assignedEmployee
-                        ? `${assignModalTask.assignedEmployee.firstName} ${assignModalTask.assignedEmployee.lastName}`
-                        : 'Unassigned'}
-                    </strong>
+                <div className="rounded-xl border border-slate-900 bg-slate-50 p-4 space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Assignment Preview</div>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+                    <div><span className="text-slate-400">Task:</span> <strong className="text-slate-900">{assignModalTask.title}</strong></div>
+                    <div><span className="text-slate-400">Project:</span> <strong className="text-slate-900">{assignModalTask.project?.name || '—'}</strong></div>
+                    <div>
+                      <span className="text-slate-400">From:</span>{' '}
+                      <strong className="text-slate-900">
+                        {assignModalTask.assignedEmployee
+                          ? `${assignModalTask.assignedEmployee.firstName} ${assignModalTask.assignedEmployee.lastName}`
+                          : 'Unassigned'}
+                      </strong>
+                    </div>
+                    <div><span className="text-slate-400">To:</span> <strong className="text-slate-900">{assignTargetEmp.name}</strong></div>
                   </div>
-                  <div><span className="text-slate-500">New Assignee:</span> <strong className="text-emerald-700">{assignTargetEmp.name}</strong></div>
-                  <div><span className="text-slate-500">Assigned By:</span> <strong>Logged-in Admin</strong></div>
                 </div>
               )}
             </div>
