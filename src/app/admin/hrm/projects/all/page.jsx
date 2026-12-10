@@ -22,6 +22,7 @@ import {
   faTrash,
   faArrowsRotate,
   faFilter,
+  faUsers,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -42,6 +43,7 @@ import { hrmError } from '@/modules/hrm/hrm-api';
 import { HrmNotice } from '@/modules/hrm/HrmNotice';
 import { AnimatedCounter } from '@/modules/hrm/AnimatedCounter';
 import { hrmProjectsApi } from '@/modules/hrm/projects-api';
+import { ProjectResourceAssignDrawer } from '@/modules/hrm/projects/ProjectResourceAssignDrawer';
 
 const STATUS_COLORS = {
   PLANNING: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -118,6 +120,15 @@ export default function AllProjectsPage() {
   const [showAssignmentHistory, setShowAssignmentHistory] = React.useState(false);
   const [editingMemberId, setEditingMemberId] = React.useState(null);
   const [memberEditForm, setMemberEditForm] = React.useState({ roleName: '', allocationPercent: '50' });
+  const [assignDrawerOpen, setAssignDrawerOpen] = React.useState(false);
+  const [assignDrawerProject, setAssignDrawerProject] = React.useState(null);
+  const [assignDrawerTab, setAssignDrawerTab] = React.useState('employees');
+
+  const openAssignDrawer = (project, tab = 'employees') => {
+    setAssignDrawerProject(project);
+    setAssignDrawerTab(tab);
+    setAssignDrawerOpen(true);
+  };
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
@@ -351,6 +362,9 @@ export default function AllProjectsPage() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex gap-0.5">
+                        <button type="button" onClick={() => openAssignDrawer(p, 'employees')} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-emerald-50 hover:text-emerald-700" title="Assign Employees & Teams">
+                          <FontAwesomeIcon icon={faUsers} className="h-3.5 w-3.5" />
+                        </button>
                         <button type="button" onClick={() => openDetail(p)} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700" title="Workspace">
                           <FontAwesomeIcon icon={faEye} className="h-3.5 w-3.5" />
                         </button>
@@ -555,93 +569,220 @@ export default function AllProjectsPage() {
 
             {/* TEAM TAB */}
             {detailTab === 'team' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-slate-900">Team Members</div>
-                    <div className="text-[11px] text-slate-500">Active Development Department employees assigned to this project.</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button type="button" size="sm" variant="outline" onClick={() => setShowAssignmentHistory((v) => !v)}>
-                      {showAssignmentHistory ? 'Active Only' : `History (${projectAssignmentHistory.length})`}
+              <div className="space-y-5">
+                {/* Assigned Teams Section */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900">
+                        Assigned Teams ({selectedProject.projectTeams?.length || 0})
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Teams linked to this project. Eligible active Development members are synced into project resources.
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openAssignDrawer(selectedProject, 'teams')}
+                    >
+                      + Assign Teams
                     </Button>
-                    <Button type="button" size="sm" onClick={() => setDetailTab('resources')}>+ Assign</Button>
                   </div>
+                  {(selectedProject.projectTeams || []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-[11px] text-slate-400">
+                      No teams assigned to this project yet.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {(selectedProject.projectTeams || []).map((pt) => {
+                        const team = pt.team;
+                        const members = team?.members || [];
+                        return (
+                          <div
+                            key={pt.id}
+                            className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="font-semibold text-slate-900">{team?.name || 'Team'}</div>
+                                <div className="text-[11px] text-slate-500">
+                                  Lead: {team?.leader ? `${team.leader.firstName} ${team.leader.lastName}` : 'Unassigned'} · {members.length} member(s)
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  Assigned: {formatDate(pt.assignedAt)}
+                                </div>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-[11px] text-rose-600 hover:bg-rose-50"
+                                onClick={async () => {
+                                  if (!window.confirm(`Remove team "${team?.name}" from ${selectedProject.name}?`)) return;
+                                  try {
+                                    await hrmProjectsApi.removeTeamFromProject(selectedProject.id, pt.teamId);
+                                    toast({ title: 'Team removed from project' });
+                                    await refreshSelected(selectedProject.id);
+                                    await loadAll();
+                                  } catch (err) {
+                                    toast({ title: 'Failed', description: hrmError(err), variant: 'destructive' });
+                                  }
+                                }}
+                              >
+                                Remove
+                              </Button>
+                            </div>
+                            {members.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-100">
+                                {members.map((m) => (
+                                  <span
+                                    key={m.id}
+                                    className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700"
+                                  >
+                                    {m.employee ? `${m.employee.firstName} ${m.employee.lastName}` : `Emp #${m.employeeId}`}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100 bg-slate-50/80">
-                        <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Employee</th>
-                        <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Dept / Designation</th>
-                        <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Role</th>
-                        <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Alloc.</th>
-                        <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Dates</th>
-                        <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Status</th>
-                        <th className="px-3 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-500">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {(showAssignmentHistory ? projectAssignmentHistory : selectedProject.assignments || []).length === 0 ? (
-                        <tr><td colSpan={7} className="px-3 py-10 text-center text-slate-400">No team members assigned yet.</td></tr>
-                      ) : (
-                        (showAssignmentHistory ? projectAssignmentHistory : selectedProject.assignments || []).map((a) => (
-                          <tr key={a.id} className="hover:bg-slate-50/60">
-                            <td className="px-3 py-2.5">
-                              <div className="font-semibold text-slate-900">{a.employee?.firstName} {a.employee?.lastName}</div>
-                              <div className="text-[11px] text-slate-400">{a.employee?.employeeCode || `EMP-${a.employeeId}`}</div>
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <div className="text-slate-700">{a.employee?.designation?.name || '—'}</div>
-                              <div className="text-[11px] text-slate-400">{a.employee?.department?.name || 'Development'}</div>
-                            </td>
-                            <td className="px-3 py-2.5">
-                              {editingMemberId === a.id ? (
-                                <Input value={memberEditForm.roleName} onChange={(e) => setMemberEditForm((p) => ({ ...p, roleName: e.target.value }))} className="h-7 w-36 text-xs" />
-                              ) : (
-                                <span className="font-medium text-slate-800">{a.roleName}</span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5">
-                              {editingMemberId === a.id ? (
-                                <Input type="number" min="5" max="100" value={memberEditForm.allocationPercent} onChange={(e) => setMemberEditForm((p) => ({ ...p, allocationPercent: e.target.value }))} className="h-7 w-20 text-xs" />
-                              ) : (
-                                <span className="font-bold text-slate-700">{a.allocationPercent}%</span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 text-[11px] text-slate-500">
-                              <div>{formatDate(a.startDate)}</div>
-                              <div>{a.endDate ? formatDate(a.endDate) : 'Ongoing'}</div>
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${a.isActive ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>{a.isActive ? 'Active' : 'Removed'}</span>
-                            </td>
-                            <td className="px-3 py-2.5 text-right space-x-1">
-                              {a.isActive && (
-                                editingMemberId === a.id ? (
-                                  <>
-                                    <Button type="button" size="sm" className="h-7 px-2 text-[11px]" onClick={async () => {
-                                      try { await hrmProjectsApi.updateAssignment(a.id, { roleName: memberEditForm.roleName.trim(), allocationPercent: Number(memberEditForm.allocationPercent) }); toast({ title: 'Updated' }); setEditingMemberId(null); await refreshSelected(selectedProject.id); }
-                                      catch (err) { toast({ title: 'Failed', description: hrmError(err), variant: 'destructive' }); }
-                                    }}>Save</Button>
-                                    <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setEditingMemberId(null)}>Cancel</Button>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => { setEditingMemberId(a.id); setMemberEditForm({ roleName: a.roleName || 'Developer', allocationPercent: String(a.allocationPercent || 50) }); }}>Edit</Button>
-                                    <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px] text-rose-600" onClick={async () => {
-                                      if (!window.confirm(`Remove ${a.employee?.firstName || 'employee'} from ${selectedProject.name}?`)) return;
-                                      await hrmProjectsApi.removeAssignment(a.id); toast({ title: 'Removed from project' }); await refreshSelected(selectedProject.id);
-                                    }}>Remove</Button>
-                                  </>
-                                )
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+
+                {/* Assigned Employees Section */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900">
+                        Assigned Employees ({selectedProject.assignments?.length || 0})
+                      </div>
+                      <div className="text-[11px] text-slate-500">Active Development Department employees assigned to this project.</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setShowAssignmentHistory((v) => !v)}>
+                        {showAssignmentHistory ? 'Active Only' : `History (${projectAssignmentHistory.length})`}
+                      </Button>
+                      <Button type="button" size="sm" onClick={() => openAssignDrawer(selectedProject, 'employees')}>+ Assign Employees</Button>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-100 bg-slate-50/80">
+                          <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Employee</th>
+                          <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Designation / Team</th>
+                          <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Role</th>
+                          <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Alloc.</th>
+                          <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Dates</th>
+                          <th className="px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Status</th>
+                          <th className="px-3 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-500">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(showAssignmentHistory ? projectAssignmentHistory : selectedProject.assignments || []).length === 0 ? (
+                          <tr><td colSpan={7} className="px-3 py-10 text-center text-slate-400">No employees assigned yet.</td></tr>
+                        ) : (
+                          (showAssignmentHistory ? projectAssignmentHistory : selectedProject.assignments || []).map((a) => {
+                            const matchedTeams = (selectedProject.projectTeams || [])
+                              .filter(
+                                (pt) =>
+                                  pt.team?.leaderId === a.employeeId ||
+                                  (pt.team?.members || []).some((m) => m.employeeId === a.employeeId),
+                              )
+                              .map((pt) => pt.team?.name)
+                              .filter(Boolean);
+                            const teamLabels = Array.from(
+                              new Set([
+                                ...(a.sourceTeam?.name ? [a.sourceTeam.name] : []),
+                                ...matchedTeams,
+                              ]),
+                            );
+                            const empFullName = `${a.employee?.firstName || ''} ${a.employee?.lastName || ''}`.trim() || 'Employee';
+                            const avatarUrl = a.employee?.user?.avatar;
+                            return (
+                              <tr key={a.id} className="hover:bg-slate-50/60">
+                                <td className="px-3 py-2.5">
+                                  <div className="flex items-center gap-2.5">
+                                    {avatarUrl ? (
+                                      <img src={avatarUrl} alt={empFullName} className="h-7 w-7 rounded-full border border-slate-200 object-cover" />
+                                    ) : (
+                                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[10px] font-bold text-emerald-700 border border-emerald-200">
+                                        {empFullName.split(/\s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase()}
+                                      </div>
+                                    )}
+                                    <div>
+                                      <div className="font-semibold text-slate-900">{empFullName}</div>
+                                      <div className="text-[11px] text-slate-400">{a.employee?.employeeCode || `EMP-${a.employeeId}`}</div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  <div className="text-slate-700">{a.employee?.designation?.name || '—'}</div>
+                                  <div className="mt-0.5 flex flex-wrap gap-1">
+                                    {teamLabels.length > 0 ? (
+                                      teamLabels.map((tn) => (
+                                        <span key={tn} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 border border-indigo-100">
+                                          {tn}
+                                        </span>
+                                      ))
+                                    ) : (
+                                      <span className="text-[11px] text-slate-400">Individual</span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  {editingMemberId === a.id ? (
+                                    <Input value={memberEditForm.roleName} onChange={(e) => setMemberEditForm((p) => ({ ...p, roleName: e.target.value }))} className="h-7 w-36 text-xs" />
+                                  ) : (
+                                    <span className="font-medium text-slate-800">{a.roleName}</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  {editingMemberId === a.id ? (
+                                    <Input type="number" min="5" max="100" value={memberEditForm.allocationPercent} onChange={(e) => setMemberEditForm((p) => ({ ...p, allocationPercent: e.target.value }))} className="h-7 w-20 text-xs" />
+                                  ) : (
+                                    <span className="font-bold text-slate-700">{a.allocationPercent}%</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2.5 text-[11px] text-slate-500">
+                                  <div>{formatDate(a.startDate)}</div>
+                                  <div>{a.endDate ? formatDate(a.endDate) : 'Ongoing'}</div>
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${a.isActive ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>{a.isActive ? 'Active' : 'Removed'}</span>
+                                </td>
+                                <td className="px-3 py-2.5 text-right space-x-1">
+                                  {a.isActive && (
+                                    editingMemberId === a.id ? (
+                                      <>
+                                        <Button type="button" size="sm" className="h-7 px-2 text-[11px]" onClick={async () => {
+                                          try { await hrmProjectsApi.updateAssignment(a.id, { roleName: memberEditForm.roleName.trim(), allocationPercent: Number(memberEditForm.allocationPercent) }); toast({ title: 'Updated' }); setEditingMemberId(null); await refreshSelected(selectedProject.id); }
+                                          catch (err) { toast({ title: 'Failed', description: hrmError(err), variant: 'destructive' }); }
+                                        }}>Save</Button>
+                                        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setEditingMemberId(null)}>Cancel</Button>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => { setEditingMemberId(a.id); setMemberEditForm({ roleName: a.roleName || 'Developer', allocationPercent: String(a.allocationPercent || 50) }); }}>Edit</Button>
+                                        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px] text-rose-600" onClick={async () => {
+                                          if (!window.confirm(`Remove ${empFullName} from ${selectedProject.name}?`)) return;
+                                          await hrmProjectsApi.removeAssignment(a.id); toast({ title: 'Removed from project' }); await refreshSelected(selectedProject.id); await loadAll();
+                                        }}>Remove</Button>
+                                      </>
+                                    )
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
@@ -1008,6 +1149,19 @@ export default function AllProjectsPage() {
           </div>
         )}
       </FormDrawer>
+
+      <ProjectResourceAssignDrawer
+        open={assignDrawerOpen}
+        onOpenChange={setAssignDrawerOpen}
+        project={assignDrawerProject}
+        initialTab={assignDrawerTab}
+        onUpdated={async (projectId) => {
+          await loadAll();
+          if (selectedProject?.id === projectId) {
+            await refreshSelected(projectId);
+          }
+        }}
+      />
     </div>
   );
 }

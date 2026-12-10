@@ -4,14 +4,18 @@ import * as React from 'react';
 import {
   AlertTriangle,
   ChevronRight,
+  ClipboardCopy,
+  Copy,
   Download,
   Eye,
   FolderInput,
   FolderPlus,
+  Globe,
   Grid3X3,
   HardDrive,
   Info,
   KeyRound,
+  Link2,
   List,
   Lock,
   LockOpen,
@@ -19,8 +23,10 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Settings2,
   Share2,
   ShieldAlert,
+  ShieldOff,
   Trash2,
   Upload,
   X,
@@ -32,22 +38,29 @@ import { Label } from '@/components/common/Label';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import {
+  createShareLink,
   createStorageFolder,
   fetchStorageFileBlob,
+  getFileManageAccess,
+  getShareLinkForFile,
   getStorageFileDetails,
   listStorageItems,
   listStorageTeams,
   moveStorageItems,
   permanentDeleteStorageItems,
+  regenerateShareLink,
   removeStorageFilePassword,
   renameStorageFile,
   renameStorageFolder,
   restoreStorageItems,
+  revokeShareLink,
+  revokeStorageShare,
   searchStorageEmployees,
   setStorageFilePassword,
   shareStorageItems,
   softDeleteStorageItems,
   storageError,
+  updateShareLink,
   uploadStorageFiles,
   verifyStorageFilePassword,
 } from './storage-api';
@@ -148,6 +161,20 @@ export default function StorageWorkspace({
   const [shareExpiresAt, setShareExpiresAt] = React.useState('');
   const [shareSendEmail, setShareSendEmail] = React.useState(true);
   const [sharing, setSharing] = React.useState(false);
+
+  // General access (link sharing) in share modal
+  const [generalAccess, setGeneralAccess] = React.useState('restricted'); // 'restricted' | 'anyone'
+  const [linkPermission, setLinkPermission] = React.useState('DOWNLOAD');
+  const [linkExpiresAt, setLinkExpiresAt] = React.useState('');
+  const [linkData, setLinkData] = React.useState(null); // { id, token, shareUrl, ... }
+  const [linkLoading, setLinkLoading] = React.useState(false);
+  const [linkCopied, setLinkCopied] = React.useState(false);
+
+  // Manage Access modal
+  const [manageAccessOpen, setManageAccessOpen] = React.useState(false);
+  const [manageAccessFileId, setManageAccessFileId] = React.useState(null);
+  const [manageAccessData, setManageAccessData] = React.useState(null);
+  const [manageAccessLoading, setManageAccessLoading] = React.useState(false);
 
   // Delete / Permanent delete confirmation
   const [deleteConfirm, setDeleteConfirm] = React.useState(null); // { permanent: boolean, fileIds: [], folderIds: [], label: string }
@@ -427,6 +454,11 @@ export default function StorageWorkspace({
     setSelectedTeamIds([]);
     setSharePermission('DOWNLOAD');
     setShareExpiresAt('');
+    setGeneralAccess('restricted');
+    setLinkData(null);
+    setLinkPermission('DOWNLOAD');
+    setLinkExpiresAt('');
+    setLinkCopied(false);
     setShareOpen(true);
     try {
       const [emps, tms] = await Promise.all([searchStorageEmployees(''), listStorageTeams()]);
@@ -436,25 +468,134 @@ export default function StorageWorkspace({
       setEmployees([]);
       setTeams([]);
     }
+    if (fileIds.length === 1 && folderIds.length === 0) {
+      try {
+        const existing = await getShareLinkForFile(fileIds[0]);
+        if (existing && existing.accessStatus === 'ACTIVE') {
+          setGeneralAccess('anyone');
+          setLinkData(existing);
+          setLinkPermission(existing.permission || 'DOWNLOAD');
+          if (existing.expiresAt) setLinkExpiresAt(existing.expiresAt.slice(0, 10));
+        }
+      } catch {}
+    }
+  };
+
+  const handleCreateLink = async () => {
+    if (shareTargets.fileIds.length !== 1) return;
+    setLinkLoading(true);
+    try {
+      const res = await createShareLink(shareTargets.fileIds[0], {
+        permission: linkPermission,
+        expiresAt: linkExpiresAt ? new Date(linkExpiresAt).toISOString() : null,
+      });
+      setLinkData(res);
+      setGeneralAccess('anyone');
+      toast.success('Share link created.');
+    } catch (err) {
+      toast.error(storageError(err));
+    } finally {
+      setLinkLoading(false);
+    }
+  };
+
+  const handleRevokeLink = async () => {
+    if (!linkData?.id) return;
+    setLinkLoading(true);
+    try {
+      await revokeShareLink(linkData.id);
+      setLinkData(null);
+      setGeneralAccess('restricted');
+      toast.success('Share link revoked.');
+    } catch (err) {
+      toast.error(storageError(err));
+    } finally {
+      setLinkLoading(false);
+    }
+  };
+
+  const handleRegenerateLink = async () => {
+    if (!linkData?.id) return;
+    setLinkLoading(true);
+    try {
+      const res = await regenerateShareLink(linkData.id);
+      setLinkData(res);
+      setLinkCopied(false);
+      toast.success('Link regenerated. Old link is now invalid.');
+    } catch (err) {
+      toast.error(storageError(err));
+    } finally {
+      setLinkLoading(false);
+    }
+  };
+
+  const handleUpdateLink = async (field, value) => {
+    if (!linkData?.id) return;
+    try {
+      await updateShareLink(linkData.id, { [field]: value });
+      setLinkData((d) => ({ ...d, [field]: value }));
+      toast.success('Link updated.');
+    } catch (err) {
+      toast.error(storageError(err));
+    }
+  };
+
+  const handleCopyLink = () => {
+    const url = linkData?.shareUrl || linkData?.token;
+    if (!url) return;
+    const shareUrl = url.startsWith('http') ? url : `${window.location.origin}/shared/file/${url}`;
+    navigator.clipboard.writeText(shareUrl);
+    setLinkCopied(true);
+    toast.success('Link copied to clipboard.');
+    setTimeout(() => setLinkCopied(false), 3000);
+  };
+
+  const openManageAccess = async (fileId) => {
+    setManageAccessFileId(fileId);
+    setManageAccessOpen(true);
+    setManageAccessLoading(true);
+    try {
+      const data = await getFileManageAccess(fileId);
+      setManageAccessData(data);
+    } catch (err) {
+      toast.error(storageError(err));
+    } finally {
+      setManageAccessLoading(false);
+    }
+  };
+
+  const handleRevokeEmployeeAccess = async (shareId) => {
+    try {
+      await revokeStorageShare(shareId);
+      toast.success('Employee access revoked.');
+      if (manageAccessFileId) openManageAccess(manageAccessFileId);
+    } catch (err) {
+      toast.error(storageError(err));
+    }
   };
 
   const handleShareSubmit = async () => {
-    if (selectedEmpIds.length === 0 && selectedTeamIds.length === 0) {
+    if (selectedEmpIds.length === 0 && selectedTeamIds.length === 0 && generalAccess === 'restricted') {
       toast.error('Select at least one employee or team.');
       return;
     }
     setSharing(true);
     try {
-      const res = await shareStorageItems({
-        fileIds: shareTargets.fileIds,
-        folderIds: shareTargets.folderIds,
-        employeeIds: selectedEmpIds,
-        teamIds: selectedTeamIds,
-        permission: sharePermission,
-        expiresAt: shareExpiresAt ? new Date(shareExpiresAt).toISOString() : null,
-        sendEmail: shareSendEmail,
-      });
-      toast.success(`Shared with ${res?.sharedCount || selectedEmpIds.length} recipient(s).`);
+      if (selectedEmpIds.length > 0 || selectedTeamIds.length > 0) {
+        const res = await shareStorageItems({
+          fileIds: shareTargets.fileIds,
+          folderIds: shareTargets.folderIds,
+          employeeIds: selectedEmpIds,
+          teamIds: selectedTeamIds,
+          permission: sharePermission,
+          expiresAt: shareExpiresAt ? new Date(shareExpiresAt).toISOString() : null,
+          sendEmail: shareSendEmail,
+        });
+        toast.success(`Shared with ${res?.sharedCount || selectedEmpIds.length} recipient(s).`);
+      }
+      if (generalAccess === 'anyone' && !linkData && shareTargets.fileIds.length === 1) {
+        await handleCreateLink();
+      }
       setShareOpen(false);
       clearSelection();
       fetchItems();
@@ -931,6 +1072,7 @@ export default function StorageWorkspace({
                             <button type="button" onClick={() => handleFileAccess(file, 'preview')} className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100" title="Preview"><Eye className="size-3.5" /></button>
                             <button type="button" onClick={() => handleFileAccess(file, 'download')} className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100" title="Download"><Download className="size-3.5" /></button>
                             <button type="button" onClick={() => openShareDialog([file.id], [], file.originalName)} className="rounded-lg p-1.5 text-[#16A34A] hover:bg-emerald-50" title="Share"><Share2 className="size-3.5" /></button>
+                            <button type="button" onClick={() => openManageAccess(file.id)} className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100" title="Manage Access"><Settings2 className="size-3.5" /></button>
                             <button type="button" onClick={() => { setPwTarget(file); setPwValue(''); setPwConfirm(''); }} className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50" title="Password Protection"><KeyRound className="size-3.5" /></button>
                             <button type="button" onClick={() => { setRenameTarget({ type: 'file', item: file }); setRenameValue(file.originalName); }} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" title="Rename"><Pencil className="size-3.5" /></button>
                             <button type="button" onClick={() => openMoveDialog([file.id], [])} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" title="Move"><FolderInput className="size-3.5" /></button>
@@ -1045,6 +1187,7 @@ export default function StorageWorkspace({
                             <button type="button" onClick={() => handleFileAccess(file, 'preview')} className="rounded p-1.5 text-slate-600 hover:bg-slate-100"><Eye className="size-4" /></button>
                             <button type="button" onClick={() => handleFileAccess(file, 'download')} className="rounded p-1.5 text-slate-600 hover:bg-slate-100"><Download className="size-4" /></button>
                             <button type="button" onClick={() => openShareDialog([file.id], [], file.originalName)} className="rounded p-1.5 text-[#16A34A] hover:bg-emerald-50"><Share2 className="size-4" /></button>
+                            <button type="button" onClick={() => openManageAccess(file.id)} className="rounded p-1.5 text-slate-600 hover:bg-slate-100" title="Manage Access"><Settings2 className="size-4" /></button>
                             <button type="button" onClick={() => { setPwTarget(file); setPwValue(''); setPwConfirm(''); }} className="rounded p-1.5 text-amber-600 hover:bg-amber-50"><KeyRound className="size-4" /></button>
                             <button type="button" onClick={() => setDeleteConfirm({ permanent: false, fileIds: [file.id], folderIds: [], label: file.originalName })} className="rounded p-1.5 text-rose-600 hover:bg-rose-50"><Trash2 className="size-4" /></button>
                           </div>
@@ -1309,49 +1452,55 @@ export default function StorageWorkspace({
         </DialogContent>
       </Dialog>
 
-      {/* Share With Employees Dialog */}
+      {/* Share Dialog */}
       <Dialog open={shareOpen} onOpenChange={(o) => !o && !sharing && setShareOpen(false)}>
-        <DialogContent className="max-h-[88vh] max-w-lg overflow-y-auto rounded-2xl bg-white p-6">
-          <DialogTitle className="text-base font-bold text-slate-900">Share Internally with Employees</DialogTitle>
+        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto rounded-2xl bg-white p-6">
+          <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <Share2 className="size-4" /> Share
+          </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
-            Sharing: <b>{shareTargets.label}</b>. No public links are created; access is restricted to selected employees.
+            Sharing: <b>{shareTargets.label}</b>
           </DialogDescription>
 
-          <div className="mt-3 space-y-3">
-            <Input
-              value={empSearch}
-              onChange={(e) => setEmpSearch(e.target.value)}
-              placeholder="Search employees by name, ID, email, or department..."
-              className="h-9 rounded-xl"
-            />
-            <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 p-2.5">
-              {filteredEmployees.map((emp) => {
-                const checked = selectedEmpIds.includes(emp.id);
-                const fullName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email;
-                return (
-                  <label key={emp.id} className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-emerald-50/50">
-                    <div>
-                      <span className="font-semibold text-slate-800">{fullName}</span>{' '}
-                      <span className="text-slate-500">({emp.employeeCode || `#${emp.id}`})</span>
-                      {emp.department?.name ? <span className="ml-1 text-slate-400">· {emp.department.name}</span> : null}
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) =>
-                        setSelectedEmpIds((prev) => (e.target.checked ? [...prev, emp.id] : prev.filter((x) => x !== emp.id)))
-                      }
-                      className="size-4 rounded accent-[#16A34A]"
-                    />
-                  </label>
-                );
-              })}
-              {filteredEmployees.length === 0 ? <p className="text-center text-xs text-slate-400">No employees found.</p> : null}
+          <div className="mt-3 space-y-4">
+            {/* People Section */}
+            <div>
+              <Label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">People</Label>
+              <Input
+                value={empSearch}
+                onChange={(e) => setEmpSearch(e.target.value)}
+                placeholder="Search employees by name, ID, email, or department..."
+                className="h-9 rounded-xl"
+              />
+              <div className="mt-2 max-h-36 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-2">
+                {filteredEmployees.map((emp) => {
+                  const checked = selectedEmpIds.includes(emp.id);
+                  const fullName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email;
+                  return (
+                    <label key={emp.id} className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-slate-50">
+                      <div>
+                        <span className="font-semibold text-slate-800">{fullName}</span>{' '}
+                        <span className="text-slate-500">({emp.employeeCode || `#${emp.id}`})</span>
+                        {emp.department?.name ? <span className="ml-1 text-slate-400">· {emp.department.name}</span> : null}
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setSelectedEmpIds((prev) => (e.target.checked ? [...prev, emp.id] : prev.filter((x) => x !== emp.id)))
+                        }
+                        className="size-4 rounded accent-slate-900"
+                      />
+                    </label>
+                  );
+                })}
+                {filteredEmployees.length === 0 ? <p className="text-center text-xs text-slate-400">No employees found.</p> : null}
+              </div>
             </div>
 
             {teams.length > 0 ? (
               <div>
-                <Label className="mb-1 block text-xs font-semibold text-slate-600">Or Share With Entire Team(s)</Label>
+                <Label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Teams</Label>
                 <div className="flex flex-wrap gap-2">
                   {teams.map((t) => {
                     const active = selectedTeamIds.includes(t.id);
@@ -1362,8 +1511,8 @@ export default function StorageWorkspace({
                         onClick={() =>
                           setSelectedTeamIds((prev) => (active ? prev.filter((x) => x !== t.id) : [...prev, t.id]))
                         }
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                          active ? 'border-[#16A34A] bg-emerald-50 text-[#15803D]' : 'border-slate-200 text-slate-600'
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                          active ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-600 hover:border-slate-300'
                         }`}
                       >
                         {t.name}
@@ -1382,8 +1531,8 @@ export default function StorageWorkspace({
                   onChange={(e) => setSharePermission(e.target.value)}
                   className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
                 >
-                  <option value="DOWNLOAD">View, Preview & Download</option>
-                  <option value="PREVIEW">View & Preview Only</option>
+                  <option value="DOWNLOAD">Viewer + Download</option>
+                  <option value="PREVIEW">Viewer (Preview Only)</option>
                   <option value="VIEW">View Metadata Only</option>
                 </select>
               </div>
@@ -1398,18 +1547,195 @@ export default function StorageWorkspace({
                 type="checkbox"
                 checked={shareSendEmail}
                 onChange={(e) => setShareSendEmail(e.target.checked)}
-                className="size-4 rounded accent-[#16A34A]"
+                className="size-4 rounded accent-slate-900"
               />
               Notify employees via Email &amp; Employee App push notification
             </label>
+
+            {/* General Access Section (file-only, single file) */}
+            {shareTargets.fileIds.length === 1 && shareTargets.folderIds.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <Label className="mb-2 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">General Access</Label>
+                <div className="flex items-center gap-2">
+                  <div className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${generalAccess === 'anyone' ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-500'}`}>
+                    {generalAccess === 'anyone' ? <Globe className="size-4" /> : <Lock className="size-4" />}
+                  </div>
+                  <select
+                    value={generalAccess}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setGeneralAccess(v);
+                      if (v === 'restricted' && linkData) handleRevokeLink();
+                    }}
+                    className="h-9 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
+                  >
+                    <option value="restricted">Restricted</option>
+                    <option value="anyone">Anyone with the link</option>
+                  </select>
+                </div>
+
+                {generalAccess === 'anyone' ? (
+                  <div className="mt-3 space-y-2.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <Label className="mb-0.5 block text-xs text-slate-500">Link Permission</Label>
+                        <select
+                          value={linkPermission}
+                          onChange={(e) => {
+                            setLinkPermission(e.target.value);
+                            if (linkData?.id) handleUpdateLink('permission', e.target.value);
+                          }}
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                        >
+                          <option value="DOWNLOAD">Viewer + Download</option>
+                          <option value="PREVIEW">Viewer (No Download)</option>
+                          <option value="VIEW">View Info Only</option>
+                        </select>
+                      </div>
+                      <div>
+                        <Label className="mb-0.5 block text-xs text-slate-500">Link Expiry</Label>
+                        <Input
+                          type="date"
+                          value={linkExpiresAt}
+                          onChange={(e) => {
+                            setLinkExpiresAt(e.target.value);
+                            if (linkData?.id) handleUpdateLink('expiresAt', e.target.value ? new Date(e.target.value).toISOString() : null);
+                          }}
+                          className="h-8 rounded-lg text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    {linkData ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                          <Link2 className="size-3.5 shrink-0 text-slate-400" />
+                          <span className="flex-1 truncate text-xs text-slate-600">{linkData.shareUrl || `${window.location.origin}/shared/file/${linkData.token}`}</span>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <Button type="button" onClick={handleCopyLink} className="h-7 flex-1 rounded-lg bg-slate-900 text-xs text-white hover:bg-slate-800">
+                            {linkCopied ? <><ClipboardCopy className="mr-1 size-3" /> Copied</> : <><Copy className="mr-1 size-3" /> Copy Link</>}
+                          </Button>
+                          <Button type="button" variant="outline" onClick={handleRegenerateLink} disabled={linkLoading} className="h-7 rounded-lg text-xs">
+                            <RefreshCw className={`mr-1 size-3 ${linkLoading ? 'animate-spin' : ''}`} /> Regenerate
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        onClick={handleCreateLink}
+                        disabled={linkLoading}
+                        className="h-8 w-full rounded-lg bg-slate-900 text-xs text-white hover:bg-slate-800"
+                      >
+                        {linkLoading ? 'Creating...' : 'Generate Share Link'}
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-1.5 text-xs text-slate-500">Only explicitly selected employees and teams can access this file.</p>
+                )}
+              </div>
+            ) : null}
           </div>
 
           <div className="mt-5 flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={sharing} onClick={() => setShareOpen(false)} className="rounded-xl">Cancel</Button>
-            <Button type="button" disabled={sharing} onClick={handleShareSubmit} className="rounded-xl bg-[#16A34A] text-white">
-              {sharing ? 'Sharing...' : 'Share Now'}
+            <Button type="button" disabled={sharing} onClick={handleShareSubmit} className="rounded-xl bg-slate-900 text-white hover:bg-slate-800">
+              {sharing ? 'Sharing...' : 'Done'}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Manage Access Dialog */}
+      <Dialog open={manageAccessOpen} onOpenChange={(o) => !o && setManageAccessOpen(false)}>
+        <DialogContent className="max-h-[88vh] max-w-lg overflow-y-auto rounded-2xl bg-white p-6">
+          <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <Settings2 className="size-4" /> Manage Access
+          </DialogTitle>
+          {manageAccessLoading ? (
+            <div className="py-10 text-center text-sm text-slate-500">Loading access details...</div>
+          ) : manageAccessData ? (
+            <div className="mt-3 space-y-4 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="font-semibold text-slate-900">{manageAccessData.file?.originalName}</div>
+                <div className="text-slate-500">{manageAccessData.file?.fileCategory} · {formatBytes(manageAccessData.file?.sizeBytes || 0)}</div>
+              </div>
+
+              {/* General Access */}
+              <div>
+                <Label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">General Access (Link Sharing)</Label>
+                {manageAccessData.generalAccess ? (
+                  <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Globe className="size-4 text-slate-600" />
+                        <span className="font-semibold text-slate-800">Anyone with the link</span>
+                      </div>
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                        manageAccessData.generalAccess.accessStatus === 'ACTIVE' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' :
+                        manageAccessData.generalAccess.accessStatus === 'EXPIRED' ? 'border-amber-200 bg-amber-50 text-amber-700' :
+                        'border-rose-200 bg-rose-50 text-rose-700'
+                      }`}>{manageAccessData.generalAccess.accessStatus}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-slate-600">
+                      <div><b>Permission:</b> {manageAccessData.generalAccess.permission}</div>
+                      <div><b>Views:</b> {manageAccessData.generalAccess.accessCount || 0}</div>
+                      <div><b>Created:</b> {formatDateTime(manageAccessData.generalAccess.createdAt)}</div>
+                      <div><b>By:</b> {manageAccessData.generalAccess.createdByName || 'Admin'}</div>
+                      {manageAccessData.generalAccess.expiresAt ? <div className="col-span-2"><b>Expires:</b> {formatDateTime(manageAccessData.generalAccess.expiresAt)}</div> : null}
+                      {manageAccessData.generalAccess.lastAccessedAt ? <div className="col-span-2"><b>Last Accessed:</b> {formatDateTime(manageAccessData.generalAccess.lastAccessedAt)}</div> : null}
+                    </div>
+                    {manageAccessData.generalAccess.accessStatus === 'ACTIVE' ? (
+                      <div className="flex gap-1.5 pt-1">
+                        <Button type="button" variant="outline" onClick={async () => { await revokeShareLink(manageAccessData.generalAccess.id); openManageAccess(manageAccessFileId); }} className="h-7 rounded-lg border-rose-200 text-xs text-rose-700 hover:bg-rose-50">
+                          <ShieldOff className="mr-1 size-3" /> Revoke Link
+                        </Button>
+                        <Button type="button" variant="outline" onClick={async () => { await regenerateShareLink(manageAccessData.generalAccess.id); openManageAccess(manageAccessFileId); }} className="h-7 rounded-lg text-xs">
+                          <RefreshCw className="mr-1 size-3" /> Regenerate
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-200 p-3 text-center text-slate-500">
+                    <Lock className="mx-auto mb-1 size-5 text-slate-300" />
+                    Restricted — no public link active
+                  </div>
+                )}
+              </div>
+
+              {/* Employee Access */}
+              <div>
+                <Label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  People with Access ({manageAccessData.employeeShares?.length || 0})
+                </Label>
+                {manageAccessData.employeeShares?.length > 0 ? (
+                  <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-2">
+                    {manageAccessData.employeeShares.map((s) => (
+                      <div key={s.id} className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-50">
+                        <div>
+                          <span className="font-semibold text-slate-800">{s.employeeName}</span>
+                          {s.employeeCode ? <span className="ml-1 text-slate-500">({s.employeeCode})</span> : null}
+                          <div className="text-slate-500">{s.permission} · {s.accessStatus}</div>
+                        </div>
+                        {s.accessStatus === 'ACTIVE' ? (
+                          <button type="button" onClick={() => handleRevokeEmployeeAccess(s.id)} className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50" title="Revoke">
+                            <X className="size-3.5" />
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">{s.accessStatus}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-center text-slate-500">No employees have been given direct access.</p>
+                )}
+              </div>
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
 

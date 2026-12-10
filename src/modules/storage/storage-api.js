@@ -107,3 +107,30 @@ export const listStorageTeams = () =>
     if (Array.isArray(d?.data)) return d.data;
     return [];
   });
+
+export const createShareLink = (fileId, { permission, expiresAt } = {}) =>
+  api.post('/storage/share-links', { fileId, permission, expiresAt }).then(unwrap);
+
+export const getShareLinkForFile = (fileId) =>
+  api.get(`/storage/share-links/file/${fileId}`).then(unwrap);
+
+export const updateShareLink = (linkId, payload) =>
+  api.patch(`/storage/share-links/${linkId}`, payload).then(unwrap);
+
+export const revokeShareLink = (linkId) =>
+  api.delete(`/storage/share-links/${linkId}`).then(unwrap);
+
+export const regenerateShareLink = (linkId) =>
+  api.post(`/storage/share-links/${linkId}/regenerate`).then(unwrap);
+
+export const getFileManageAccess = (fileId) =>
+  api.get(`/storage/files/${fileId}/manage-access`).then(unwrap);
+
+export const validatePublicShareToken = (token) =>
+  api.get(`/shared/file/${token}`).then(unwrap);
+
+export const fetchPublicShareBlob = (token, { mode = 'preview' } = {}) =>
+  api.get(`/shared/file/${token}/content`, {
+    params: { mode },
+    responseType: 'blob',
+  });

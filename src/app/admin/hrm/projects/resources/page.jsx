@@ -3,8 +3,10 @@
 import * as React from 'react';
 import {
   faExclamationTriangle,
+  faEye,
   faMagnifyingGlass,
   faPenToSquare,
+  faPeopleGroup,
   faPlus,
   faTrash,
   faUserPlus,
@@ -24,9 +26,13 @@ import {
 } from '@/components/common/Select';
 import { FormDrawer, DrawerFormField } from '@/components/common/drawers/FormDrawer';
 import { toast } from '@/hooks/use-toast';
-import { hrmError } from '@/modules/hrm/hrm-api';
+import { hrmError, loadTeams, removeTeam } from '@/modules/hrm/hrm-api';
 import { HrmNotice } from '@/modules/hrm/HrmNotice';
 import { hrmProjectsApi } from '@/modules/hrm/projects-api';
+import {
+  ProjectTeamDetailDrawer,
+  ProjectTeamFormDrawer,
+} from '@/modules/hrm/projects/ProjectTeamManagementDrawer';
 
 const PROJECT_ROLES = [
   'Project Manager',
@@ -50,6 +56,15 @@ export default function ProjectResourcesPage() {
   const [projects, setProjects] = React.useState([]);
   const [search, setSearch] = React.useState('');
   const [skillFilter, setSkillFilter] = React.useState('');
+  const [activeTab, setActiveTab] = React.useState('employees');
+  const [teams, setTeams] = React.useState([]);
+  const [teamSearch, setTeamSearch] = React.useState('');
+  const [teamStatusFilter, setTeamStatusFilter] = React.useState('ALL');
+  const [teamProjectFilter, setTeamProjectFilter] = React.useState('ALL');
+  const [teamFormOpen, setTeamFormOpen] = React.useState(false);
+  const [editingTeam, setEditingTeam] = React.useState(null);
+  const [teamDetailOpen, setTeamDetailOpen] = React.useState(false);
+  const [detailTeamId, setDetailTeamId] = React.useState(null);
 
   const [assignOpen, setAssignOpen] = React.useState(false);
   const [targetEmp, setTargetEmp] = React.useState(null);
@@ -76,15 +91,17 @@ export default function ProjectResourcesPage() {
     setLoading(true);
     setError('');
     try {
-      const [empRes, projRes] = await Promise.all([
+      const [empRes, projRes, teamRes] = await Promise.all([
         hrmProjectsApi.getAvailableEmployees({
           search: search.trim() || undefined,
           skill: skillFilter.trim() || undefined,
         }),
         hrmProjectsApi.listProjects({ limit: 50 }),
+        loadTeams({ limit: 100, status: 'ALL' }),
       ]);
       setEmployees(Array.isArray(empRes) ? empRes : []);
       setProjects(projRes?.items || []);
+      setTeams(Array.isArray(teamRes?.items) ? teamRes.items : []);
     } catch (err) {
       setError(hrmError(err));
     } finally {
@@ -209,22 +226,35 @@ export default function ProjectResourcesPage() {
         title="Project Resources"
         description="Search available employees by skills, designation, and current project allocation to prevent over-allocation."
         actions={
-          <Button
-            size="sm"
-            className="bg-slate-900 text-white hover:bg-slate-800"
-            onClick={() => {
-              setSkillForm({
-                employeeId: employees[0]?.id ? String(employees[0].id) : '',
-                skillName: '',
-                category: 'BACKEND',
-                proficiency: 'INTERMEDIATE',
-              });
-              setSkillOpen(true);
-            }}
-          >
-            <FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3.5 w-3.5" />
-            Add Employee Skill
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditingTeam(null);
+                setTeamFormOpen(true);
+              }}
+            >
+              <FontAwesomeIcon icon={faPeopleGroup} className="mr-1.5 h-3.5 w-3.5" />
+              Create Team
+            </Button>
+            <Button
+              size="sm"
+              className="bg-slate-900 text-white hover:bg-slate-800"
+              onClick={() => {
+                setSkillForm({
+                  employeeId: employees[0]?.id ? String(employees[0].id) : '',
+                  skillName: '',
+                  category: 'BACKEND',
+                  proficiency: 'INTERMEDIATE',
+                });
+                setSkillOpen(true);
+              }}
+            >
+              <FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3.5 w-3.5" />
+              Add Employee Skill
+            </Button>
+          </div>
         }
       />
 
@@ -248,26 +278,54 @@ export default function ProjectResourcesPage() {
         ))}
       </div>
 
-      {/* Filters */}
-      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2">
-        <div className="relative">
-          <FontAwesomeIcon icon={faMagnifyingGlass} className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search employee name, code, email..."
-            className="h-9 pl-8 text-xs"
-          />
-        </div>
-        <Input
-          value={skillFilter}
-          onChange={(e) => setSkillFilter(e.target.value)}
-          placeholder="Filter by skill / technology (e.g. Flutter, Node.js, React)..."
-          className="h-9 text-xs"
-        />
+      {/* Tabs */}
+      <div className="flex w-fit gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab('employees')}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            activeTab === 'employees'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Development Employees ({employees.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('teams')}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            activeTab === 'teams'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Teams ({teams.length})
+        </button>
       </div>
 
-      {/* Employee Table */}
+      {activeTab === 'employees' ? (
+        <>
+          {/* Filters */}
+          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2">
+            <div className="relative">
+              <FontAwesomeIcon icon={faMagnifyingGlass} className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search employee name, code, email..."
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
+            <Input
+              value={skillFilter}
+              onChange={(e) => setSkillFilter(e.target.value)}
+              placeholder="Filter by skill / technology (e.g. Flutter, Node.js, React)..."
+              className="h-9 text-xs"
+            />
+          </div>
+
+          {/* Employee Table */}
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50/80">
@@ -369,6 +427,187 @@ export default function ProjectResourcesPage() {
           </tbody>
         </table>
       </div>
+        </>
+      ) : (() => {
+        const filteredTeams = teams.filter((t) => {
+          if (teamStatusFilter === 'ACTIVE' && !t.isActive) return false;
+          if (teamStatusFilter === 'INACTIVE' && t.isActive) return false;
+          if (
+            teamProjectFilter !== 'ALL' &&
+            !(t.assignedProjects || []).some((p) => String(p.id) === teamProjectFilter)
+          ) {
+            return false;
+          }
+          const q = teamSearch.trim().toLowerCase();
+          if (!q) return true;
+          const nameMatch = String(t.name || '').toLowerCase().includes(q);
+          const leadMatch = String(t.leader?.name || '').toLowerCase().includes(q);
+          const memberMatch = (t.members || []).some((m) =>
+            String(m.employee?.name || '').toLowerCase().includes(q),
+          );
+          const projMatch = (t.assignedProjects || []).some((p) =>
+            String(p.name || '').toLowerCase().includes(q),
+          );
+          return nameMatch || leadMatch || memberMatch || projMatch;
+        });
+
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3">
+              <div className="relative">
+                <FontAwesomeIcon icon={faMagnifyingGlass} className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <Input
+                  value={teamSearch}
+                  onChange={(e) => setTeamSearch(e.target.value)}
+                  placeholder="Search team name, member, or project..."
+                  className="h-9 pl-8 text-xs"
+                />
+              </div>
+              <Select value={teamProjectFilter} onValueChange={setTeamProjectFilter}>
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="All Projects" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All Projects</SelectItem>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.name} ({p.code})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={teamStatusFilter} onValueChange={setTeamStatusFilter}>
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="All Statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All Statuses</SelectItem>
+                  <SelectItem value="ACTIVE">Active</SelectItem>
+                  <SelectItem value="INACTIVE">Inactive</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50/80">
+                  <tr>
+                    <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Team Name</th>
+                    <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Team Lead</th>
+                    <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total Employees</th>
+                    <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Team Members</th>
+                    <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Assigned Projects</th>
+                    <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</th>
+                    <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loading ? (
+                    <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">Loading teams...</td></tr>
+                  ) : filteredTeams.length === 0 ? (
+                    <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">No teams match your filters.</td></tr>
+                  ) : (
+                    filteredTeams.map((t) => (
+                      <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDetailTeamId(t.id);
+                              setTeamDetailOpen(true);
+                            }}
+                            className="text-left font-semibold text-slate-900 hover:text-emerald-700"
+                          >
+                            {t.name}
+                          </button>
+                          {t.cleanDescription && (
+                            <div className="text-[11px] text-slate-500 line-clamp-1">{t.cleanDescription}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">{t.leader?.name || 'Unassigned'}</td>
+                        <td className="px-4 py-3 font-semibold text-slate-800">{t.memberCount ?? t.members?.length ?? 0}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {(t.members || []).slice(0, 3).map((m) => (
+                              <span key={m.id} className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                                {m.employee?.name || `Emp #${m.employeeId}`}
+                              </span>
+                            ))}
+                            {(t.members || []).length > 3 && (
+                              <span className="text-[10px] text-slate-400">+{t.members.length - 3}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {(t.assignedProjects || []).length === 0 ? (
+                              <span className="text-slate-400">—</span>
+                            ) : (
+                              t.assignedProjects.map((p) => (
+                                <span key={p.id} className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                                  {p.name}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${t.isActive ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>
+                            {t.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDetailTeamId(t.id);
+                                setTeamDetailOpen(true);
+                              }}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                              title="View team details"
+                            >
+                              <FontAwesomeIcon icon={faEye} className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingTeam(t);
+                                setTeamFormOpen(true);
+                              }}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                              title="Edit team"
+                            >
+                              <FontAwesomeIcon icon={faPenToSquare} className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Deactivate team "${t.name}"? Existing project task history will be preserved.`)) return;
+                                try {
+                                  await removeTeam(t.id, false);
+                                  toast({ title: 'Team deactivated' });
+                                  await loadAll();
+                                } catch (err) {
+                                  toast({ title: 'Failed', description: hrmError(err), variant: 'destructive' });
+                                }
+                              }}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              title="Deactivate team"
+                            >
+                              <FontAwesomeIcon icon={faTrash} className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
 
       <FormDrawer
         open={assignOpen}
@@ -483,6 +722,27 @@ export default function ProjectResourcesPage() {
           </DrawerFormField>
         </div>
       </FormDrawer>
+
+      <ProjectTeamFormDrawer
+        open={teamFormOpen}
+        onOpenChange={setTeamFormOpen}
+        editingTeam={editingTeam}
+        employees={employees}
+        onSaved={loadAll}
+      />
+
+      <ProjectTeamDetailDrawer
+        open={teamDetailOpen}
+        onOpenChange={setTeamDetailOpen}
+        teamId={detailTeamId}
+        employees={employees}
+        projects={projects}
+        onEditTeam={(t) => {
+          setEditingTeam(t);
+          setTeamFormOpen(true);
+        }}
+        onUpdated={loadAll}
+      />
     </div>
   );
 }
