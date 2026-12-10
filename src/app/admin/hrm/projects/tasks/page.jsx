@@ -31,6 +31,7 @@ const TASK_STATUSES = [
   'TODO',
   'ASSIGNED',
   'IN_PROGRESS',
+  'IN_REVIEW',
   'CODE_REVIEW',
   'TESTING',
   'BLOCKED',
@@ -73,6 +74,7 @@ export default function DeveloperTasksPage() {
 
   const [projectFilter, setProjectFilter] = React.useState('ALL');
   const [statusFilter, setStatusFilter] = React.useState('ALL');
+  const [searchFilter, setSearchFilter] = React.useState('');
 
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -101,6 +103,7 @@ export default function DeveloperTasksPage() {
       const params = { limit: 100 };
       if (projectFilter !== 'ALL') params.projectId = Number(projectFilter);
       if (statusFilter !== 'ALL') params.status = statusFilter;
+      if (searchFilter.trim()) params.search = searchFilter.trim();
 
       const [tRes, pRes, eRes, techRes] = await Promise.all([
         hrmProjectsApi.listTasks(params),
@@ -117,7 +120,7 @@ export default function DeveloperTasksPage() {
     } finally {
       setLoading(false);
     }
-  }, [projectFilter, statusFilter]);
+  }, [projectFilter, statusFilter, searchFilter]);
 
   React.useEffect(() => {
     loadAll();
@@ -243,7 +246,13 @@ export default function DeveloperTasksPage() {
 
       <HrmNotice error={error} onRetry={loadAll} />
 
-      <div className="flex flex-wrap gap-3 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
+        <Input
+          value={searchFilter}
+          onChange={(e) => setSearchFilter(e.target.value)}
+          placeholder="Search tasks by title or description..."
+          className="h-9 w-64 text-xs"
+        />
         <Select value={projectFilter} onValueChange={setProjectFilter}>
           <SelectTrigger className="h-9 w-56 text-xs"><SelectValue placeholder="All Projects" /></SelectTrigger>
           <SelectContent>
@@ -283,7 +292,18 @@ export default function DeveloperTasksPage() {
                 tasks.map((t) => (
                   <tr key={t.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{t.title}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-slate-900">{t.title}</span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            t.source === 'DEV_APP'
+                              ? 'bg-indigo-50 text-indigo-700'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {t.source === 'DEV_APP' ? 'Dev App' : 'Admin'}
+                        </span>
+                      </div>
                       <div className="text-[11px] text-slate-500">{t.project?.name} ({t.project?.code})</div>
                     </td>
                     <td className="px-4 py-3">
@@ -332,7 +352,18 @@ export default function DeveloperTasksPage() {
                       onClick={() => openTaskDetail(t)}
                       className="cursor-pointer rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-sm hover:border-emerald-300"
                     >
-                      <div className="font-semibold text-slate-900">{t.title}</div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold text-slate-900">{t.title}</span>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            t.source === 'DEV_APP'
+                              ? 'bg-indigo-50 text-indigo-700'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {t.source === 'DEV_APP' ? 'Dev App' : 'Admin'}
+                        </span>
+                      </div>
                       <div className="mt-1 text-[11px] text-slate-500">{t.project?.code} · {t.technology?.name || t.taskType}</div>
                       <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
                         <span>{t.assignedEmployee ? `${t.assignedEmployee.firstName}` : 'Unassigned'}</span>
@@ -431,12 +462,60 @@ export default function DeveloperTasksPage() {
                 </Select>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500">Logged / Estimated</div>
-                <div className="font-semibold text-slate-900">
-                  {selectedTask.actualHours || 0}h / {selectedTask.estimatedHours ?? '—'}h
+                <div className="text-[11px] text-slate-500">Assigned Developer</div>
+                <Select
+                  value={selectedTask.assignedEmployeeId ? String(selectedTask.assignedEmployeeId) : 'NONE'}
+                  onValueChange={async (v) => {
+                    try {
+                      const updated = await hrmProjectsApi.updateTask(selectedTask.id, {
+                        assignedEmployeeId: v === 'NONE' ? null : Number(v),
+                      });
+                      setSelectedTask(updated);
+                      toast({ title: 'Task assignee updated' });
+                      await loadAll();
+                    } catch (err) {
+                      toast({ title: 'Update failed', description: hrmError(err), variant: 'destructive' });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="mt-1 h-8 w-48 text-xs"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">Unassigned</SelectItem>
+                    {employees.map((e) => <SelectItem key={e.id} value={String(e.id)}>{e.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Source · Logged / Est.</div>
+                <div className="mt-1 font-semibold text-slate-900">
+                  {selectedTask.source === 'DEV_APP' ? 'Development App' : 'Admin Panel'} · {selectedTask.actualHours || 0}h / {selectedTask.estimatedHours ?? '—'}h
                 </div>
               </div>
             </div>
+
+            {Array.isArray(selectedTask.assignmentHistory) && selectedTask.assignmentHistory.length > 0 && (
+              <div className="rounded-lg border border-slate-200 p-3">
+                <div className="mb-2 font-semibold text-slate-800">
+                  Assignment & Transfer History ({selectedTask.assignmentHistory.length})
+                </div>
+                <div className="max-h-40 space-y-2 overflow-y-auto">
+                  {selectedTask.assignmentHistory.map((h) => (
+                    <div key={h.id} className="rounded bg-slate-50 p-2 text-[11px]">
+                      <div className="flex items-center justify-between font-semibold text-slate-800">
+                        <span>{h.action || 'TRANSFERRED'}</span>
+                        <span className="text-slate-500">{h.createdAt ? new Date(h.createdAt).toLocaleString('en-IN') : ''}</span>
+                      </div>
+                      <div className="text-slate-700">
+                        {h.previousAssignee ? `${h.previousAssignee.firstName} ${h.previousAssignee.lastName}` : 'Unassigned'} →{' '}
+                        {h.newAssignee ? `${h.newAssignee.firstName} ${h.newAssignee.lastName}` : 'Unassigned'}
+                        {h.transferredBy ? ` (by ${h.transferredBy.firstName} ${h.transferredBy.lastName})` : ''}
+                      </div>
+                      {h.reason && <div className="text-slate-500">Reason: {h.reason}</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {selectedTask.description && (
               <div className="rounded-lg border border-slate-200 p-3 text-slate-700">
