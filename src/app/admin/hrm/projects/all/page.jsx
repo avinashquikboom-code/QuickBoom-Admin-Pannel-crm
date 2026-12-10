@@ -144,6 +144,8 @@ export default function AllProjectsPage() {
     newEndDate: '',
     reason: '',
   });
+  const [projectIssues, setProjectIssues] = React.useState([]);
+  const [issuesLoading, setIssuesLoading] = React.useState(false);
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
@@ -237,6 +239,18 @@ export default function AllProjectsPage() {
     }
   }, [expFilter]);
 
+  const loadProjectIssues = React.useCallback(async (projectId) => {
+    setIssuesLoading(true);
+    try {
+      const res = await hrmProjectsApi.listIssues({ projectId, limit: 50 });
+      setProjectIssues(res?.items || (Array.isArray(res) ? res : []));
+    } catch {
+      setProjectIssues([]);
+    } finally {
+      setIssuesLoading(false);
+    }
+  }, []);
+
   const openDetail = async (p) => {
     setSelectedProject(p);
     setDetailTab('overview');
@@ -245,6 +259,7 @@ export default function AllProjectsPage() {
       const [full] = await Promise.all([
         hrmProjectsApi.getProject(p.id),
         loadProjectFinancials(p.id),
+        loadProjectIssues(p.id),
       ]);
       setSelectedProject(full);
     } catch {
@@ -635,6 +650,7 @@ export default function AllProjectsPage() {
                 { id: 'tech', label: `Tech Stack (${selectedProject.technologies?.length || 0})` },
                 { id: 'resources', label: `Resources (${selectedProject.assignments?.length || 0})` },
                 { id: 'docs', label: `Documents (${selectedProject.documents?.length || 0})` },
+                { id: 'issues', label: `Issues & Bugs (${projectIssues.length})` },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -1157,6 +1173,71 @@ export default function AllProjectsPage() {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {detailTab === 'issues' && (
+              <div className="space-y-3">
+                {issuesLoading ? (
+                  <div className="py-8 text-center text-xs text-slate-500">Loading project issues...</div>
+                ) : projectIssues.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-500">
+                    No issues or bugs reported for this project yet.
+                  </div>
+                ) : (
+                  projectIssues.map((issue) => (
+                    <div key={issue.id} className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                              {issue.issueKey || `ISS-${issue.id}`}
+                            </span>
+                            <span className="font-semibold text-slate-900">{issue.title}</span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-slate-500">
+                            <span>Type: {String(issue.issueType || 'BUG').replace(/_/g, ' ')}</span>
+                            <span>·</span>
+                            <span>Severity: {issue.severity || 'MEDIUM'}</span>
+                            <span>·</span>
+                            <span>Priority: {issue.priority || 'MEDIUM'}</span>
+                          </div>
+                        </div>
+                        <Select
+                          value={issue.status || 'OPEN'}
+                          onValueChange={async (val) => {
+                            try {
+                              await hrmProjectsApi.updateIssue(issue.id, { status: val });
+                              toast({ title: `Issue marked ${val.replace(/_/g, ' ')}` });
+                              await loadProjectIssues(selectedProject.id);
+                            } catch (err) {
+                              toast({ title: 'Update failed', description: hrmError(err), variant: 'destructive' });
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="h-7 w-40 text-[11px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {['OPEN', 'IN_PROGRESS', 'FIXED', 'READY_FOR_TESTING', 'REOPENED', 'CLOSED'].map((s) => (
+                              <SelectItem key={s} value={s}>{s.replace(/_/g, ' ')}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {issue.description && (
+                        <p className="text-[11px] text-slate-600 line-clamp-2">{issue.description}</p>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-400">
+                        <span>
+                          Reported by {issue.reportedBy?.firstName ? `${issue.reportedBy.firstName} ${issue.reportedBy.lastName || ''}`.trim() : 'Developer'}
+                          {issue.assignedTo?.firstName ? ` · Assigned to ${issue.assignedTo.firstName} ${issue.assignedTo.lastName || ''}`.trim() : ''}
+                        </span>
+                        <span>{formatDate(issue.createdAt)}</span>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             )}
           </div>

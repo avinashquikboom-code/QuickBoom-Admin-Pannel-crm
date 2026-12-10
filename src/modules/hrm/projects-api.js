@@ -188,4 +188,24 @@ export const hrmProjectsApi = {
     const res = await api.delete(`${BASE}/documents/${docId}`);
     return res.data;
   },
+
+  listIssues: async (params = {}) => {
+    const res = await api.get(`${BASE}/issues`, { params });
+    return res.data;
+  },
+
+  getIssue: async (issueId) => {
+    const res = await api.get(`${BASE}/issues/${issueId}`);
+    return res.data;
+  },
+
+  updateIssue: async (issueId, payload) => {
+    const res = await api.patch(`${BASE}/issues/${issueId}`, payload);
+    return res.data;
+  },
+
+  addIssueComment: async (issueId, payload) => {
+    const res = await api.post(`${BASE}/issues/${issueId}/comments`, payload);
+    return res.data;
+  },
 };
