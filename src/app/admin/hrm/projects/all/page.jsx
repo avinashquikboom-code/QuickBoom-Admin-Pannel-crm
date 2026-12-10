@@ -146,6 +146,34 @@ export default function AllProjectsPage() {
   });
   const [projectIssues, setProjectIssues] = React.useState([]);
   const [issuesLoading, setIssuesLoading] = React.useState(false);
+  const [projectTasks, setProjectTasks] = React.useState([]);
+  const [tasksLoading, setTasksLoading] = React.useState(false);
+  const [taskFilter, setTaskFilter] = React.useState({
+    search: '',
+    status: 'ALL',
+    priority: 'ALL',
+    employeeId: 'ALL',
+    sortBy: 'dueDate',
+    page: 1,
+  });
+  const [taskFormOpen, setTaskFormOpen] = React.useState(false);
+  const [projectTaskForm, setProjectTaskForm] = React.useState({
+    title: '',
+    description: '',
+    assignedEmployeeId: '',
+    priority: 'MEDIUM',
+    taskType: 'BACKEND_DEVELOPMENT',
+    startDate: toInputDate(new Date()),
+    dueDate: '',
+    estimatedHours: '',
+  });
+  const [projectAssignmentHistory, setProjectAssignmentHistory] = React.useState([]);
+  const [showAssignmentHistory, setShowAssignmentHistory] = React.useState(false);
+  const [editingMemberId, setEditingMemberId] = React.useState(null);
+  const [memberEditForm, setMemberEditForm] = React.useState({
+    roleName: '',
+    allocationPercent: '50',
+  });
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
@@ -174,8 +202,33 @@ export default function AllProjectsPage() {
     loadAll();
   }, [loadAll]);
 
+  const loadProjectTasks = React.useCallback(async (projectId) => {
+    setTasksLoading(true);
+    try {
+      const res = await hrmProjectsApi.listTasks({ projectId, limit: 100 });
+      setProjectTasks(res?.items || (Array.isArray(res) ? res : []));
+    } catch {
+      setProjectTasks([]);
+    } finally {
+      setTasksLoading(false);
+    }
+  }, []);
+
+  const loadProjectAssignmentHistory = React.useCallback(async (projectId) => {
+    try {
+      const res = await hrmProjectsApi.listProjectAssignments(projectId, true);
+      setProjectAssignmentHistory(Array.isArray(res) ? res : []);
+    } catch {
+      setProjectAssignmentHistory([]);
+    }
+  }, []);
+
   const refreshSelected = async (projectId) => {
-    const full = await hrmProjectsApi.getProject(projectId);
+    const [full] = await Promise.all([
+      hrmProjectsApi.getProject(projectId),
+      loadProjectTasks(projectId),
+      loadProjectAssignmentHistory(projectId),
+    ]);
     setSelectedProject(full);
     await loadAll();
   };
@@ -254,12 +307,17 @@ export default function AllProjectsPage() {
   const openDetail = async (p) => {
     setSelectedProject(p);
     setDetailTab('overview');
+    setTaskFormOpen(false);
+    setEditingMemberId(null);
+    setShowAssignmentHistory(false);
     setDetailOpen(true);
     try {
       const [full] = await Promise.all([
         hrmProjectsApi.getProject(p.id),
         loadProjectFinancials(p.id),
         loadProjectIssues(p.id),
+        loadProjectTasks(p.id),
+        loadProjectAssignmentHistory(p.id),
       ]);
       setSelectedProject(full);
     } catch {
@@ -644,13 +702,16 @@ export default function AllProjectsPage() {
           <div className="space-y-4 text-xs">
             <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
               {[
-                { id: 'overview', label: 'Financial Overview' },
-                { id: 'expenses', label: 'Expenses & Allocations' },
-                { id: 'deadlines', label: 'Deadlines & History' },
-                { id: 'tech', label: `Tech Stack (${selectedProject.technologies?.length || 0})` },
-                { id: 'resources', label: `Resources (${selectedProject.assignments?.length || 0})` },
-                { id: 'docs', label: `Documents (${selectedProject.documents?.length || 0})` },
+                { id: 'overview', label: 'Overview' },
+                { id: 'team', label: `Team Members (${selectedProject.assignments?.length || 0})` },
+                { id: 'tasks', label: `Tasks (${projectTasks.length})` },
                 { id: 'issues', label: `Issues & Bugs (${projectIssues.length})` },
+                { id: 'resources', label: `Resources (${selectedProject.resourceRequirements?.length || 0})` },
+                { id: 'timeline', label: `Timeline (${selectedProject.milestones?.length || 0})` },
+                { id: 'expenses', label: 'Expenses' },
+                { id: 'docs', label: `Documents (${selectedProject.documents?.length || 0})` },
+                { id: 'activity', label: `Activity (${selectedProject.auditLogs?.length || 0})` },
+                { id: 'reports', label: 'Reports' },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -664,6 +725,531 @@ export default function AllProjectsPage() {
                 </button>
               ))}
             </div>
+
+            {detailTab === 'team' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-slate-900">Project Team Members</div>
+                    <div className="text-[11px] text-slate-500">
+                      Only active Development Department employees assigned to this project can receive project tasks.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowAssignmentHistory((v) => !v)}
+                    >
+                      {showAssignmentHistory ? 'Show Active Only' : `View History (${projectAssignmentHistory.length})`}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setDetailTab('resources')}
+                    >
+                      + Assign Employee
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+                      <tr>
+                        <th className="px-3 py-2.5">Employee</th>
+                        <th className="px-3 py-2.5">Department & Designation</th>
+                        <th className="px-3 py-2.5">Project Role</th>
+                        <th className="px-3 py-2.5">Allocation</th>
+                        <th className="px-3 py-2.5">Dates</th>
+                        <th className="px-3 py-2.5">Status</th>
+                        <th className="px-3 py-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(showAssignmentHistory ? projectAssignmentHistory : selectedProject.assignments || []).length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                            No team members assigned to this project yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        (showAssignmentHistory ? projectAssignmentHistory : selectedProject.assignments || []).map((a) => (
+                          <tr key={a.id} className="hover:bg-slate-50/60">
+                            <td className="px-3 py-2.5">
+                              <div className="font-semibold text-slate-900">
+                                {a.employee?.firstName} {a.employee?.lastName}
+                              </div>
+                              <div className="text-[11px] text-slate-500">{a.employee?.employeeCode || `EMP-${a.employeeId}`}</div>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="text-slate-800">{a.employee?.designation?.name || '—'}</div>
+                              <div className="text-[11px] text-slate-500">{a.employee?.department?.name || 'Development'}</div>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              {editingMemberId === a.id ? (
+                                <Input
+                                  value={memberEditForm.roleName}
+                                  onChange={(e) => setMemberEditForm((p) => ({ ...p, roleName: e.target.value }))}
+                                  className="h-7 w-36 text-xs"
+                                />
+                              ) : (
+                                <span className="font-medium text-slate-800">{a.roleName}</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              {editingMemberId === a.id ? (
+                                <Input
+                                  type="number"
+                                  min="5"
+                                  max="100"
+                                  value={memberEditForm.allocationPercent}
+                                  onChange={(e) => setMemberEditForm((p) => ({ ...p, allocationPercent: e.target.value }))}
+                                  className="h-7 w-20 text-xs"
+                                />
+                              ) : (
+                                <span className="font-semibold text-emerald-700">{a.allocationPercent}%</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-[11px] text-slate-600">
+                              <div>Start: {formatDate(a.startDate)}</div>
+                              <div>End: {a.endDate ? formatDate(a.endDate) : 'Ongoing'}</div>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${a.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                                {a.isActive ? 'ACTIVE' : 'REMOVED'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-right space-x-1">
+                              {a.isActive && (
+                                editingMemberId === a.id ? (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      className="h-7 px-2 text-[11px]"
+                                      onClick={async () => {
+                                        try {
+                                          await hrmProjectsApi.updateAssignment(a.id, {
+                                            roleName: memberEditForm.roleName.trim(),
+                                            allocationPercent: Number(memberEditForm.allocationPercent),
+                                          });
+                                          toast({ title: 'Team member updated' });
+                                          setEditingMemberId(null);
+                                          await refreshSelected(selectedProject.id);
+                                        } catch (err) {
+                                          toast({ title: 'Update failed', description: hrmError(err), variant: 'destructive' });
+                                        }
+                                      }}
+                                    >
+                                      Save
+                                    </Button>
+                                    <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setEditingMemberId(null)}>
+                                      Cancel
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 px-2 text-[11px]"
+                                      onClick={() => {
+                                        setEditingMemberId(a.id);
+                                        setMemberEditForm({
+                                          roleName: a.roleName || 'Developer',
+                                          allocationPercent: String(a.allocationPercent || 50),
+                                        });
+                                      }}
+                                    >
+                                      Edit
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 px-2 text-[11px] text-rose-600"
+                                      onClick={async () => {
+                                        if (!window.confirm(`Remove ${a.employee?.firstName || 'employee'} from ${selectedProject.name}? History will be preserved.`)) return;
+                                        await hrmProjectsApi.removeAssignment(a.id);
+                                        toast({ title: 'Employee removed from project' });
+                                        await refreshSelected(selectedProject.id);
+                                      }}
+                                    >
+                                      Remove
+                                    </Button>
+                                  </>
+                                )
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {detailTab === 'tasks' && (() => {
+              const now = Date.now();
+              const stats = {
+                total: projectTasks.length,
+                todo: projectTasks.filter((t) => t.status === 'TODO' || t.status === 'ASSIGNED').length,
+                inProgress: projectTasks.filter((t) => t.status === 'IN_PROGRESS').length,
+                inReview: projectTasks.filter((t) => t.status === 'IN_REVIEW' || t.status === 'CODE_REVIEW').length,
+                testing: projectTasks.filter((t) => t.status === 'TESTING').length,
+                completed: projectTasks.filter((t) => t.status === 'COMPLETED').length,
+                blocked: projectTasks.filter((t) => t.status === 'BLOCKED').length,
+                overdue: projectTasks.filter((t) => t.dueDate && t.status !== 'COMPLETED' && new Date(t.dueDate).getTime() < now).length,
+              };
+              const assignedMembers = (selectedProject.assignments || []).filter((a) => a.isActive && a.employee);
+              const filteredTasks = projectTasks
+                .filter((t) => {
+                  if (taskFilter.status !== 'ALL' && t.status !== taskFilter.status) return false;
+                  if (taskFilter.priority !== 'ALL' && t.priority !== taskFilter.priority) return false;
+                  if (taskFilter.employeeId !== 'ALL' && String(t.assignedEmployeeId || '') !== taskFilter.employeeId) return false;
+                  if (taskFilter.search.trim()) {
+                    const q = taskFilter.search.trim().toLowerCase();
+                    if (!String(t.title || '').toLowerCase().includes(q) && !String(t.description || '').toLowerCase().includes(q)) return false;
+                  }
+                  return true;
+                })
+                .sort((a, b) => {
+                  if (taskFilter.sortBy === 'createdAt') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+                  if (taskFilter.sortBy === 'priority') {
+                    const rank = { CRITICAL: 4, URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+                    return (rank[b.priority] || 0) - (rank[a.priority] || 0);
+                  }
+                  return (a.dueDate ? new Date(a.dueDate).getTime() : Infinity) - (b.dueDate ? new Date(b.dueDate).getTime() : Infinity);
+                });
+              const pageSize = 8;
+              const totalPages = Math.max(1, Math.ceil(filteredTasks.length / pageSize));
+              const currentPage = Math.min(taskFilter.page, totalPages);
+              const pagedTasks = filteredTasks.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+                    {[
+                      ['Total', stats.total],
+                      ['To Do', stats.todo],
+                      ['In Progress', stats.inProgress],
+                      ['In Review', stats.inReview],
+                      ['Testing', stats.testing],
+                      ['Completed', stats.completed],
+                      ['Blocked', stats.blocked],
+                      ['Overdue', stats.overdue],
+                    ].map(([label, val]) => (
+                      <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-center">
+                        <div className="text-[10px] font-medium text-slate-500">{label}</div>
+                        <div className="text-sm font-bold text-slate-900">{val}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        value={taskFilter.search}
+                        onChange={(e) => setTaskFilter((p) => ({ ...p, search: e.target.value, page: 1 }))}
+                        placeholder="Search project tasks..."
+                        className="h-8 w-44 text-xs"
+                      />
+                      <Select value={taskFilter.status} onValueChange={(v) => setTaskFilter((p) => ({ ...p, status: v, page: 1 }))}>
+                        <SelectTrigger className="h-8 w-36 text-xs"><SelectValue placeholder="Status" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ALL">All Statuses</SelectItem>
+                          {['TODO', 'ASSIGNED', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'COMPLETED', 'BLOCKED'].map((s) => (
+                            <SelectItem key={s} value={s}>{s.replace(/_/g, ' ')}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Select value={taskFilter.priority} onValueChange={(v) => setTaskFilter((p) => ({ ...p, priority: v, page: 1 }))}>
+                        <SelectTrigger className="h-8 w-32 text-xs"><SelectValue placeholder="Priority" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ALL">All Priorities</SelectItem>
+                          {['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((pr) => (
+                            <SelectItem key={pr} value={pr}>{pr}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Select value={taskFilter.employeeId} onValueChange={(v) => setTaskFilter((p) => ({ ...p, employeeId: v, page: 1 }))}>
+                        <SelectTrigger className="h-8 w-40 text-xs"><SelectValue placeholder="All Members" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ALL">All Members</SelectItem>
+                          {assignedMembers.map((a) => (
+                            <SelectItem key={a.employeeId} value={String(a.employeeId)}>
+                              {a.employee.firstName} {a.employee.lastName}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Select value={taskFilter.sortBy} onValueChange={(v) => setTaskFilter((p) => ({ ...p, sortBy: v }))}>
+                        <SelectTrigger className="h-8 w-32 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="dueDate">Sort: Due Date</SelectItem>
+                          <SelectItem value="priority">Sort: Priority</SelectItem>
+                          <SelectItem value="createdAt">Sort: Newest</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="bg-emerald-600 text-white hover:bg-emerald-700"
+                      onClick={() => setTaskFormOpen((v) => !v)}
+                    >
+                      {taskFormOpen ? 'Cancel' : '+ Create Task'}
+                    </Button>
+                  </div>
+
+                  {taskFormOpen && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-3">
+                      <div className="font-semibold text-slate-900">
+                        Create Task for {selectedProject.name} ({selectedProject.code})
+                      </div>
+                      {assignedMembers.length === 0 && (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                          No employees are assigned to this project yet. Assign an employee in Team Members / Resources first to assign tasks.
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <Input
+                          value={projectTaskForm.title}
+                          onChange={(e) => setProjectTaskForm((p) => ({ ...p, title: e.target.value }))}
+                          placeholder="Task title *"
+                          className="h-8 text-xs"
+                        />
+                        <Select
+                          value={projectTaskForm.assignedEmployeeId || 'NONE'}
+                          onValueChange={(v) => setProjectTaskForm((p) => ({ ...p, assignedEmployeeId: v === 'NONE' ? '' : v }))}
+                        >
+                          <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Assign to project member" /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="NONE">Unassigned</SelectItem>
+                            {assignedMembers.map((a) => (
+                              <SelectItem key={a.employeeId} value={String(a.employeeId)}>
+                                {a.employee.firstName} {a.employee.lastName} ({a.roleName})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Input
+                        value={projectTaskForm.description}
+                        onChange={(e) => setProjectTaskForm((p) => ({ ...p, description: e.target.value }))}
+                        placeholder="Task description..."
+                        className="h-8 text-xs"
+                      />
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                        <Select value={projectTaskForm.priority} onValueChange={(v) => setProjectTaskForm((p) => ({ ...p, priority: v }))}>
+                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((pr) => <SelectItem key={pr} value={pr}>{pr}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                        <Select value={projectTaskForm.taskType} onValueChange={(v) => setProjectTaskForm((p) => ({ ...p, taskType: v }))}>
+                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {['BACKEND_DEVELOPMENT', 'FRONTEND_DEVELOPMENT', 'MOBILE_DEVELOPMENT', 'UI_UX', 'QA_TESTING', 'DEVOPS', 'BUG_FIX', 'RESEARCH'].map((tt) => (
+                              <SelectItem key={tt} value={tt}>{tt.replace(/_/g, ' ')}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Input type="date" value={projectTaskForm.startDate} onChange={(e) => setProjectTaskForm((p) => ({ ...p, startDate: e.target.value }))} className="h-8 text-xs" />
+                        <Input type="date" value={projectTaskForm.dueDate} onChange={(e) => setProjectTaskForm((p) => ({ ...p, dueDate: e.target.value }))} className="h-8 text-xs" />
+                        <Input type="number" step="0.5" min="0" value={projectTaskForm.estimatedHours} onChange={(e) => setProjectTaskForm((p) => ({ ...p, estimatedHours: e.target.value }))} placeholder="Est. hrs" className="h-8 text-xs" />
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={async () => {
+                          if (!projectTaskForm.title.trim()) {
+                            toast({ title: 'Task title is required', variant: 'destructive' });
+                            return;
+                          }
+                          try {
+                            await hrmProjectsApi.createTask({
+                              projectId: selectedProject.id,
+                              title: projectTaskForm.title.trim(),
+                              description: projectTaskForm.description.trim() || undefined,
+                              assignedEmployeeId: projectTaskForm.assignedEmployeeId ? Number(projectTaskForm.assignedEmployeeId) : undefined,
+                              priority: projectTaskForm.priority,
+                              taskType: projectTaskForm.taskType,
+                              startDate: projectTaskForm.startDate || undefined,
+                              dueDate: projectTaskForm.dueDate || undefined,
+                              estimatedHours: projectTaskForm.estimatedHours ? Number(projectTaskForm.estimatedHours) : undefined,
+                              requireProjectMembership: true,
+                            });
+                            toast({ title: 'Project task created & synced' });
+                            setProjectTaskForm({
+                              title: '',
+                              description: '',
+                              assignedEmployeeId: '',
+                              priority: 'MEDIUM',
+                              taskType: 'BACKEND_DEVELOPMENT',
+                              startDate: toInputDate(new Date()),
+                              dueDate: '',
+                              estimatedHours: '',
+                            });
+                            setTaskFormOpen(false);
+                            await refreshSelected(selectedProject.id);
+                          } catch (err) {
+                            toast({ title: 'Failed to create task', description: hrmError(err), variant: 'destructive' });
+                          }
+                        }}
+                      >
+                        Save Project Task
+                      </Button>
+                    </div>
+                  )}
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+                        <tr>
+                          <th className="px-3 py-2">ID & Task</th>
+                          <th className="px-3 py-2">Assigned To</th>
+                          <th className="px-3 py-2">Priority</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Dates</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {tasksLoading ? (
+                          <tr><td colSpan={5} className="px-3 py-8 text-center text-slate-500">Loading project tasks...</td></tr>
+                        ) : pagedTasks.length === 0 ? (
+                          <tr><td colSpan={5} className="px-3 py-8 text-center text-slate-500">No tasks match your filters for this project.</td></tr>
+                        ) : (
+                          pagedTasks.map((t) => (
+                            <tr key={t.id} className="hover:bg-slate-50/60">
+                              <td className="px-3 py-2">
+                                <div className="font-semibold text-slate-900">#{t.id} · {t.title}</div>
+                                <div className="text-[10px] text-slate-500">{t.source === 'DEV_APP' ? 'Dev App' : 'Admin Panel'} · Created {formatDate(t.createdAt)}</div>
+                              </td>
+                              <td className="px-3 py-2">
+                                {t.assignedEmployee ? `${t.assignedEmployee.firstName} ${t.assignedEmployee.lastName}` : <span className="text-slate-400">Unassigned</span>}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">{t.priority}</span>
+                              </td>
+                              <td className="px-3 py-2">
+                                <Select
+                                  value={t.status}
+                                  onValueChange={async (val) => {
+                                    try {
+                                      await hrmProjectsApi.updateTask(t.id, { status: val });
+                                      toast({ title: `Task #${t.id} updated` });
+                                      await refreshSelected(selectedProject.id);
+                                    } catch (err) {
+                                      toast({ title: 'Update failed', description: hrmError(err), variant: 'destructive' });
+                                    }
+                                  }}
+                                >
+                                  <SelectTrigger className="h-7 w-32 text-[11px]"><SelectValue /></SelectTrigger>
+                                  <SelectContent>
+                                    {['TODO', 'ASSIGNED', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'COMPLETED', 'BLOCKED'].map((s) => (
+                                      <SelectItem key={s} value={s}>{s.replace(/_/g, ' ')}</SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </td>
+                              <td className="px-3 py-2 text-[11px] text-slate-600">
+                                <div>Start: {t.startDate ? formatDate(t.startDate) : '—'}</div>
+                                <div>Due: {t.dueDate ? formatDate(t.dueDate) : '—'}</div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {totalPages > 1 && (
+                    <div className="flex items-center justify-between text-[11px] text-slate-600">
+                      <span>Page {currentPage} of {totalPages} ({filteredTasks.length} tasks)</span>
+                      <div className="space-x-2">
+                        <Button type="button" size="sm" variant="outline" disabled={currentPage <= 1} onClick={() => setTaskFilter((p) => ({ ...p, page: currentPage - 1 }))}>Prev</Button>
+                        <Button type="button" size="sm" variant="outline" disabled={currentPage >= totalPages} onClick={() => setTaskFilter((p) => ({ ...p, page: currentPage + 1 }))}>Next</Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {detailTab === 'timeline' && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div><span className="text-slate-500">Start Date:</span> <strong>{formatDate(selectedProject.startDate)}</strong></div>
+                  <div><span className="text-slate-500">Expected End:</span> <strong>{formatDate(selectedProject.expectedEndDate)}</strong></div>
+                  <div><span className="text-slate-500">Progress:</span> <strong className="text-emerald-700">{selectedProject.progressPercent || 0}%</strong></div>
+                </div>
+                {(selectedProject.milestones || []).length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-slate-500">No milestones recorded for this project.</div>
+                ) : (
+                  (selectedProject.milestones || []).map((m) => (
+                    <div key={m.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                      <div>
+                        <div className="font-semibold text-slate-900">{m.title}</div>
+                        <div className="text-[11px] text-slate-500">Due: {formatDate(m.dueDate)}</div>
+                      </div>
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">{m.status}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {detailTab === 'activity' && (
+              <div className="space-y-2">
+                {(selectedProject.auditLogs || []).length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-slate-500">No activity recorded yet.</div>
+                ) : (
+                  (selectedProject.auditLogs || []).map((log) => (
+                    <div key={log.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-2.5">
+                      <div>
+                        <div className="font-medium text-slate-900">{log.action.replace(/_/g, ' ')}</div>
+                        <div className="text-[11px] text-slate-500">By {log.actorLabel || 'System'}</div>
+                      </div>
+                      <div className="text-[11px] text-slate-400">{formatDate(log.createdAt)}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {detailTab === 'reports' && (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-[11px] text-slate-500">Progress</div>
+                  <div className="text-lg font-bold text-emerald-700">{selectedProject.progressPercent || 0}%</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-[11px] text-slate-500">Team Members</div>
+                  <div className="text-lg font-bold text-slate-900">{selectedProject.assignments?.length || 0}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-[11px] text-slate-500">Total Tasks</div>
+                  <div className="text-lg font-bold text-slate-900">{projectTasks.length}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-[11px] text-slate-500">Open Issues</div>
+                  <div className="text-lg font-bold text-rose-600">{projectIssues.filter((i) => i.status !== 'CLOSED' && i.status !== 'FIXED').length}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-[11px] text-slate-500">Total Expenses</div>
+                  <div className="text-lg font-bold text-slate-900">{formatCurrency(selectedProject.expenseSummary?.totalExpenses || 0)}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-[11px] text-slate-500">Remaining Budget</div>
+                  <div className="text-lg font-bold text-emerald-700">{formatCurrency(selectedProject.remainingBudget || 0)}</div>
+                </div>
+              </div>
+            )}
 
             {detailTab === 'overview' && (() => {
               const fin = financials?.summary || {
