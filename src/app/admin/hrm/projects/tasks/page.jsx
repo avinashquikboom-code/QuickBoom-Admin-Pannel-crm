@@ -8,6 +8,7 @@ import {
   faEye,
   faList,
   faPlus,
+  faUserPlus,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -95,6 +96,13 @@ export default function DeveloperTasksPage() {
   const [selectedTask, setSelectedTask] = React.useState(null);
   const [commentText, setCommentText] = React.useState('');
   const [logHours, setLogHours] = React.useState({ hours: '', workDate: new Date().toISOString().slice(0, 10), description: '' });
+
+  // Assign / Reassign Modal Drawer
+  const [assignModalTask, setAssignModalTask] = React.useState(null);
+  const [assignSearch, setAssignSearch] = React.useState('');
+  const [assignTargetEmp, setAssignTargetEmp] = React.useState(null);
+  const [assignSubmitting, setAssignSubmitting] = React.useState(false);
+  const [assignAddingToProject, setAssignAddingToProject] = React.useState(false);
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
@@ -311,7 +319,44 @@ export default function DeveloperTasksPage() {
                       {t.technology && <span className="text-[11px] text-emerald-700">{t.technology.name}</span>}
                     </td>
                     <td className="px-4 py-3 text-slate-700">
-                      {t.assignedEmployee ? `${t.assignedEmployee.firstName} ${t.assignedEmployee.lastName}` : 'Unassigned'}
+                      {t.assignedEmployee ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="font-medium text-slate-900">
+                              {t.assignedEmployee.firstName} {t.assignedEmployee.lastName}
+                            </div>
+                            {t.assignedEmployee.designation?.name && (
+                              <div className="text-[11px] text-slate-500">
+                                {t.assignedEmployee.designation.name}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAssignModalTask(t);
+                              setAssignSearch('');
+                              setAssignTargetEmp(null);
+                            }}
+                            className="rounded border border-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:border-emerald-300 hover:text-emerald-700"
+                          >
+                            Reassign
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAssignModalTask(t);
+                            setAssignSearch('');
+                            setAssignTargetEmp(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          <FontAwesomeIcon icon={faUserPlus} className="h-3 w-3" />
+                          Unassigned · Assign
+                        </button>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-slate-700">
                       {t.actualHours || 0}h / {t.estimatedHours ?? '—'}h
@@ -558,6 +603,214 @@ export default function DeveloperTasksPage() {
             </div>
           </div>
         )}
+      </FormDrawer>
+
+      {/* ASSIGN / REASSIGN DEVELOPER DRAWER */}
+      <FormDrawer
+        open={Boolean(assignModalTask)}
+        onOpenChange={(open) => {
+          if (!open && !assignSubmitting) {
+            setAssignModalTask(null);
+            setAssignTargetEmp(null);
+          }
+        }}
+        title={assignModalTask?.assignedEmployee ? 'Reassign Task' : 'Assign Task to Developer'}
+        description={
+          assignModalTask
+            ? `${assignModalTask.title} · ${assignModalTask.project?.name || 'No Project'}`
+            : ''
+        }
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!assignModalTask || !assignTargetEmp || assignSubmitting) return;
+          setAssignSubmitting(true);
+          try {
+            const updated = await hrmProjectsApi.updateTask(assignModalTask.id, {
+              assignedEmployeeId: assignTargetEmp.id,
+              requireProjectMembership: Boolean(assignModalTask.projectId),
+            });
+            toast({
+              title: 'Task assigned successfully',
+              description: `Assigned "${assignModalTask.title}" to ${assignTargetEmp.name}.`,
+            });
+            setTasks((prev) =>
+              prev.map((row) => (row.id === assignModalTask.id ? { ...row, ...updated } : row)),
+            );
+            if (selectedTask?.id === assignModalTask.id) {
+              setSelectedTask(updated);
+            }
+            setAssignModalTask(null);
+            setAssignTargetEmp(null);
+            await loadAll();
+          } catch (err) {
+            toast({
+              title: 'Assignment blocked',
+              description: hrmError(err),
+              variant: 'destructive',
+            });
+          } finally {
+            setAssignSubmitting(false);
+          }
+        }}
+        submitLabel={assignSubmitting ? 'Assigning...' : 'Confirm Assignment'}
+      >
+        {assignModalTask && (() => {
+          const q = assignSearch.trim().toLowerCase();
+          const filteredEmps = employees.filter((emp) => {
+            if (!q) return true;
+            const skillMatch = (emp.skills || []).some((s) =>
+              String(s.skillName || '').toLowerCase().includes(q),
+            );
+            return (
+              String(emp.name || '').toLowerCase().includes(q) ||
+              String(emp.employeeCode || '').toLowerCase().includes(q) ||
+              String(emp.designation?.name || '').toLowerCase().includes(q) ||
+              skillMatch
+            );
+          });
+
+          const isEmpInProject = (emp) => {
+            if (!assignModalTask.projectId) return true;
+            return (emp.activeAssignments || []).some(
+              (a) => Number(a.projectId) === Number(assignModalTask.projectId),
+            );
+          };
+
+          return (
+            <div className="space-y-4 text-xs">
+              <Input
+                value={assignSearch}
+                onChange={(e) => setAssignSearch(e.target.value)}
+                placeholder="Search active Development employees by name, ID, designation, or skill..."
+                className="h-9 text-xs"
+              />
+
+              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                {filteredEmps.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-slate-200 py-8 text-center text-slate-500">
+                    No active Development Department employees match your search.
+                  </div>
+                ) : (
+                  filteredEmps.map((emp) => {
+                    const selected = assignTargetEmp?.id === emp.id;
+                    const inProject = isEmpInProject(emp);
+                    return (
+                      <div
+                        key={emp.id}
+                        onClick={() => setAssignTargetEmp(emp)}
+                        className={`cursor-pointer rounded-xl border p-3 transition-colors ${
+                          selected
+                            ? 'border-emerald-600 bg-emerald-50/70'
+                            : 'border-slate-200 bg-white hover:border-emerald-300'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-semibold text-slate-900">
+                              {emp.name}{' '}
+                              <span className="font-normal text-slate-500">
+                                ({emp.employeeCode})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              {emp.designation?.name || 'Developer'} · {emp.department?.name || 'Development'}
+                            </div>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              inProject
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-amber-50 text-amber-700'
+                            }`}
+                          >
+                            {inProject ? 'Project Member' : 'Not in Project'}
+                          </span>
+                        </div>
+                        {(emp.skills || []).length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {emp.skills.slice(0, 5).map((s) => (
+                              <span
+                                key={s.id}
+                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600"
+                              >
+                                {s.skillName}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {!inProject && selected && assignModalTask.projectId && (
+                          <div className="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                            <span>Must be added to Project Resources before task assignment.</span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={assignAddingToProject}
+                              onClick={async (ev) => {
+                                ev.stopPropagation();
+                                setAssignAddingToProject(true);
+                                try {
+                                  await hrmProjectsApi.assignEmployee(assignModalTask.projectId, {
+                                    employeeId: emp.id,
+                                    roleName: emp.designation?.name || 'Developer',
+                                    allocationPercent: Math.min(50, Math.max(10, emp.availablePercent || 25)),
+                                    startDate: new Date().toISOString().slice(0, 10),
+                                    allowOverAllocation: true,
+                                  });
+                                  toast({ title: `${emp.name} added to Project Resources` });
+                                  await loadAll();
+                                  setAssignTargetEmp((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          activeAssignments: [
+                                            ...(prev.activeAssignments || []),
+                                            { projectId: assignModalTask.projectId },
+                                          ],
+                                        }
+                                      : prev,
+                                  );
+                                } catch (err) {
+                                  toast({
+                                    title: 'Could not add to project',
+                                    description: hrmError(err),
+                                    variant: 'destructive',
+                                  });
+                                } finally {
+                                  setAssignAddingToProject(false);
+                                }
+                              }}
+                            >
+                              {assignAddingToProject ? 'Adding...' : '+ Add to Project'}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {assignTargetEmp && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-1">
+                  <div className="font-semibold text-slate-900">Assignment Confirmation</div>
+                  <div><span className="text-slate-500">Task:</span> <strong>{assignModalTask.title}</strong></div>
+                  <div><span className="text-slate-500">Project:</span> <strong>{assignModalTask.project?.name || '—'}</strong></div>
+                  <div>
+                    <span className="text-slate-500">Current Assignee:</span>{' '}
+                    <strong>
+                      {assignModalTask.assignedEmployee
+                        ? `${assignModalTask.assignedEmployee.firstName} ${assignModalTask.assignedEmployee.lastName}`
+                        : 'Unassigned'}
+                    </strong>
+                  </div>
+                  <div><span className="text-slate-500">New Assignee:</span> <strong className="text-emerald-700">{assignTargetEmp.name}</strong></div>
+                  <div><span className="text-slate-500">Assigned By:</span> <strong>Logged-in Admin</strong></div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </FormDrawer>
     </div>
   );
