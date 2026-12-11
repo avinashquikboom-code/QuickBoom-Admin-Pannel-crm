@@ -38,6 +38,13 @@ export const loadAdsBilling = (businessId) =>
     })
     .then(unwrap);
 
+export const loadAdAccountTransactions = (adAccountId, filters = {}) =>
+  api
+    .get(`/admin/integrations/meta-billing/ads/${encodeURIComponent(adAccountId)}/transactions`, {
+      params: filters,
+    })
+    .then(unwrap);
+
 export const syncMetaBusinessConnection = (connectionId) =>
   api.post(`/admin/integrations/meta-billing/connections/${connectionId}/sync`).then(unwrap);
 

@@ -26,6 +26,8 @@ export function ManualPaymentHistorySection({
 }) {
   const [statusFilter, setStatusFilter] = React.useState('ALL');
   const [typeFilter, setTypeFilter] = React.useState('ALL');
+  const [fromDate, setFromDate] = React.useState('');
+  const [toDate, setToDate] = React.useState('');
 
   const filtered = (payments || []).filter((p) => {
     if (statusFilter !== 'ALL' && p.verificationStatus !== statusFilter) {
@@ -33,6 +35,15 @@ export function ManualPaymentHistorySection({
     }
     if (typeFilter !== 'ALL' && p.accountType !== typeFilter) {
       return false;
+    }
+    const rawDate = p.paymentDate || p.createdAt;
+    if (fromDate && rawDate) {
+      if (new Date(rawDate) < new Date(fromDate)) return false;
+    }
+    if (toDate && rawDate) {
+      const end = new Date(toDate);
+      end.setHours(23, 59, 59, 999);
+      if (new Date(rawDate) > end) return false;
     }
     return true;
   });
@@ -50,6 +61,20 @@ export function ManualPaymentHistorySection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="h-8 rounded-md border border-slate-200 px-2 text-xs text-slate-700"
+            aria-label="Payment history from date"
+          />
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="h-8 rounded-md border border-slate-200 px-2 text-xs text-slate-700"
+            aria-label="Payment history to date"
+          />
           <Select value={typeFilter} onValueChange={setTypeFilter}>
             <SelectTrigger className="h-8 w-36 text-xs">
               <SelectValue placeholder="Account Type" />
