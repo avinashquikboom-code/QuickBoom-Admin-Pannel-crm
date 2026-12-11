@@ -8,51 +8,9 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/common/Avatar'
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { toast } from '@/hooks/use-toast';
-import api from '../../../../../lib/api';
-import { faClock, faIndianRupeeSign, faLocationDot, faPhone, faShieldHalved, faUser, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
+import { faClock, faIndianRupeeSign, faLocationDot, faPhone, faUser, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
 import { faCalendar, faEnvelope } from '@fortawesome/free-regular-svg-icons';
 export function EmployeeDetail({ employee, open, onOpenChange, }) {
-    const [companyAdminAccess, setCompanyAdminAccess] = React.useState(false);
-    const [accessLoading, setAccessLoading] = React.useState(false);
-    const [accessSaving, setAccessSaving] = React.useState(false);
-    const numericId = employee?.dbId || employee?.rawId || (Number.isInteger(Number(employee?.id)) ? Number(employee.id) : null);
-
-    React.useEffect(() => {
-        if (!open || !numericId) return;
-        let cancelled = false;
-        setAccessLoading(true);
-        api.get(`/employees/${numericId}/company-admin-access`)
-            .then((res) => {
-                if (!cancelled) setCompanyAdminAccess(Boolean(res?.data?.companyAdminAccess));
-            })
-            .catch(() => {})
-            .finally(() => {
-                if (!cancelled) setAccessLoading(false);
-            });
-        return () => { cancelled = true; };
-    }, [open, numericId]);
-
-    const handleToggleCompanyAdmin = async () => {
-        if (!numericId || accessSaving) return;
-        const next = !companyAdminAccess;
-        setAccessSaving(true);
-        try {
-            await api.put(`/employees/${numericId}/company-admin-access`, { granted: next });
-            setCompanyAdminAccess(next);
-            toast({
-                title: next ? 'Company Admin role assigned' : 'Company Admin role revoked',
-                description: `${employee.name} ${next ? 'can now access' : 'no longer has access to'} the QB Suite Company Admin app.`,
-            });
-        } catch (err) {
-            toast({
-                title: 'Failed to update role',
-                description: err?.response?.data?.message || err?.message || 'Error updating Company Admin access',
-                variant: 'destructive',
-            });
-        } finally {
-            setAccessSaving(false);
-        }
-    };
 
     if (!employee)
         return null;
@@ -242,40 +200,6 @@ export function EmployeeDetail({ employee, open, onOpenChange, }) {
               </div>
             </div>
           </div>
-
-          {/* Company Admin Role Access */}
-          {numericId && (
-            <div className="space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Application Role Access
-              </h4>
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 text-xs">
-                <div className="space-y-0.5 pr-3">
-                  <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                    <FontAwesomeIcon icon={faShieldHalved} className="size-3.5 text-brand" />
-                    Company Admin (COMPANY_ADMIN)
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    {accessLoading
-                      ? 'Checking role status...'
-                      : companyAdminAccess
-                        ? 'Authorized for QB Suite Company Admin App'
-                        : 'Not authorized for Company Admin App'}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={companyAdminAccess ? 'outline' : 'default'}
-                  disabled={accessLoading || accessSaving}
-                  onClick={handleToggleCompanyAdmin}
-                  className="h-8 text-[11px]"
-                >
-                  {accessSaving ? 'Saving...' : companyAdminAccess ? 'Revoke' : 'Grant'}
-                </Button>
-              </div>
-            </div>
-          )}
 
           {/* Quick Actions */}
           <div className="pt-2 flex items-center gap-2">
