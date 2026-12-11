@@ -29,10 +29,14 @@ import {
 
 export function AdsBillingSection({
   data,
+  refreshing,
+  onRefreshBilling,
+  onReauthorize,
   onOpenOfficialBilling,
   onRecordManualPayment,
 }) {
   const adAccounts = data?.adAccounts || [];
+  const diagnostics = data?.diagnostics || {};
   const [selectedAdId, setSelectedAdId] = React.useState('ALL');
   const [txSince, setTxSince] = React.useState('');
   const [txUntil, setTxUntil] = React.useState('');
@@ -92,26 +96,77 @@ export function AdsBillingSection({
           </p>
         </div>
 
-        {adAccounts.length > 0 ? (
-          <div className="w-full sm:w-64">
-            <Select value={selectedAdId} onValueChange={setSelectedAdId}>
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue placeholder="Filter by Ad Account" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">
-                  All Ad Accounts ({adAccounts.length})
-                </SelectItem>
-                {adAccounts.map((ad) => (
-                  <SelectItem key={ad.adAccountId} value={ad.adAccountId}>
-                    {ad.adAccountName || ad.actId}
+        <div className="flex flex-wrap items-center gap-2">
+          {diagnostics?.lastSyncedAt ? (
+            <span className="text-[11px] text-slate-500">
+              Last Synced: {formatSyncTime(diagnostics.lastSyncedAt)}
+            </span>
+          ) : null}
+          {onRefreshBilling ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 text-xs"
+              disabled={refreshing}
+              onClick={onRefreshBilling}
+            >
+              <RefreshCw className={`mr-1.5 size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh Billing
+            </Button>
+          ) : null}
+          {adAccounts.length > 0 ? (
+            <div className="w-full sm:w-64">
+              <Select value={selectedAdId} onValueChange={setSelectedAdId}>
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="Filter by Ad Account" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">
+                    All Ad Accounts ({adAccounts.length})
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
+                  {adAccounts.map((ad) => (
+                    <SelectItem key={ad.adAccountId} value={ad.adAccountId}>
+                      {ad.adAccountName || ad.actId}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+        </div>
       </div>
+
+      {diagnostics?.errorCode ? (
+        <Card className="border-amber-200 bg-amber-50/60 shadow-2xs">
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5 text-xs text-amber-900">
+              <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <div>
+                <p className="font-semibold">
+                  {diagnostics.errorCode.replace(/_/g, ' ')}
+                  {Array.isArray(diagnostics.missingPermissions) &&
+                  diagnostics.missingPermissions.length > 0
+                    ? ` — Missing: ${diagnostics.missingPermissions.join(', ')}`
+                    : ''}
+                </p>
+                <p className="mt-0.5 text-amber-800">{diagnostics.message}</p>
+              </div>
+            </div>
+            {onReauthorize &&
+            (diagnostics.errorCode === 'MISSING_PERMISSION' ||
+              diagnostics.errorCode === 'TOKEN_EXPIRED' ||
+              diagnostics.errorCode === 'BILLING_ACCESS_DENIED') ? (
+              <Button
+                size="sm"
+                onClick={onReauthorize}
+                className="h-8 shrink-0 bg-amber-600 text-xs text-white hover:bg-amber-700"
+              >
+                Reauthorize Meta OAuth
+              </Button>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {visibleAccounts.length === 0 ? (
         <Card className="border-slate-200 shadow-2xs">

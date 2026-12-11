@@ -411,6 +411,9 @@ export default function MetaBillingPaymentsPage() {
           <TabsContent value="ads">
             <AdsBillingSection
               data={adsData}
+              refreshing={refreshing}
+              onRefreshBilling={handleRefreshSync}
+              onReauthorize={() => handleConnectOAuth({ reauthorize: true })}
               onOpenOfficialBilling={handleOpenOfficialBilling}
               onRecordManualPayment={(initialAccount) =>
                 setDrawerState({
