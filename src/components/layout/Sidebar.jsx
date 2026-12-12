@@ -59,8 +59,8 @@ const groups = [
     { name: 'Business Ads', icon: faArrowTrendUp, href: '/admin/business-growth' },
     { name: 'Influencer Management', icon: faBullhorn, items: influencerNavigation },
     { name: 'AI & Social', icon: faStar, items: aiSocialNavigation },
-    { name: 'Drive', icon: HardDrive, items: storageNavigation },
-    { name: 'Telephony & IVR', icon: PhoneCall, items: telephonyNavigation },
+    { name: 'File Manager', icon: HardDrive, items: storageNavigation },
+    { name: 'Voice & IVR', icon: PhoneCall, items: telephonyNavigation },
     { name: 'Reports', icon: faChartBar, href: '/admin/reports' },
     { name: 'Settings', icon: faGear, items: settingsNavigation },
 ];
