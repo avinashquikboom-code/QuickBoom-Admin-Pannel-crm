@@ -5,14 +5,24 @@ import Link from 'next/link';
 import {
   Archive,
   Copy,
+  Download,
   Edit3,
   ExternalLink,
   FilePlus2,
   Globe,
+  Link2,
   Loader2,
+  QrCode,
   Search,
+  Share2,
   Trash2,
+  X,
 } from 'lucide-react';
+import {
+  downloadQrAsPng,
+  generateQrPngDataUrl,
+  getPublicFormUrl,
+} from '@/modules/dynamic-forms/qr-share-utils';
 import { toast } from '@/hooks/use-toast';
 import {
   archiveDynamicForm,
@@ -31,6 +41,19 @@ export default function AllFormsPage() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
+  const [qrModal, setQrModal] = useState(null);
+
+  const openQrModal = async (item) => {
+    const url = getPublicFormUrl(item.slug);
+    const dataUrl = await generateQrPngDataUrl(url, { size: 800, includeLogo: true });
+    setQrModal({ item, url, dataUrl });
+  };
+
+  const handleCopyPublicLink = (slug) => {
+    const url = getPublicFormUrl(slug);
+    navigator.clipboard.writeText(url);
+    toast({ title: 'Public form link copied' });
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -205,6 +228,43 @@ export default function AllFormsPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
+                        {item.status === 'PUBLISHED' && (
+                          <>
+                            <Link
+                              href={`/admin/forms/${item.id}/share`}
+                              className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-50"
+                              title="Share Form"
+                            >
+                              <Share2 className="h-4 w-4" />
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPublicLink(item.slug)}
+                              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                              title="Copy Public Link"
+                            >
+                              <Link2 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openQrModal(item)}
+                              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                              title="View QR Code"
+                            >
+                              <QrCode className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadQrAsPng(getPublicFormUrl(item.slug), item.slug, true)
+                              }
+                              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                              title="Download QR PNG"
+                            >
+                              <Download className="h-4 w-4" />
+                            </button>
+                          </>
+                        )}
                         <Link
                           href={`/admin/forms/${item.id}/edit`}
                           className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
@@ -300,6 +360,43 @@ export default function AllFormsPage() {
           >
             Next
           </button>
+        </div>
+      )}
+      {qrModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="truncate text-sm font-bold text-slate-900">{qrModal.item.name}</h3>
+              <button
+                type="button"
+                onClick={() => setQrModal(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={qrModal.dataUrl}
+              alt="Form QR"
+              className="mx-auto h-56 w-56 rounded-xl border border-slate-200 p-2"
+            />
+            <p className="mt-2 truncate font-mono text-[11px] text-slate-500">{qrModal.url}</p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => downloadQrAsPng(qrModal.url, qrModal.item.slug, true)}
+                className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                Download PNG
+              </button>
+              <Link
+                href={`/admin/forms/${qrModal.item.id}/share`}
+                className="flex-1 rounded-xl border border-slate-300 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Full Share Page
+              </Link>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
   ArrowUp,
@@ -17,6 +19,7 @@ import {
   Save,
   Search,
   Settings2,
+  Share2,
   Smartphone,
   Sparkles,
   Tablet,
@@ -134,6 +137,7 @@ function normalizeFormState(initialForm) {
 }
 
 export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
+  const router = useRouter();
   const [form, setForm] = useState(() => normalizeFormState(initialForm));
   const [paletteQuery, setPaletteQuery] = useState('');
   const [selectedSectionIdx, setSelectedSectionIdx] = useState(0);
@@ -345,6 +349,9 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
             ? 'Form published and live!'
             : 'Form closed for new submissions',
       });
+      if (res.status === 'PUBLISHED' && res.id) {
+        router.push(`/admin/forms/${res.id}/share`);
+      }
     } catch (err) {
       toast({
         title: 'Action failed',
@@ -433,6 +440,16 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
               );
             })}
           </div>
+
+          {form.status === 'PUBLISHED' && form.id && (
+            <Link
+              href={`/admin/forms/${form.id}/share`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Share & QR
+            </Link>
+          )}
 
           {form.slug && (
             <button
@@ -1071,6 +1088,24 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
             {inspectorTab === 'settings' && (
               <>
                 <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Public URL Slug</label>
+                  <input
+                    type="text"
+                    value={form.slug || ''}
+                    placeholder="auto-generated-from-name"
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        slug: e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9-]+/g, '-')
+                          .replace(/^-+/, ''),
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono"
+                  />
+                </div>
+                <div>
                   <label className="mb-1 block font-semibold text-slate-700">Layout Mode</label>
                   <select
                     value={form.layoutMode}
@@ -1118,6 +1153,35 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
                       setForm((p) => ({
                         ...p,
                         settingsJson: { ...p.settingsJson, thankYouMessage: e.target.value },
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Closed / Expired Message</label>
+                  <textarea
+                    rows={2}
+                    value={form.settingsJson?.closedMessage || ''}
+                    placeholder="This form is currently closed and no longer accepting submissions."
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        settingsJson: { ...p.settingsJson, closedMessage: e.target.value },
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Expiry Date (Optional)</label>
+                  <input
+                    type="datetime-local"
+                    value={form.settingsJson?.expiresAt || ''}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        settingsJson: { ...p.settingsJson, expiresAt: e.target.value },
                       }))
                     }
                     className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
