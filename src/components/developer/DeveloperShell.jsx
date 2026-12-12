@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Bug,
+  CalendarCheck2,
   CheckSquare,
   Clock,
   FolderKanban,
@@ -23,6 +24,7 @@ import { cn } from '@/lib/utils';
 
 const DEV_NAV_ITEMS = [
   { name: 'Home', href: '/developer/dashboard', icon: Home },
+  { name: 'Attendance', href: '/developer/attendance', icon: CalendarCheck2 },
   { name: 'My Tasks', href: '/developer/tasks', icon: CheckSquare },
   { name: 'Projects', href: '/developer/projects', icon: FolderKanban },
   { name: 'Issues & Bugs', href: '/developer/issues', icon: Bug },
