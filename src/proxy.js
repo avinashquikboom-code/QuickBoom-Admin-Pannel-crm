@@ -69,6 +69,70 @@ async function tryServerRefresh(refreshToken) {
 
 export async function proxy(request) {
   const { pathname, search } = request.nextUrl;
+
+  // Separate Developer Portal session protection (isolated from Admin session)
+  if (pathname.startsWith('/developer')) {
+    const devSession = request.cookies.get('qb_dev_session')?.value;
+    const devRefresh = request.cookies.get('qb_dev_refresh')?.value;
+
+    if (devSession && devSession.split('.').length === 3 && !isJwtExpiredSoon(devSession)) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      try {
+        const res = await fetch(`${API_BASE}/dev-app/me`, {
+          headers: { Authorization: `Bearer ${devSession}`, Accept: 'application/json' },
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (res.ok || res.status >= 500 || res.status === 429 || res.status === 408) {
+          return NextResponse.next();
+        }
+      } catch {
+        return NextResponse.next();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (devRefresh) {
+      const refreshed = await tryServerRefresh(devRefresh);
+      if (refreshed.status === 'refreshed') {
+        const nextRes = NextResponse.next();
+        const secure = isHttps(request);
+        nextRes.cookies.set('qb_dev_session', refreshed.accessToken, {
+          path: '/',
+          httpOnly: true,
+          sameSite: 'lax',
+          secure,
+          maxAge: SEVEN_DAYS,
+        });
+        nextRes.cookies.set('qb_dev_refresh', refreshed.refreshToken, {
+          path: '/',
+          httpOnly: true,
+          sameSite: 'lax',
+          secure,
+          maxAge: SEVEN_DAYS,
+        });
+        return nextRes;
+      }
+      if (refreshed.status === 'transient_error') {
+        return NextResponse.next();
+      }
+    }
+
+    const loginUrl = new URL('/login', request.url);
+    loginUrl.searchParams.set('mode', 'developer');
+    loginUrl.searchParams.set('next', `${pathname}${search}`);
+    if (devSession || devRefresh) {
+      loginUrl.searchParams.set('reason', 'session_expired');
+    }
+    const redirect = NextResponse.redirect(loginUrl);
+    redirect.cookies.delete('qb_dev_session');
+    redirect.cookies.delete('qb_dev_refresh');
+    redirect.cookies.delete('qb_dev_remember');
+    return redirect;
+  }
+
   if (!pathname.startsWith('/admin') && !pathname.startsWith('/hrm')) {
     return NextResponse.next();
   }
@@ -146,5 +210,5 @@ export async function proxy(request) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/hrm/:path*'],
+  matcher: ['/admin/:path*', '/hrm/:path*', '/developer/:path*'],
 };
