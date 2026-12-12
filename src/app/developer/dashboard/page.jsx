@@ -37,6 +37,9 @@ export default function DeveloperDashboardPage() {
         devApiGet('/dev-app/issues').catch(() => ({ items: [] })),
       ]);
       setProfile(meRes);
+      console.info(
+        `[DEV_PORTAL] auth state initialized=true profileLoaded=${Boolean(meRes?.employeeId)}`,
+      );
       setTasks(Array.isArray(tasksRes?.items) ? tasksRes.items : Array.isArray(tasksRes) ? tasksRes : []);
       setProjects(Array.isArray(projectsRes?.items) ? projectsRes.items : Array.isArray(projectsRes) ? projectsRes : []);
       setIssues(Array.isArray(issuesRes?.items) ? issuesRes.items : Array.isArray(issuesRes) ? issuesRes : []);
@@ -73,7 +76,7 @@ export default function DeveloperDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="h-dvh overflow-y-auto bg-slate-50">
       {/* Top Bar */}
       <header className="border-b border-slate-200 bg-white px-6 py-4">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">

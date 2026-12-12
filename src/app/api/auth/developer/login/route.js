@@ -150,6 +150,9 @@ export async function POST(request) {
   }
 
   const developerProfile = devProfileBody?.data || devProfileBody;
+  console.info(
+    `[DEV_AUTH_API] login success tokenReceived=${Boolean(token)} refreshReceived=${Boolean(refreshToken)} profileLoaded=${Boolean(developerProfile?.employeeId)}`,
+  );
   const secure = isHttps(request);
   const maxAge = remember ? SEVEN_DAYS : undefined;
 

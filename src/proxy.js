@@ -5,12 +5,21 @@ const REFRESH_COOKIE = 'qb_admin_refresh';
 const REMEMBER_COOKIE = 'qb_admin_remember';
 const SEVEN_DAYS = 60 * 60 * 24 * 7;
 
-const API_BASE = (
-  process.env.API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  'https://api.qbapp.online/api/v1'
-).replace(/\/$/, '');
+const CANDIDATE_API_BASES = Array.from(
+  new Set(
+    [
+      process.env.API_BASE_URL,
+      process.env.NEXT_PUBLIC_API_BASE_URL,
+      process.env.NEXT_PUBLIC_API_URL,
+      'http://localhost:3000/api/v1',
+      'https://api.qbapp.online/api/v1',
+    ]
+      .filter(Boolean)
+      .map((url) => url.replace(/\/$/, '')),
+  ),
+);
+
+const API_BASE = CANDIDATE_API_BASES[0];
 
 function isHttps(request) {
   const forwarded = request.headers.get('x-forwarded-proto');
@@ -76,27 +85,40 @@ export async function proxy(request) {
     const devRefresh = request.cookies.get('qb_dev_refresh')?.value;
 
     if (devSession && devSession.split('.').length === 3 && !isJwtExpiredSoon(devSession)) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
-      try {
-        const res = await fetch(`${API_BASE}/dev-app/me`, {
-          headers: { Authorization: `Bearer ${devSession}`, Accept: 'application/json' },
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (res.ok || res.status >= 500 || res.status === 429 || res.status === 408) {
-          return NextResponse.next();
+      let verifiedOrTransient = false;
+      for (const base of CANDIDATE_API_BASES) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        try {
+          const res = await fetch(`${base}/dev-app/me`, {
+            headers: { Authorization: `Bearer ${devSession}`, Accept: 'application/json' },
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          if (res.ok || res.status >= 500 || res.status === 429 || res.status === 408) {
+            console.info(`[DEV_PROXY] allow path=${pathname} status=${res.status}`);
+            verifiedOrTransient = true;
+            break;
+          }
+          if (res.status === 401 || res.status === 403) {
+            console.warn(`[DEV_PROXY] token rejected path=${pathname} status=${res.status}`);
+            break;
+          }
+        } catch {
+          continue;
+        } finally {
+          clearTimeout(timer);
         }
-      } catch {
+      }
+      if (verifiedOrTransient) {
         return NextResponse.next();
-      } finally {
-        clearTimeout(timer);
       }
     }
 
     if (devRefresh) {
       const refreshed = await tryServerRefresh(devRefresh);
       if (refreshed.status === 'refreshed') {
+        console.info(`[DEV_PROXY] refreshed session path=${pathname}`);
         const nextRes = NextResponse.next();
         const secure = isHttps(request);
         nextRes.cookies.set('qb_dev_session', refreshed.accessToken, {
@@ -119,6 +141,8 @@ export async function proxy(request) {
         return NextResponse.next();
       }
     }
+
+    console.warn(`[DEV_PROXY] redirect to /login?mode=developer path=${pathname} hasSession=${Boolean(devSession)} hasRefresh=${Boolean(devRefresh)}`);
 
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('mode', 'developer');
