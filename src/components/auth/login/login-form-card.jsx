@@ -8,11 +8,16 @@ import { icons } from '@/theme/icons';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { loginAdmin, validateLoginForm } from '@/lib/auth/admin-login';
+import { loginDeveloper, validateDeveloperLoginForm } from '@/lib/auth/developer-login';
 import { LOGIN_BRAND, QbSuiteLogoMark } from './login-branding-panel';
 
 export function LoginFormCard({ className }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [loginMode, setLoginMode] = React.useState(() =>
+    searchParams.get('mode') === 'developer' ? 'developer' : 'admin',
+  );
+  const isDevMode = loginMode === 'developer';
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [remember, setRemember] = React.useState(false);
@@ -32,16 +37,24 @@ export function LoginFormCard({ className }) {
     }
   }, [searchParams]);
 
+  const switchMode = (mode) => {
+    setLoginMode(mode);
+    setFieldErrors({});
+    setFormNotice(null);
+  };
+
   const onSubmit = (event) => {
     event.preventDefault();
     if (loading) {
       return;
     }
     setFormNotice(null);
-    const errors = validateLoginForm({ email, password });
+    const errors = isDevMode
+      ? validateDeveloperLoginForm({ email, password })
+      : validateLoginForm({ email, password });
     setFieldErrors(errors);
     if (!email.trim() && !password) {
-      toast.error('Please enter your email and password.', { id: 'login-missing-fields' });
+      toast.error('Please enter your login ID/email and password.', { id: 'login-missing-fields' });
     }
     if (Object.keys(errors).length > 0) {
       return;
@@ -49,12 +62,33 @@ export function LoginFormCard({ className }) {
 
     setLoading(true);
     const trimmedEmail = email.trim();
+
+    if (isDevMode) {
+      loginDeveloper({ email: trimmedEmail, password, remember })
+        .then(() => {
+          toast.success('Developer login successful. Welcome!', { id: 'dev-login-success' });
+          const next = searchParams.get('next');
+          const destination =
+            next && next.startsWith('/developer') ? next : '/developer/dashboard';
+          router.push(destination);
+          router.refresh();
+        })
+        .catch((error) => {
+          const message = error?.message || 'Unable to sign in as Developer.';
+          setFormNotice({ level: error?.level || 'error', message });
+          const notify = error?.level === 'warning' ? toast.warning : toast.error;
+          notify(message, { id: `dev-login-${message}` });
+        })
+        .finally(() => setLoading(false));
+      return;
+    }
+
     loginAdmin({ email: trimmedEmail, password, remember })
       .then(() => {
         toast.success('Login successful. Welcome back!', { id: 'login-success' });
         const next = searchParams.get('next');
         const destination =
-          next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login')
+          next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login') && !next.startsWith('/developer')
             ? next
             : '/admin/dashboard';
         router.push(destination);
@@ -77,18 +111,54 @@ export function LoginFormCard({ className }) {
         className,
       )}
     >
+      <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-[#E2E8E5] bg-[#F3F8F5] p-1">
+        <button
+          type="button"
+          onClick={() => switchMode('admin')}
+          className={cn(
+            'rounded-lg py-2 text-xs font-semibold transition',
+            !isDevMode
+              ? 'bg-white text-[#123D32] shadow-xs'
+              : 'text-[#64748B] hover:text-[#123D32]',
+          )}
+        >
+          Admin Login
+        </button>
+        <button
+          type="button"
+          onClick={() => switchMode('developer')}
+          className={cn(
+            'rounded-lg py-2 text-xs font-semibold transition',
+            isDevMode
+              ? 'bg-white text-[#123D32] shadow-xs'
+              : 'text-[#64748B] hover:text-[#123D32]',
+          )}
+        >
+          Developer Login
+        </button>
+      </div>
+
       <div className="flex flex-col items-center text-center">
         <QbSuiteLogoMark size="sm" />
         <h2
           className="mt-4 text-xl font-bold tracking-tight sm:text-2xl"
           style={{ color: LOGIN_BRAND.navy }}
         >
-          Welcome Back
+          {isDevMode ? 'Developer Login' : 'Welcome Back'}
         </h2>
         <p className="mt-1.5 text-sm" style={{ color: LOGIN_BRAND.muted }}>
-          Sign in to your QB Suite Admin account to continue
+          {isDevMode
+            ? 'Sign in with your Development Department employee account'
+            : 'Sign in to your QB Suite Admin account to continue'}
         </p>
       </div>
+
+      {isDevMode ? (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-[#123D32]">
+          <span className="font-semibold">Development Department Access:</span> Active Development
+          team members (Dev Head, Tech Lead, Developers, QA, DevOps) only.
+        </div>
+      ) : null}
 
       {formNotice ? (
         <div
@@ -116,7 +186,7 @@ export function LoginFormCard({ className }) {
             className="block text-[13px] font-semibold"
             style={{ color: LOGIN_BRAND.navy }}
           >
-            Email Address
+            {isDevMode ? 'Employee Email / Login ID' : 'Email Address'}
           </label>
           <div className="relative">
             <FontAwesomeIcon
@@ -128,10 +198,10 @@ export function LoginFormCard({ className }) {
             <input
               id="admin-login-email"
               name="email"
-              type="email"
+              type={isDevMode ? 'text' : 'email'}
               inputMode="email"
               autoComplete="username"
-              placeholder="name@company.com"
+              placeholder={isDevMode ? 'dev@company.com or EMP-001' : 'name@company.com'}
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
@@ -253,10 +323,19 @@ export function LoginFormCard({ className }) {
           ) : (
             <>
               <FontAwesomeIcon icon={icons.signIn} className="size-4" aria-hidden />
-              Sign In
+              {isDevMode ? 'Login as Developer' : 'Sign In'}
             </>
           )}
         </button>
+        {isDevMode ? (
+          <button
+            type="button"
+            onClick={() => switchMode('admin')}
+            className="w-full py-1 text-center text-xs font-semibold text-[#123D32] hover:underline"
+          >
+            ← Back to Admin Login
+          </button>
+        ) : null}
       </form>
 
       <div className="mt-5 border-t border-[#E2E8E5] pt-4 text-center">
