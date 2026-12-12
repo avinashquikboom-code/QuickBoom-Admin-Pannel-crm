@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Check,
   Copy,
@@ -16,6 +17,7 @@ import {
   Monitor,
   Palette,
   Plus,
+  Redo2,
   Save,
   Search,
   Settings2,
@@ -24,6 +26,7 @@ import {
   Sparkles,
   Tablet,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
@@ -138,7 +141,13 @@ function normalizeFormState(initialForm) {
 
 export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
   const router = useRouter();
-  const [form, setForm] = useState(() => normalizeFormState(initialForm));
+  const [form, setFormRaw] = useState(() => normalizeFormState(initialForm));
+  const [savedSnapshot, setSavedSnapshot] = useState(() =>
+    JSON.stringify(normalizeFormState(initialForm)),
+  );
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
+  const [mobilePanel, setMobilePanel] = useState('canvas');
   const [paletteQuery, setPaletteQuery] = useState('');
   const [selectedSectionIdx, setSelectedSectionIdx] = useState(0);
   const [selectedFieldKey, setSelectedFieldKey] = useState(null);
@@ -148,6 +157,38 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
   const [publishing, setPublishing] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [copiedSlug, setCopiedSlug] = useState(false);
+
+  const setForm = (updater, { recordHistory = true } = {}) => {
+    setFormRaw((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      if (recordHistory && JSON.stringify(next) !== JSON.stringify(prev)) {
+        setUndoStack((u) => [...u.slice(-24), prev]);
+        setRedoStack([]);
+      }
+      return next;
+    });
+  };
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((u) => u.slice(0, -1));
+    setRedoStack((r) => [...r, form]);
+    setFormRaw(prev);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((u) => [...u, form]);
+    setFormRaw(next);
+  };
+
+  const isDirty = useMemo(
+    () => JSON.stringify(form) !== savedSnapshot,
+    [form, savedSnapshot],
+  );
 
   const selectedSection = form.sections[selectedSectionIdx] || form.sections[0];
   const selectedField = useMemo(() => {
@@ -312,6 +353,9 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
         : await createDynamicForm(payload);
 
       setForm(normalizeFormState(saved));
+      const normalized = normalizeFormState(saved);
+      setFormRaw(normalized);
+      setSavedSnapshot(JSON.stringify(normalized));
       toast({ title: 'Form saved successfully' });
       onSaved?.(saved);
       return saved;
@@ -342,7 +386,9 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
         form.status === 'PUBLISHED'
           ? await closeDynamicForm(targetId)
           : await publishDynamicForm(targetId);
-      setForm(normalizeFormState(res));
+      const normalized = normalizeFormState(res);
+      setFormRaw(normalized);
+      setSavedSnapshot(JSON.stringify(normalized));
       toast({
         title:
           res.status === 'PUBLISHED'
@@ -383,15 +429,22 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      {/* Sticky Top Toolbar */}
+      <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 shadow-sm backdrop-blur-xs">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+          <Link
+            href="/admin/forms/all"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            title="Back to All Forms"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
           <input
             type="text"
             value={form.name}
             onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
             placeholder="Form Name"
-            className="min-w-[220px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-base font-bold text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+            className="min-w-[180px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold text-slate-900 outline-none focus:border-emerald-600 focus:bg-white sm:text-base"
           />
           <select
             value={form.category}
@@ -416,9 +469,34 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
           >
             {form.status}
           </span>
+          {isDirty && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-600/20">
+              Unsaved changes
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={undoStack.length === 0}
+              title="Undo"
+              className="rounded-lg p-1.5 text-slate-600 transition hover:bg-white disabled:opacity-35"
+            >
+              <Undo2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={redoStack.length === 0}
+              title="Redo"
+              className="rounded-lg p-1.5 text-slate-600 transition hover:bg-white disabled:opacity-35"
+            >
+              <Redo2 className="h-4 w-4" />
+            </button>
+          </div>
           <div className="hidden items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 sm:flex">
             {[
               { id: 'desktop', icon: Monitor },
@@ -493,10 +571,36 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
         </div>
       </div>
 
+      {/* Mobile / Tablet Panel Switcher */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-white p-1 lg:hidden">
+        {[
+          { id: 'components', label: 'Components' },
+          { id: 'canvas', label: 'Canvas' },
+          { id: 'properties', label: 'Properties' },
+        ].map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => setMobilePanel(p.id)}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              mobilePanel === p.id
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
       {/* 3-Panel Builder */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* LEFT PANEL - Components */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:col-span-3">
+        <div
+          className={`rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:col-span-3 lg:block ${
+            mobilePanel === 'components' ? 'block' : 'hidden'
+          }`}
+        >
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Components
@@ -551,7 +655,11 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
         </div>
 
         {/* CENTER PANEL - Live Builder Canvas */}
-        <div className="rounded-2xl border border-slate-200 bg-slate-100/70 p-4 lg:col-span-6">
+        <div
+          className={`rounded-2xl border border-slate-200 bg-slate-100/70 p-4 lg:col-span-6 lg:block ${
+            mobilePanel === 'canvas' ? 'block' : 'hidden'
+          }`}
+        >
           <div className={`mx-auto space-y-4 transition-all ${canvasMaxWidth}`}>
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="text-lg font-bold text-slate-900">{form.name || 'Untitled Form'}</div>
@@ -720,7 +828,11 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
         </div>
 
         {/* RIGHT PANEL - Inspector */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:col-span-3">
+        <div
+          className={`rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:col-span-3 lg:block ${
+            mobilePanel === 'properties' ? 'block' : 'hidden'
+          }`}
+        >
           <div className="mb-3 grid grid-cols-5 gap-1 rounded-xl bg-slate-100 p-1 text-[11px] font-semibold">
             {[
               { id: 'field', label: 'Field', icon: Layers },
@@ -1196,15 +1308,56 @@ export default function FormBuilderWorkspace({ initialForm = null, onSaved }) {
       {/* Live Preview Modal */}
       {showPreviewModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 p-6 shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setShowPreviewModal(false)}
-              className="sticky top-0 float-right rounded-full bg-white p-2 text-slate-600 shadow-sm hover:bg-slate-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <DynamicFormRenderer form={form} previewMode />
+          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-slate-100 shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+              <div className="flex items-center gap-2">
+                <Eye className="h-4 w-4 text-emerald-600" />
+                <span className="text-sm font-bold text-slate-900">
+                  Live Form Preview
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 capitalize">
+                  {viewport}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                  {[
+                    { id: 'desktop', icon: Monitor, label: 'Desktop' },
+                    { id: 'tablet', icon: Tablet, label: 'Tablet' },
+                    { id: 'mobile', icon: Smartphone, label: 'Mobile' },
+                  ].map((v) => {
+                    const Icon = v.icon;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => setViewport(v.id)}
+                        title={v.label}
+                        className={`rounded-lg p-1.5 transition ${
+                          viewport === v.id
+                            ? 'bg-white text-emerald-600 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPreviewModal(false)}
+                  className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              <div className={`mx-auto transition-all duration-200 ${canvasMaxWidth}`}>
+                <DynamicFormRenderer form={form} previewMode />
+              </div>
+            </div>
           </div>
         </div>
       )}
