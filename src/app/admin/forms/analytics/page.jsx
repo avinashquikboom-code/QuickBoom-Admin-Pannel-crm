@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { BarChart3, Eye, FileCheck2, Loader2, Percent } from 'lucide-react';
+import FormsSectionHeader from '@/components/dynamic-forms/FormsSectionHeader';
 import { toast } from '@/hooks/use-toast';
 import {
   dynamicFormsError,
@@ -41,27 +42,25 @@ export default function FormAnalyticsPage() {
   }, [selectedFormId]);
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Form Analytics</h1>
-          <p className="text-sm text-slate-500">
-            Track views, conversion rates, review status distribution, and daily submission trends.
-          </p>
-        </div>
-        <select
-          value={selectedFormId}
-          onChange={(e) => setSelectedFormId(e.target.value)}
-          className="min-w-[240px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800"
-        >
-          <option value="">Select Form</option>
-          {forms.map((f) => (
-            <option key={f.id} value={String(f.id)}>
-              {f.name}
-            </option>
-          ))}
-        </select>
-      </div>
+    <div className="space-y-5 p-6">
+      <FormsSectionHeader
+        title="Form Analytics"
+        subtitle="Track views, conversion rates, review status distribution, and daily submission trends."
+        rightSlot={
+          <select
+            value={selectedFormId}
+            onChange={(e) => setSelectedFormId(e.target.value)}
+            className="min-w-[220px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
+          >
+            <option value="">Select Form</option>
+            {forms.map((f) => (
+              <option key={f.id} value={String(f.id)}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        }
+      />
 
       {loading ? (
         <div className="flex items-center justify-center py-20 text-slate-500">
@@ -110,14 +109,26 @@ export default function FormAnalyticsPage() {
                 {Object.entries(analytics.statusBreakdown || {}).length === 0 ? (
                   <p className="text-xs text-slate-400">No submissions recorded yet.</p>
                 ) : (
-                  Object.entries(analytics.statusBreakdown || {}).map(([st, count]) => (
-                    <div key={st} className="flex items-center justify-between text-sm">
-                      <span className="font-medium text-slate-700">{st}</span>
-                      <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 font-bold text-slate-900">
-                        {count}
-                      </span>
-                    </div>
-                  ))
+                  Object.entries(analytics.statusBreakdown || {}).map(([st, count]) => {
+                    const total = Number(analytics.totalSubmissions) || 1;
+                    const pct = Math.round(((Number(count) || 0) / total) * 100);
+                    return (
+                      <div key={st} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-700">{st}</span>
+                          <span className="font-bold text-slate-900">
+                            {count} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                          <div
+                            className="h-full rounded-full bg-emerald-600 transition-all"
+                            style={{ width: `${Math.min(100, pct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>

@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LayoutTemplate, Loader2, Sparkles } from 'lucide-react';
+import { LayoutTemplate, Loader2, Search, Sparkles } from 'lucide-react';
+import FormsSectionHeader from '@/components/dynamic-forms/FormsSectionHeader';
 import { toast } from '@/hooks/use-toast';
 import {
   createFormFromTemplate,
@@ -13,6 +14,7 @@ import {
 export default function FormTemplatesPage() {
   const router = useRouter();
   const [templates, setTemplates] = useState([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [creatingId, setCreatingId] = useState(null);
 
@@ -49,23 +51,48 @@ export default function FormTemplatesPage() {
     }
   };
 
+  const visibleTemplates = templates.filter((tpl) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(tpl.name || '').toLowerCase().includes(q) ||
+      String(tpl.category || '').toLowerCase().includes(q) ||
+      String(tpl.description || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Form Templates</h1>
-        <p className="text-sm text-slate-500">
-          Launch ready-to-use, fully customizable templates such as the HOPKID Kids Audition & Model Registration Form.
-        </p>
+    <div className="space-y-5 p-6">
+      <FormsSectionHeader
+        title="Form Templates"
+        subtitle="Launch ready-to-use, customizable templates such as HOPKID Kids Audition & Model Registration."
+      />
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="relative max-w-md">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search templates by name or category..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:bg-white"
+          />
+        </div>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-20 text-slate-500">
+        <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white py-20 text-slate-500 shadow-xs">
           <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
           Loading templates...
         </div>
+      ) : visibleTemplates.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm text-slate-500">
+          No templates match your search.
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {templates.map((tpl) => {
+          {visibleTemplates.map((tpl) => {
             const sectionCount = tpl.schemaJson?.sections?.length || 0;
             const fieldCount = (tpl.schemaJson?.sections || []).reduce(
               (acc, s) => acc + (s.fields?.length || 0),

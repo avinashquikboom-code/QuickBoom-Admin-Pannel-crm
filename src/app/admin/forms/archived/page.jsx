@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, RotateCcw, Trash2 } from 'lucide-react';
+import FormsSectionHeader from '@/components/dynamic-forms/FormsSectionHeader';
 import { toast } from '@/hooks/use-toast';
 import {
   deleteDynamicForm,
@@ -64,12 +65,10 @@ export default function ArchivedFormsPage() {
 
   return (
     <div className="space-y-5 p-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Archived Forms</h1>
-        <p className="text-sm text-slate-500">
-          Restore archived forms back to Draft or permanently remove unused forms.
-        </p>
-      </div>
+      <FormsSectionHeader
+        title="Archived Forms"
+        subtitle="Restore archived forms back to Draft or permanently remove unused forms."
+      />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
         {loading ? (
