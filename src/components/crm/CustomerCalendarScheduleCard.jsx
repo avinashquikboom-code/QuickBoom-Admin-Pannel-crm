@@ -116,12 +116,18 @@ export default function CustomerCalendarScheduleCard({ customerId }) {
 
     setBusy(true);
     try {
-      await api.put(`/admin/customers/${customerId}/calendar-schedule/config`, {
+      const res = await api.put(`/admin/customers/${customerId}/calendar-schedule/config`, {
         enabled: autoEnabled,
         delayDays: parsedDelay,
         customStartDate: startDate || null,
       });
-      toast({ title: 'Customer calendar settings saved' });
+      const payload = res?.data || res;
+      const rescheduled = payload?.rescheduleResult;
+      toast({
+        title: rescheduled?.success
+          ? `Calendar settings saved & rescheduled (${rescheduled.createdCount ?? 0} entries)`
+          : 'Customer calendar settings saved',
+      });
       load();
     } catch (err) {
       toast({
