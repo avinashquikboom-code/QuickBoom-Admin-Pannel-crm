@@ -156,7 +156,6 @@ export const influencerNavigation = [
 
 export const settingsNavigation = [
     { name: 'General Settings', href: '/admin/settings', icon: faGear, matchExact: true },
-    { name: 'Customer Calendar Automation', href: '/admin/settings/customer-calendar-automation', icon: faClock },
     { name: 'Integrations', href: '/admin/settings/integrations', icon: faBolt },
     { name: 'Meta Billing & Payments', href: '/admin/settings/integrations/meta-billing', icon: faCreditCard },
     { name: 'Google Maps Management', href: '/admin/settings/google-maps', icon: faLocationDot },
