@@ -8,6 +8,7 @@ import { Button } from '@/components/common/Button';
 import { toast } from '@/hooks/use-toast';
 import { CrmScreen } from '@/modules/crm/CrmScreen';
 import { CustomerPasswordDrawer } from '@/modules/crm/components/CustomerPasswordDrawer';
+import CustomerCalendarScheduleCard from '@/components/crm/CustomerCalendarScheduleCard';
 import { faKey } from '@fortawesome/free-solid-svg-icons';
 import {
   assignCustomerTeam,
@@ -778,20 +779,23 @@ export default function CustomersRoute() {
             : []
         }
         detail={(row) => (
-          <CustomerDetail
-            row={row}
-            onEdit={() => {}}
-            onAssignTeam={(customer) => setAssignModalCustomer(customer)}
-            onResetPassword={
-              allowed
-                ? (customer) => {
-                    setPasswordDrawerCustomer(customer);
-                    setPasswordDrawerMode(customer?.hasAuthAccount ? 'reset' : 'set');
-                    setPasswordDrawerOpen(true);
-                  }
-                : undefined
-            }
-          />
+          <>
+            <CustomerDetail
+              row={row}
+              onEdit={() => {}}
+              onAssignTeam={(customer) => setAssignModalCustomer(customer)}
+              onResetPassword={
+                allowed
+                  ? (customer) => {
+                      setPasswordDrawerCustomer(customer);
+                      setPasswordDrawerMode(customer?.hasAuthAccount ? 'reset' : 'set');
+                      setPasswordDrawerOpen(true);
+                    }
+                  : undefined
+              }
+            />
+            <CustomerCalendarScheduleCard customerId={row?.id} />
+          </>
         )}
         toolbar={({ selected, clearSelection }) => {
           clearSelectionRef.current = clearSelection;
