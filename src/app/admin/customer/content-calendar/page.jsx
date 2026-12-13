@@ -1372,7 +1372,7 @@ export default function ContentCalendarPage() {
                   >
                     <option value="">Unassigned</option>
                     {employees.map((emp) => (
-                      <option key={emp.id} value={String(emp.id)}>
+                      <option key={emp.recordId} value={String(emp.recordId)}>
                         {emp.name}
                         {emp.department ? ` (${emp.department})` : ''}
                       </option>
