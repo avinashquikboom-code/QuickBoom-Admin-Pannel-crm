@@ -273,6 +273,24 @@ export default function CustomerCalendarScheduleCard({ customerId }) {
                 {data.generationStatus || 'PENDING'}
               </div>
             </div>
+            <div className="rounded-xl bg-emerald-50/70 p-2.5">
+              <div className="text-[11px] text-emerald-700">Active Activities</div>
+              <div className="mt-0.5 font-semibold text-emerald-900">
+                {data.activityCounts?.active ?? 0}
+              </div>
+            </div>
+            <div className="rounded-xl bg-blue-50/70 p-2.5">
+              <div className="text-[11px] text-blue-700">Completed Activities</div>
+              <div className="mt-0.5 font-semibold text-blue-900">
+                {data.activityCounts?.completed ?? 0}
+              </div>
+            </div>
+            <div className="rounded-xl bg-rose-50/70 p-2.5">
+              <div className="text-[11px] text-rose-700">Cancelled Activities</div>
+              <div className="mt-0.5 font-semibold text-rose-900">
+                {data.activityCounts?.cancelled ?? 0}
+              </div>
+            </div>
           </div>
 
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
