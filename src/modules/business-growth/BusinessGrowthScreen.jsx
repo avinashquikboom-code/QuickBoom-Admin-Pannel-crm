@@ -172,13 +172,23 @@ export function BusinessGrowthScreen({ initialTab = 'overview' }) {
     setLoadError(null);
     setNotAvailableYet(false);
     try {
-      // Check the overview first so an unavailable integration fails only once.
       const ov = await loadGrowthOverview();
 
-      // Older servers return simulated records. Require an explicit provenance
-      // contract before allowing the dashboard to display any values.
       if (ov?.source !== 'google-api-verified') {
         throw new Error('Google API data has not been verified.');
+      }
+
+      setOverview(ov);
+
+      // If disconnected, not configured, expired, or in error state, render the dedicated state card
+      if (ov.connectionStatus && ov.connectionStatus !== 'CONNECTED') {
+        setGoogleAdsData(null);
+        setCampaigns([]);
+        setBusinessProfile(null);
+        setReviewsData(null);
+        setAnalyticsData(null);
+        setSettings(null);
+        return;
       }
 
       const [ads, camp, prof, rev, ana, set] = await Promise.all([
@@ -190,7 +200,6 @@ export function BusinessGrowthScreen({ initialTab = 'overview' }) {
         loadGrowthSettings(),
       ]);
 
-      if (ov) setOverview(ov);
       if (ads) setGoogleAdsData(ads);
       if (camp?.campaigns) setCampaigns(camp.campaigns);
       if (prof?.profile) {
@@ -208,12 +217,15 @@ export function BusinessGrowthScreen({ initialTab = 'overview' }) {
       if (ana) setAnalyticsData(ana);
       if (set) setSettings(set);
     } catch (error) {
-      // The server reports this while the Google integration is not built or set up.
       setNotAvailableYet(
         error?.response?.status === 503 &&
           String(error?.response?.data?.message || '').startsWith('Google Business Growth integration is unavailable'),
       );
-      setLoadError(error?.response?.data?.message || error?.message || 'Unable to load Google integration data.');
+      setLoadError(
+        error?.response?.data?.message ||
+          error?.message ||
+          'Unable to load Google integration data.',
+      );
     } finally {
       setLoading(false);
     }
@@ -458,16 +470,147 @@ export function BusinessGrowthScreen({ initialTab = 'overview' }) {
     );
   }
 
+  const handleStartOAuthConnect = async () => {
+    try {
+      const res = await connectGoogleOAuth('GOOGLE_BUSINESS_GROWTH');
+      if (res?.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+        return;
+      }
+      toast.error('Google OAuth URL was not returned.');
+    } catch (err) {
+      toast.error(
+        err?.response?.data?.message ||
+          'Unable to start Google OAuth. Verify Google Client ID, Secret, and Redirect URI in Integration Settings.',
+      );
+    }
+  };
+
   if (loading || loadError) {
     return (
       <div className="min-w-0 w-full max-w-full space-y-6 pb-20">
         <PageHeader category="MARKETING & PROMOTIONS" title="Business Growth" icon={faArrowTrendUp} description="Google integration status" />
         <div role={loadError ? 'alert' : 'status'} className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-700">
-          {loading ? 'Loading Google integration data…' : <>
-            <p className="font-semibold">Google integration unavailable</p>
-            <p className="mt-2">{typeof loadError === 'string' ? loadError : 'Unable to load Google integration data.'}</p>
-            <Button type="button" variant="outline" className="mt-4" onClick={fetchData}>Retry</Button>
-          </>}
+          {loading ? 'Loading Google integration data…' : (
+            <div className="space-y-3">
+              <p className="font-semibold text-slate-900">Google integration unavailable</p>
+              <p className="text-slate-600">{typeof loadError === 'string' ? loadError : 'Unable to load Google integration data.'}</p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button type="button" variant="outline" onClick={fetchData}>Retry</Button>
+                <Button type="button" onClick={() => router.push('/admin/settings/integrations')}>
+                  Open Integration Settings
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (overview?.connectionStatus && overview.connectionStatus !== 'CONNECTED') {
+    const connStatus = overview.connectionStatus;
+    const isExpired = connStatus === 'EXPIRED';
+    const isNotConfigured = connStatus === 'NOT_CONFIGURED';
+    const isError = connStatus === 'ERROR';
+
+    return (
+      <div className="min-w-0 w-full max-w-full space-y-6 pb-20">
+        <PageHeader
+          category="MARKETING & PROMOTIONS"
+          title="Business Growth"
+          icon={faArrowTrendUp}
+          description="Google Ads, Business Profile and customer reviews"
+        />
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex items-start gap-3">
+              <span
+                className={cn(
+                  'flex size-10 shrink-0 items-center justify-center rounded-xl text-white',
+                  isExpired || isError ? 'bg-amber-500' : 'bg-slate-800',
+                )}
+              >
+                <FontAwesomeIcon
+                  icon={isExpired || isError ? faTriangleExclamation : faShield}
+                  className="size-4"
+                />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {isExpired
+                    ? 'Google Authorization Expired'
+                    : isNotConfigured
+                      ? 'Google OAuth Not Configured'
+                      : isError
+                        ? 'Google API Connection Error'
+                        : 'Google Account Disconnected'}
+                </h3>
+                <p className="mt-1 text-xs text-slate-600">
+                  {overview.errorMessage ||
+                    'Connect your Google account to view real-time Google Ads and Google Business Profile metrics.'}
+                </p>
+              </div>
+            </div>
+            <span
+              className={cn(
+                'self-start rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wide',
+                isExpired || isError
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-slate-100 text-slate-700',
+              )}
+            >
+              {connStatus}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="rounded-xl bg-slate-50 p-3">
+              <span className="text-slate-500">Last Attempted Sync</span>
+              <p className="mt-1 font-semibold text-slate-900">
+                {overview.lastAttemptedAt
+                  ? new Date(overview.lastAttemptedAt).toLocaleString('en-IN')
+                  : 'Just now'}
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <span className="text-slate-500">Last Successful Sync</span>
+              <p className="mt-1 font-semibold text-slate-900">
+                {overview.lastSyncedAt
+                  ? new Date(overview.lastSyncedAt).toLocaleString('en-IN')
+                  : 'Never synchronized'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {!isNotConfigured && (
+              <Button
+                type="button"
+                onClick={handleStartOAuthConnect}
+                className="bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold rounded-xl"
+              >
+                {isExpired ? 'Reconnect Google Account' : 'Connect Google Account'}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={fetchData}
+              className="text-xs font-semibold rounded-xl"
+            >
+              <FontAwesomeIcon icon={faRotate} className="mr-1.5 size-3" />
+              Retry
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => router.push('/admin/settings/integrations')}
+              className="text-xs font-semibold rounded-xl"
+            >
+              Configure in Integration Settings
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -519,13 +662,23 @@ export function BusinessGrowthScreen({ initialTab = 'overview' }) {
               </span>
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Target Account: <span className="font-semibold text-slate-700">{settings?.googleAds?.accountName || 'QuikBoom Enterprise Ads'}</span> ({settings?.googleAds?.customerId || '489-102-3918'})
+              Account: <span className="font-semibold text-slate-700">{overview?.accountName || settings?.googleAds?.accountName || 'Google Account'}</span>
+              {overview?.services?.googleAds && (
+                <span className="ml-2">
+                  • Google Ads: <strong>{overview.services.googleAds.available ? 'Active' : overview.services.googleAds.status}</strong>
+                </span>
+              )}
+              {overview?.services?.businessProfile && (
+                <span className="ml-2">
+                  • Business Profile: <strong>{overview.services.businessProfile.available ? 'Active' : overview.services.businessProfile.status}</strong>
+                </span>
+              )}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2 text-[11px] text-slate-500 self-end sm:self-auto">
           <FontAwesomeIcon icon={faClock} className="size-3 text-slate-400" />
-          <span>Last synchronized: {overview?.lastSyncedAt ? new Date(overview.lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '12 mins ago'}</span>
+          <span>Last synchronized: {overview?.lastSyncedAt ? new Date(overview.lastSyncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Not synced yet'}</span>
         </div>
       </div>
 
@@ -567,43 +720,67 @@ export function BusinessGrowthScreen({ initialTab = 'overview' }) {
             {/* Total Ad Spend */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Ad Spend</span>
-              <p className="mt-2 text-xl font-extrabold text-slate-900">₹{(overview?.kpis?.totalAdSpend || 279589).toLocaleString('en-IN')}</p>
-              <span className="text-[10px] text-emerald-700 font-semibold mt-1 inline-block">+14.2% vs last month</span>
+              <p className="mt-2 text-xl font-extrabold text-slate-900">
+                {overview?.kpis?.totalAdSpend != null
+                  ? `₹${Number(overview.kpis.totalAdSpend).toLocaleString('en-IN')}`
+                  : 'Not available'}
+              </p>
+              <span className="text-[10px] text-slate-500 font-medium mt-1 inline-block">Google Ads</span>
             </div>
 
             {/* Total Impressions */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Impressions</span>
-              <p className="mt-2 text-xl font-extrabold text-slate-900">{(overview?.kpis?.totalImpressions || 277170).toLocaleString('en-IN')}</p>
+              <p className="mt-2 text-xl font-extrabold text-slate-900">
+                {overview?.kpis?.totalImpressions != null
+                  ? Number(overview.kpis.totalImpressions).toLocaleString('en-IN')
+                  : 'Not available'}
+              </p>
               <span className="text-[10px] text-slate-500 font-medium mt-1 inline-block">Google Ads & Network</span>
             </div>
 
             {/* Total Clicks */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Clicks</span>
-              <p className="mt-2 text-xl font-extrabold text-slate-900">{(overview?.kpis?.totalClicks || 14120).toLocaleString('en-IN')}</p>
-              <span className="text-[10px] text-emerald-700 font-semibold mt-1 inline-block">5.09% Overall CTR</span>
+              <p className="mt-2 text-xl font-extrabold text-slate-900">
+                {overview?.kpis?.totalClicks != null
+                  ? Number(overview.kpis.totalClicks).toLocaleString('en-IN')
+                  : 'Not available'}
+              </p>
+              <span className="text-[10px] text-slate-500 font-medium mt-1 inline-block">Google Ads</span>
             </div>
 
             {/* Total Conversions */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Conversions</span>
-              <p className="mt-2 text-xl font-extrabold text-slate-900">{(overview?.kpis?.totalConversions || 925).toLocaleString('en-IN')}</p>
-              <span className="text-[10px] text-emerald-700 font-semibold mt-1 inline-block">Verified Lead Enquiries</span>
+              <p className="mt-2 text-xl font-extrabold text-slate-900">
+                {overview?.kpis?.totalConversions != null
+                  ? Number(overview.kpis.totalConversions).toLocaleString('en-IN')
+                  : 'Not available'}
+              </p>
+              <span className="text-[10px] text-slate-500 font-medium mt-1 inline-block">Verified Conversions</span>
             </div>
 
             {/* Cost Per Click */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Cost Per Click (CPC)</span>
-              <p className="mt-2 text-xl font-extrabold text-slate-900">₹{overview?.kpis?.avgCpc || '19.80'}</p>
+              <p className="mt-2 text-xl font-extrabold text-slate-900">
+                {overview?.kpis?.avgCpc != null
+                  ? `₹${overview.kpis.avgCpc}`
+                  : 'Not available'}
+              </p>
               <span className="text-[10px] text-slate-500 font-medium mt-1 inline-block">Avg across active bids</span>
             </div>
 
             {/* Active Campaigns */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Campaigns</span>
-              <p className="mt-2 text-xl font-extrabold text-slate-900">{overview?.kpis?.activeCampaigns || 3}</p>
-              <span className="text-[10px] text-emerald-700 font-semibold mt-1 inline-block">Live bidding enabled</span>
+              <p className="mt-2 text-xl font-extrabold text-slate-900">
+                {overview?.kpis?.activeCampaigns != null
+                  ? overview.kpis.activeCampaigns
+                  : 'Not available'}
+              </p>
+              <span className="text-[10px] text-slate-500 font-medium mt-1 inline-block">Google Ads</span>
             </div>
 
             {/* Google Business Rating */}
