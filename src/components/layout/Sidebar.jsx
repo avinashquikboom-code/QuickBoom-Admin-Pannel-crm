@@ -47,6 +47,7 @@ import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import { useSidebarStore } from '@/hooks/use-sidebar-store';
 import { toast } from '@/hooks/use-toast';
 import { logoutAdmin } from '@/lib/auth/admin-login';
+import { useSuperAdminAccess } from '@/lib/auth/super-admin';
 import { cn } from '@/lib/utils';
 
 const groups = [
@@ -66,6 +67,13 @@ const groups = [
     { name: 'Reports', icon: faChartBar, href: '/admin/reports' },
     { name: 'Settings', icon: faGear, items: settingsNavigation },
 ];
+
+// Drops entries marked superAdminOnly unless the signed-in user is a strict Super Admin.
+function filterNavItems(items, isSuperAdmin) {
+    return items
+        .filter((item) => !item.superAdminOnly || isSuperAdmin)
+        .map((item) => (item.children ? { ...item, children: filterNavItems(item.children, isSuperAdmin) } : item));
+}
 
 function isActive(item, pathname, currentSearch = '') {
     if (!item?.href) return false;
@@ -306,6 +314,11 @@ function SidebarContent({ className = '', onNavigate }) {
     const [mounted, setMounted] = React.useState(false);
     const { collapsed, setCollapsed } = useSidebarStore();
     const isCollapsed = mounted && collapsed && !onNavigate;
+    const { isSuperAdmin } = useSuperAdminAccess();
+    const visibleGroups = React.useMemo(
+        () => groups.map((group) => (group.items ? { ...group, items: filterNavItems(group.items, isSuperAdmin) } : group)),
+        [isSuperAdmin]
+    );
 
     React.useEffect(() => {
         setMounted(true);
@@ -379,7 +392,7 @@ function SidebarContent({ className = '', onNavigate }) {
             )}
             <ScrollArea className="min-h-0 flex-1">
                 <nav aria-label="Main navigation" className={cn('space-y-1 p-3', isCollapsed && 'px-2')}>
-                    {groups.map((group) =>
+                    {visibleGroups.map((group) =>
                         group.href ? (
                             <FlatLink
                                 key={group.name}

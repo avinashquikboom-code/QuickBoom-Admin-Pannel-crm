@@ -26,6 +26,7 @@ import {
     faMoneyBill,
     faPlus,
     faRectangleAd,
+    faShieldHalved,
     faArrowTrendUp,
     faStore,
     faCheckCircle,
@@ -158,6 +159,8 @@ export const settingsNavigation = [
     { name: 'General Settings', href: '/admin/settings', icon: faGear, matchExact: true },
     { name: 'Integrations', href: '/admin/settings/integrations', icon: faBolt },
     { name: 'Meta Billing & Payments', href: '/admin/settings/integrations/meta-billing', icon: faCreditCard },
+    // superAdminOnly: the sidebar hides this entry unless the user is a strict Super Admin.
+    { name: 'IAP Settings', href: '/admin/settings/payment-verification', icon: faShieldHalved, superAdminOnly: true },
     { name: 'Google Maps Management', href: '/admin/settings/google-maps', icon: faLocationDot },
     { name: 'Data Management', href: '/admin/settings/data-management', icon: faTrash },
     { name: 'Activity Logs', href: '/admin/settings/activity-logs', icon: faChartBar },
