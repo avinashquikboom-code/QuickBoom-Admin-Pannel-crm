@@ -3,8 +3,11 @@
 import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
+  CheckCircle2,
   CreditCard,
+  Download,
   FileText,
   LayoutDashboard,
   Menu,
@@ -23,7 +26,16 @@ import { PosFullScreenLoader } from '@/components/pos/PosFullScreenLoader';
 import { toast } from '@/hooks/use-toast';
 import { readSession } from '@/lib/auth/admin-session';
 import { crmError } from '@/modules/crm/crm-api';
-import { fetchPosEligibleLeads, fetchPosPlans } from '@/modules/pos/pos-api';
+import {
+  createPosBill,
+  createPosHoldBill,
+  downloadSalesInvoicePdf,
+  fetchPosCatalog,
+  fetchPosEligibleLeads,
+  fetchPosPlans,
+  listPosHoldBills,
+  resumePosHoldBill,
+} from '@/modules/pos/pos-api';
 import api from '../../../../lib/api';
 
 const POS_STATE = {
@@ -69,7 +81,10 @@ function firstCycle(plan) {
 function createEmptyBillRow() {
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    productId: '',
     planId: '',
+    itemCode: '',
+    mrp: 0,
     name: '',
     cycle: 'MONTHLY',
     qty: 1,
@@ -80,6 +95,20 @@ function createEmptyBillRow() {
 }
 
 export default function PosTerminalPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <PosFullScreenLoader progress={10} stepLabel="Loading POS Terminal..." />
+      }
+    >
+      <PosTerminalInner />
+    </React.Suspense>
+  );
+}
+
+function PosTerminalInner() {
+  const searchParams = useSearchParams();
+  const resumeHoldIdParam = searchParams.get('resumeHoldId');
   const [posState, setPosState] = React.useState(POS_STATE.INITIALIZING);
   const [progress, setProgress] = React.useState(0);
   const [stepLabel, setStepLabel] = React.useState('Validating session...');
@@ -110,12 +139,16 @@ export default function PosTerminalPage() {
     'UPI',
     'Card',
     'Bank Transfer',
+    'Pay Later',
+    'Multiple',
   ]);
 
   // Billing State (POS_READY)
   const [customerQuery, setCustomerQuery] = React.useState('');
   const [customerDropdownOpen, setCustomerDropdownOpen] = React.useState(false);
   const [selectedCustomer, setSelectedCustomer] = React.useState(null);
+  const [walkInName, setWalkInName] = React.useState('');
+  const [walkInPhone, setWalkInPhone] = React.useState('');
   const customerBoxRef = React.useRef(null);
 
   const [productQuery, setProductQuery] = React.useState('');
@@ -127,7 +160,20 @@ export default function PosTerminalPage() {
   const [discountValue, setDiscountValue] = React.useState('0');
   const [extraCharges, setExtraCharges] = React.useState('0');
   const [paymentMode, setPaymentMode] = React.useState('UPI');
+  const [customPaidAmount, setCustomPaidAmount] = React.useState('');
+  const [transactionRef, setTransactionRef] = React.useState('');
+  const [splitPayments, setSplitPayments] = React.useState([
+    { paymentMethod: 'CASH', amount: '', transactionRef: '' },
+    { paymentMethod: 'UPI', amount: '', transactionRef: '' },
+  ]);
   const [heldBills, setHeldBills] = React.useState([]);
+  const [activeHoldBillId, setActiveHoldBillId] = React.useState(null);
+  const [submittingBill, setSubmittingBill] = React.useState(false);
+  const [holdingBill, setHoldingBill] = React.useState(false);
+  const [completedInvoice, setCompletedInvoice] = React.useState(null);
+  const billIdempotencyRef = React.useRef(
+    `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   const [menuOpen, setMenuOpen] = React.useState(false);
 
   const runInitialization = React.useCallback(async () => {
@@ -191,9 +237,22 @@ export default function PosTerminalPage() {
 
       // 4. Product & Inventory Data
       if (!done.products) {
-        setStepLabel('Loading products & packages...');
-        const plansList = await fetchPosPlans();
-        setProducts(plansList);
+        setStepLabel('Loading products & inventory...');
+        const catalog = await fetchPosCatalog().catch(() => null);
+        const plansList = catalog?.plans?.length ? catalog.plans : await fetchPosPlans();
+        const invProducts = Array.isArray(catalog?.products)
+          ? catalog.products.map((p) => ({
+              ...p,
+              isInventoryProduct: true,
+              code: p.sku,
+              monthlyPrice: p.unitPrice,
+            }))
+          : [];
+        const planItems = (Array.isArray(plansList) ? plansList : []).map((p) => ({
+          ...p,
+          isInventoryProduct: false,
+        }));
+        setProducts([...invProducts, ...planItems]);
         done.products = true;
         updateProgress();
       }
@@ -201,20 +260,42 @@ export default function PosTerminalPage() {
       // 5. Customer Data
       if (!done.customers) {
         setStepLabel('Loading customer directory...');
-        const leadsList = await fetchPosEligibleLeads('');
-        setCustomers(leadsList);
+        const [catalog, leadsList] = await Promise.all([
+          fetchPosCatalog().catch(() => ({ customers: [] })),
+          fetchPosEligibleLeads('').catch(() => []),
+        ]);
+        const registered = (Array.isArray(catalog?.customers) ? catalog.customers : []).map(
+          (c) => ({ ...c, kind: 'CUSTOMER' }),
+        );
+        const leads = (Array.isArray(leadsList) ? leadsList : []).map((l) => ({
+          ...l,
+          kind: 'LEAD',
+        }));
+        setCustomers([...registered, ...leads]);
         done.customers = true;
         updateProgress();
       }
 
       // 6. POS Settings & Payment Configuration
       if (!done.payment) {
-        setStepLabel('Loading payment configuration...');
-        const payRes = await api.get('/payment-settings').catch(() => null);
+        setStepLabel('Loading payment configuration & held bills...');
+        const [payRes, holds] = await Promise.all([
+          api.get('/payment-settings').catch(() => null),
+          listPosHoldBills({ status: 'HELD' }).catch(() => []),
+        ]);
         const payData = payRes?.data?.data || payRes?.data || null;
         if (payData?.razorpayEnabled) {
-          setPaymentMethods(['UPI', 'Card', 'Razorpay', 'Cash', 'Bank Transfer']);
+          setPaymentMethods([
+            'UPI',
+            'Card',
+            'Razorpay',
+            'Cash',
+            'Bank Transfer',
+            'Pay Later',
+            'Multiple',
+          ]);
         }
+        setHeldBills(Array.isArray(holds) ? holds : []);
         done.payment = true;
         updateProgress();
       }
@@ -233,6 +314,44 @@ export default function PosTerminalPage() {
   React.useEffect(() => {
     runInitialization();
   }, [runInitialization]);
+
+  const applyHeldBillToCart = React.useCallback((hb) => {
+    if (!hb) return;
+    const restoredRows = Array.isArray(hb.items) && hb.items.length > 0
+      ? hb.items.map((it, idx) => ({
+          ...createEmptyBillRow(),
+          ...it,
+          key: it.key || `${Date.now()}-${idx}`,
+        }))
+      : [createEmptyBillRow()];
+    setRows(restoredRows);
+    if (hb.customerSnapshot) {
+      setSelectedCustomer(hb.customerSnapshot);
+      setCustomerQuery(hb.customerSnapshot.name || '');
+    } else {
+      setSelectedCustomer(null);
+      setCustomerQuery('');
+    }
+    setDiscountType(hb.discountType || 'PERCENTAGE');
+    setDiscountValue(String(hb.discountValue ?? 0));
+    setExtraCharges(String(hb.extraCharges ?? 0));
+    setActiveHoldBillId(hb.id);
+    setHeldBills((prev) => prev.filter((x) => x.id !== hb.id));
+  }, []);
+
+  React.useEffect(() => {
+    if (posState !== POS_STATE.READY || !resumeHoldIdParam) return;
+    const holdId = Number(resumeHoldIdParam);
+    if (!Number.isInteger(holdId) || holdId <= 0) return;
+    resumePosHoldBill(holdId)
+      .then((hb) => {
+        applyHeldBillToCart(hb);
+        toast.success(`Resumed held bill ${hb.holdNo || `#${holdId}`}`);
+      })
+      .catch((err) => {
+        toast.error(crmError(err) || 'Failed to resume held bill.');
+      });
+  }, [posState, resumeHoldIdParam, applyHeldBillToCart]);
 
   React.useEffect(() => {
     const onDocClick = (e) => {
@@ -270,18 +389,22 @@ export default function PosTerminalPage() {
     );
   }, [products, productQuery]);
 
-  const addProductRow = (plan) => {
-    const cycle = firstCycle(plan);
-    const price = priceForCycle(plan, cycle);
+  const addProductRow = (item) => {
+    const isProd = Boolean(item?.isInventoryProduct);
+    const cycle = isProd ? 'ONE_TIME' : firstCycle(item);
+    const price = isProd ? round2(item.unitPrice) : priceForCycle(item, cycle);
     const newRow = {
       key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      planId: String(plan.id),
-      name: plan.name,
+      productId: isProd ? String(item.id) : '',
+      planId: isProd ? '' : String(item.id),
+      itemCode: item.sku || item.code || '',
+      mrp: price,
+      name: item.name,
       cycle,
       qty: 1,
       price,
       discount: 0,
-      taxPct: 0,
+      taxPct: isProd ? Number(item.taxRate || 0) : 0,
     };
     setRows((prev) => {
       if (prev.length === 1 && !prev[0].name.trim() && Number(prev[0].price) === 0) {
@@ -707,12 +830,38 @@ export default function PosTerminalPage() {
             </h3>
             {selectedCustomer ? (
               <div className="rounded-lg bg-slate-50 p-2.5 text-xs space-y-1">
-                <div className="font-bold text-slate-900">{selectedCustomer.name}</div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900">{selectedCustomer.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCustomer(null);
+                      setCustomerQuery('');
+                    }}
+                    className="text-[11px] font-semibold text-rose-600 hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
                 <div className="text-slate-600">{selectedCustomer.phone || '—'}</div>
                 <div className="text-slate-600">{selectedCustomer.email || '—'}</div>
               </div>
             ) : (
-              <p className="text-xs text-slate-400">Walk-in / Select customer above</p>
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-slate-500">Walk-in customer (optional details):</p>
+                <Input
+                  value={walkInName}
+                  onChange={(e) => setWalkInName(e.target.value)}
+                  placeholder="Walk-in customer name"
+                  className="h-8 rounded-lg border-slate-200 text-xs"
+                />
+                <Input
+                  value={walkInPhone}
+                  onChange={(e) => setWalkInPhone(e.target.value)}
+                  placeholder="Mobile number"
+                  className="h-8 rounded-lg border-slate-200 text-xs"
+                />
+              </div>
             )}
           </div>
 
@@ -737,26 +886,106 @@ export default function PosTerminalPage() {
                 </button>
               ))}
             </div>
+
+            {paymentMode === 'Multiple' ? (
+              <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
+                {splitPayments.map((leg, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-1.5">
+                    <select
+                      value={leg.paymentMethod}
+                      onChange={(e) =>
+                        setSplitPayments((prev) =>
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, paymentMethod: e.target.value } : x,
+                          ),
+                        )
+                      }
+                      className="col-span-5 h-8 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold"
+                    >
+                      <option value="CASH">Cash</option>
+                      <option value="UPI">UPI</option>
+                      <option value="CARD">Card</option>
+                      <option value="BANK_TRANSFER">Bank</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={0}
+                      placeholder="Amount"
+                      value={leg.amount}
+                      onChange={(e) =>
+                        setSplitPayments((prev) =>
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, amount: e.target.value } : x,
+                          ),
+                        )
+                      }
+                      className="col-span-7 h-8 rounded-lg border border-slate-200 px-2 text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : paymentMode !== 'Pay Later' ? (
+              <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500">
+                    Paid Amount (optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder={String(grandTotal)}
+                    value={customPaidAmount}
+                    onChange={(e) => setCustomPaidAmount(e.target.value)}
+                    className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500">
+                    Txn Reference
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="UTR / Ref"
+                    value={transactionRef}
+                    onChange={(e) => setTransactionRef(e.target.value)}
+                    className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
+                  />
+                </div>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-amber-700">
+                Creates an unpaid pending invoice with full due balance.
+              </p>
+            )}
           </div>
 
           {heldBills.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-xs space-y-2">
-              <div className="font-bold text-amber-900">
-                Held Bills ({heldBills.length})
+              <div className="flex items-center justify-between font-bold text-amber-900">
+                <span>Held Bills ({heldBills.length})</span>
+                <Link href="/admin/pos/hold-bills" className="text-[11px] underline">
+                  View All
+                </Link>
               </div>
-              {heldBills.map((hb) => (
+              {heldBills.slice(0, 5).map((hb) => (
                 <button
                   key={hb.id}
                   type="button"
-                  onClick={() => {
-                    setRows(hb.rows);
-                    setSelectedCustomer(hb.customer);
-                    setHeldBills((prev) => prev.filter((x) => x.id !== hb.id));
+                  onClick={async () => {
+                    try {
+                      const resumed = await resumePosHoldBill(hb.id);
+                      applyHeldBillToCart(resumed);
+                      toast.success(`Resumed ${hb.holdNo || 'held bill'}`);
+                    } catch (err) {
+                      toast.error(crmError(err) || 'Failed to resume bill.');
+                    }
                   }}
-                  className="flex w-full items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-left font-semibold text-slate-800 shadow-2xs"
+                  className="flex w-full items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-left font-semibold text-slate-800 shadow-2xs hover:bg-amber-100/40"
                 >
-                  <span>{hb.customer?.name || 'Walk-in'}</span>
-                  <span>{formatInr(hb.total)}</span>
+                  <span className="truncate">
+                    {hb.customerSnapshot?.name || 'Walk-in'}
+                  </span>
+                  <span>{formatInr(hb.estimatedTotal ?? hb.total ?? 0)}</span>
                 </button>
               ))}
             </div>
@@ -825,8 +1054,14 @@ export default function PosTerminalPage() {
                 setRows([createEmptyBillRow()]);
                 setSelectedCustomer(null);
                 setCustomerQuery('');
+                setWalkInName('');
+                setWalkInPhone('');
                 setDiscountValue('0');
                 setExtraCharges('0');
+                setCustomPaidAmount('');
+                setTransactionRef('');
+                setActiveHoldBillId(null);
+                billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
               }}
               className="h-9 rounded-lg border-slate-200 text-xs font-semibold"
             >
@@ -835,43 +1070,236 @@ export default function PosTerminalPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                setHeldBills((prev) => [
-                  ...prev,
-                  {
-                    id: Date.now(),
-                    rows,
-                    customer: selectedCustomer,
-                    total: grandTotal,
-                  },
-                ]);
-                setRows([createEmptyBillRow()]);
-                setSelectedCustomer(null);
-                setCustomerQuery('');
-                toast.success('Bill placed on hold');
+              disabled={holdingBill || submittingBill}
+              onClick={async () => {
+                const valid = rows.filter((r) => String(r.name || '').trim());
+                if (valid.length === 0) {
+                  toast.error('Add at least one item to place a bill on hold.');
+                  return;
+                }
+                setHoldingBill(true);
+                try {
+                  const createdHold = await createPosHoldBill({
+                    customerId:
+                      selectedCustomer?.kind === 'CUSTOMER'
+                        ? selectedCustomer.id
+                        : undefined,
+                    leadId:
+                      selectedCustomer?.kind === 'LEAD'
+                        ? selectedCustomer.id
+                        : undefined,
+                    customerSnapshot: selectedCustomer || (walkInName || walkInPhone ? { name: walkInName || 'Walk-In Customer', phone: walkInPhone } : null),
+                    storeName: storeInfo.name,
+                    branchName: storeInfo.branch,
+                    items: valid,
+                    discountType,
+                    discountValue: Number(discountValue || 0),
+                    extraCharges: Number(extraCharges || 0),
+                    estimatedTotal: grandTotal,
+                  });
+                  setHeldBills((prev) => [createdHold, ...prev]);
+                  setRows([createEmptyBillRow()]);
+                  setSelectedCustomer(null);
+                  setCustomerQuery('');
+                  setWalkInName('');
+                  setWalkInPhone('');
+                  setDiscountValue('0');
+                  setExtraCharges('0');
+                  setActiveHoldBillId(null);
+                  toast.success(`Bill held (${createdHold.holdNo})`);
+                } catch (err) {
+                  toast.error(crmError(err) || 'Failed to hold bill.');
+                } finally {
+                  setHoldingBill(false);
+                }
               }}
               className="h-9 rounded-lg border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800"
             >
-              Hold Bill
+              {holdingBill ? 'Holding...' : 'Hold Bill'}
             </Button>
             <Button
               type="button"
-              onClick={() => {
-                if (grandTotal <= 0) {
-                  toast.error('Add at least one item before completing billing.');
+              disabled={submittingBill || holdingBill}
+              onClick={async () => {
+                const validItems = rows.filter(
+                  (r) => String(r.name || '').trim() && Number(r.qty || 0) > 0,
+                );
+                if (validItems.length === 0 || grandTotal <= 0) {
+                  toast.error('Add at least one valid item before completing billing.');
                   return;
                 }
-                toast.success(
-                  `POS Bill (${formatInr(grandTotal)}) recorded via ${paymentMode}`,
-                );
+                setSubmittingBill(true);
+                try {
+                  const methodKey = paymentMode
+                    .toUpperCase()
+                    .replace(/\s+/g, '_');
+                  const payload = {
+                    idempotencyKey: billIdempotencyRef.current,
+                    holdBillId: activeHoldBillId || undefined,
+                    customerId:
+                      selectedCustomer?.kind === 'CUSTOMER'
+                        ? selectedCustomer.id
+                        : undefined,
+                    leadId:
+                      selectedCustomer?.kind === 'LEAD'
+                        ? selectedCustomer.id
+                        : undefined,
+                    walkInName: !selectedCustomer ? walkInName || undefined : undefined,
+                    walkInPhone: !selectedCustomer ? walkInPhone || undefined : undefined,
+                    storeName: storeInfo.name,
+                    branchName: storeInfo.branch,
+                    salespersonName: salesperson,
+                    discountType,
+                    discountValue: Number(discountValue || 0),
+                    extraCharges: Number(extraCharges || 0),
+                    items: validItems.map((r) => ({
+                      productId: r.productId ? Number(r.productId) : undefined,
+                      planId: r.planId ? Number(r.planId) : undefined,
+                      itemCode: r.itemCode || undefined,
+                      mrp: Number(r.mrp || r.price || 0),
+                      name: r.name,
+                      cycle: r.cycle,
+                      qty: Number(r.qty || 1),
+                      price: Number(r.price || 0),
+                      discount: Number(r.discount || 0),
+                      taxPct: Number(r.taxPct || 0),
+                    })),
+                  };
+
+                  if (methodKey === 'MULTIPLE') {
+                    const legs = splitPayments
+                      .filter((l) => Number(l.amount || 0) > 0)
+                      .map((l) => ({
+                        paymentMethod: l.paymentMethod,
+                        amount: Number(l.amount),
+                        transactionRef: l.transactionRef || undefined,
+                      }));
+                    if (legs.length === 0) {
+                      toast.error('Enter at least one split payment amount.');
+                      setSubmittingBill(false);
+                      return;
+                    }
+                    payload.payments = legs;
+                  } else if (methodKey === 'PAY_LATER') {
+                    payload.paymentMethod = 'PAY_LATER';
+                    payload.paidAmount = 0;
+                  } else {
+                    payload.paymentMethod = methodKey;
+                    payload.paidAmount =
+                      customPaidAmount !== ''
+                        ? Math.max(0, Number(customPaidAmount))
+                        : grandTotal;
+                    payload.transactionRef = transactionRef || undefined;
+                  }
+
+                  const res = await createPosBill(payload);
+                  const inv = res?.invoice;
+                  setCompletedInvoice(inv);
+                  setRows([createEmptyBillRow()]);
+                  setSelectedCustomer(null);
+                  setCustomerQuery('');
+                  setWalkInName('');
+                  setWalkInPhone('');
+                  setDiscountValue('0');
+                  setExtraCharges('0');
+                  setCustomPaidAmount('');
+                  setTransactionRef('');
+                  setActiveHoldBillId(null);
+                  billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                  toast.success(
+                    `Invoice ${inv?.invoiceNo || ''} created (${formatInr(inv?.totalAmount ?? grandTotal)})`,
+                  );
+                } catch (err) {
+                  toast.error(crmError(err) || 'Failed to complete POS bill.');
+                } finally {
+                  setSubmittingBill(false);
+                }
               }}
               className="h-9 rounded-lg bg-[#16A34A] px-4 text-xs font-bold text-white hover:bg-[#15803D]"
             >
-              Complete ({paymentMode})
+              {submittingBill ? 'Processing...' : `Complete (${paymentMode})`}
             </Button>
           </div>
         </div>
       </footer>
+
+      {/* Completed Invoice Modal */}
+      {completedInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="flex size-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="size-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  POS Invoice Generated
+                </h3>
+                <p className="text-xs font-semibold text-emerald-700">
+                  {completedInvoice.invoiceNo}
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Customer</span>
+                <span className="font-semibold text-slate-900">
+                  {completedInvoice.isWalkIn
+                    ? completedInvoice.walkInName || 'Walk-In Customer'
+                    : completedInvoice.customer?.name || 'Customer'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Grand Total</span>
+                <span className="font-bold text-slate-900">
+                  {formatInr(completedInvoice.totalAmount)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Paid Amount</span>
+                <span className="font-semibold text-emerald-700">
+                  {formatInr(completedInvoice.paidAmount)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Balance Due</span>
+                <span className="font-semibold text-amber-700">
+                  {formatInr(completedInvoice.balanceAmount)}
+                </span>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  downloadSalesInvoicePdf(
+                    completedInvoice.id,
+                    `${completedInvoice.invoiceNo}.pdf`,
+                  ).catch((e) => toast.error(e.message))
+                }
+                className="h-9 rounded-lg text-xs font-semibold"
+              >
+                <Download className="mr-1.5 size-3.5" />
+                Download PDF
+              </Button>
+              <Link
+                href="/admin/pos/orders"
+                className="inline-flex h-9 items-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                View POS Orders
+              </Link>
+              <Button
+                type="button"
+                onClick={() => setCompletedInvoice(null)}
+                className="h-9 rounded-lg bg-[#163A2E] px-4 text-xs font-semibold text-white hover:bg-[#204C3D]"
+              >
+                New Bill
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
     </>
   );
