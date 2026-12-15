@@ -1,11 +1,10 @@
-import { MessageSquare, Mail, Layers, PlusCircle, Megaphone, FileText, Video, Gift } from 'lucide-react';
 import { faWhatsapp } from '@fortawesome/free-brands-svg-icons';
-import { faCalendar } from '@fortawesome/free-regular-svg-icons';
 import {
     faBell,
     faBolt,
     faBoxesStacked,
     faBullhorn,
+    faCalendar,
     faCartShopping,
     faChartBar,
     faClock,
@@ -16,6 +15,7 @@ import {
     faEnvelope,
     faFileLines,
     faGear,
+    faGift,
     faIdBadge,
     faImage,
     faIndustry,
@@ -68,15 +68,15 @@ export const operationsNavigation = [
 ];
 
 export const whatsAppMarketingNavigation = [
-    { name: 'All Templates', href: '/admin/sections/meta-templates', icon: Layers, matchExact: true },
-    { name: 'Inbox', href: '/admin/sections/meta-inbox', icon: MessageSquare },
-    { name: 'Add Single Template', href: '/admin/sections/meta-templates/create', icon: PlusCircle },
-    { name: 'Campaigns', href: '/admin/sections/meta-templates/campaigns', icon: Megaphone },
-    { name: 'Delivery Status', href: '/admin/sections/meta-templates/deliveries', icon: Layers },
+    { name: 'All Templates', href: '/admin/sections/meta-templates', icon: faLayerGroup, matchExact: true },
+    { name: 'Inbox', href: '/admin/sections/meta-inbox', icon: faMessage },
+    { name: 'Add Single Template', href: '/admin/sections/meta-templates/create', icon: faPlus },
+    { name: 'Campaigns', href: '/admin/sections/meta-templates/campaigns', icon: faBullhorn },
+    { name: 'Delivery Status', href: '/admin/sections/meta-templates/deliveries', icon: faLayerGroup },
 ];
 
 export const emailMarketingNavigation = [
-    { name: 'Email Templates', href: '/admin/sections/email-templates', icon: FileText },
+    { name: 'Email Templates', href: '/admin/sections/email-templates', icon: faFileLines },
 ];
 
 export const contentNavigation = [
@@ -105,19 +105,19 @@ export const marketingNavigation = [
     },
     {
         name: "In App Ad's",
-        icon: Video,
+        icon: faVideo,
         href: '/admin/content/trending',
         children: contentNavigation,
     },
     {
         name: 'WhatsApp Marketing',
-        icon: MessageSquare,
+        icon: faMessage,
         href: '/admin/sections/meta-templates',
         children: whatsAppMarketingNavigation,
     },
     {
         name: 'Email Marketing',
-        icon: Mail,
+        icon: faEnvelope,
         href: '/admin/sections/email-templates',
         children: emailMarketingNavigation,
     },
@@ -132,7 +132,7 @@ export const marketingNavigation = [
     },
     {
         name: 'Gift Coupons',
-        icon: Gift,
+        icon: faGift,
         href: '/admin/marketing/hopkid-coupons',
     },
 ];
@@ -143,7 +143,7 @@ export const templatesNavigation = [
     {
         name: 'Meta Templates',
         href: '/admin/sections/meta-templates',
-        icon: MessageSquare,
+        icon: faMessage,
         children: whatsAppMarketingNavigation,
     },
 ];

@@ -1,5 +1,4 @@
-import { faBell, faBug, faBuilding, faBullseye, faChartColumn, faClock, faCode, faDiagramProject, faGauge, faIndianRupeeSign, faListCheck, faLocationDot, faMugHot, faPeopleGroup, faPercent, faSackDollar, faTimeline, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
-import { faCalendar, faCalendarCheck, faCalendarXmark, faFileLines } from '@fortawesome/free-regular-svg-icons';
+import { faBell, faBug, faBuilding, faBullseye, faCalendar, faCalendarCheck, faCalendarXmark, faChartColumn, faClock, faCode, faDiagramProject, faFileLines, faGauge, faIndianRupeeSign, faListCheck, faLocationDot, faMugHot, faPeopleGroup, faPercent, faSackDollar, faTimeline, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
 export const navigation = [
         {
             name: 'Dashboard',

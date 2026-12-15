@@ -5,18 +5,20 @@ import * as React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { MessageSquare, Mail, Megaphone, Video, HardDrive, PhoneCall, ClipboardList } from 'lucide-react';
 import {
     faBriefcase,
     faBullhorn,
     faBullseye,
     faChartBar,
     faChevronDown,
+    faClipboardList,
     faClone,
     faDatabase,
     faFileLines,
     faGauge,
     faGear,
+    faHardDrive,
+    faPhone,
     faRightFromBracket,
     faStar,
     faUser,
@@ -58,12 +60,12 @@ const groups = [
     { name: 'Data Capture', icon: faBullseye, items: dataCaptureNavigation },
     { name: 'CRM', icon: faUser, items: crm },
     { name: 'Customers', icon: faFileLines, items: customer },
-    { name: 'Marketing', icon: Megaphone, items: marketingNavigation },
-    { name: 'Forms Management', icon: ClipboardList, items: formsNavigation },
+    { name: 'Marketing', icon: faBullhorn, items: marketingNavigation },
+    { name: 'Forms Management', icon: faClipboardList, items: formsNavigation },
     { name: 'Influencer Management', icon: faBullhorn, items: influencerNavigation },
     { name: 'AI & Social', icon: faStar, items: aiSocialNavigation },
-    { name: 'File Manager', icon: HardDrive, items: storageNavigation },
-    // { name: 'Voice & IVR', icon: PhoneCall, items: telephonyNavigation },
+    { name: 'File Manager', icon: faHardDrive, items: storageNavigation },
+    // { name: 'Voice & IVR', icon: faPhone, items: telephonyNavigation },
     { name: 'Reports', icon: faChartBar, href: '/admin/reports' },
     { name: 'Settings', icon: faGear, items: settingsNavigation },
 ];
