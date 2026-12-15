@@ -14,6 +14,7 @@ import {
   RotateCw,
   Search,
   Share2,
+  Trash2,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
@@ -21,7 +22,9 @@ import { Input } from '@/components/common/Input';
 import { toast } from '@/hooks/use-toast';
 import { crmError } from '@/modules/crm/crm-api';
 import {
+  bulkDeletePosOrders,
   createPosReturn,
+  deletePosOrder,
   downloadSalesInvoicePdf,
   fetchPosCatalog,
   getPosOrderById,
@@ -151,6 +154,10 @@ export default function PosOrdersPage() {
   const [refundMethod, setRefundMethod] = React.useState('CASH');
   const [returnReason, setReturnReason] = React.useState('');
   const [returnBusy, setReturnBusy] = React.useState(false);
+
+  // Selection & Delete state
+  const [selectedIds, setSelectedIds] = React.useState([]);
+  const [deleting, setDeleting] = React.useState(false);
 
   React.useEffect(() => {
     fetchPosCatalog()
@@ -307,7 +314,56 @@ export default function PosOrdersPage() {
     }
   };
 
-  const visibleCount = Object.values(visibleCols).filter(Boolean).length || 1;
+  const visibleCount = Object.values(visibleCols).filter(Boolean).length + 1;
+
+  const allOnPageSelected =
+    orders.length > 0 && orders.every((o) => selectedIds.includes(o.id));
+
+  const toggleSelectAll = () => {
+    if (allOnPageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !orders.some((o) => o.id === id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...orders.map((o) => o.id)])));
+    }
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleSingleDelete = async (order) => {
+    if (!window.confirm(`Delete POS order ${order.invoiceNo}?`)) return;
+    setDeleting(true);
+    try {
+      await deletePosOrder(order.id);
+      toast.success(`Order ${order.invoiceNo} deleted.`);
+      setSelectedIds((prev) => prev.filter((x) => x !== order.id));
+      if (selectedOrder?.id === order.id) setSelectedOrder(null);
+      fetchOrders();
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to delete POS order.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected POS order(s)?`)) return;
+    setDeleting(true);
+    try {
+      await bulkDeletePosOrders(selectedIds);
+      toast.success(`${selectedIds.length} POS order(s) deleted.`);
+      setSelectedIds([]);
+      fetchOrders();
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to delete selected orders.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="space-y-5 p-4 sm:p-6">
@@ -479,12 +535,48 @@ export default function PosOrdersPage() {
         )}
       </div>
 
+      {/* Bulk Selection Bar */}
+      {selectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-rose-900">
+            {selectedIds.length} order(s) selected
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSelectedIds([])}
+              className="h-8 text-xs"
+            >
+              Clear
+            </Button>
+            <Button
+              type="button"
+              disabled={deleting}
+              onClick={handleBulkDelete}
+              className="h-8 bg-rose-600 text-xs text-white hover:bg-rose-700"
+            >
+              <Trash2 className="mr-1.5 size-3.5" />
+              {deleting ? 'Deleting...' : 'Delete Selected'}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
               <tr>
+                <th className="w-9 px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={allOnPageSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="Select all orders"
+                  />
+                </th>
                 {visibleCols.invoiceNo && (
                   <th className="px-3 py-2.5 whitespace-nowrap">
                     <button type="button" onClick={() => toggleSort('invoiceNo')} className="inline-flex items-center gap-1">
@@ -548,6 +640,17 @@ export default function PosOrdersPage() {
                       onClick={() => openOrderDetail(o.id)}
                       className="cursor-pointer hover:bg-emerald-50/40"
                     >
+                      <td
+                        className="w-9 px-3 py-2.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(o.id)}
+                          onChange={() => toggleSelectOne(o.id)}
+                          aria-label={`Select ${o.invoiceNo}`}
+                        />
+                      </td>
                       {visibleCols.invoiceNo && (
                         <td className="px-3 py-2.5 font-bold text-[#163A2E] whitespace-nowrap">
                           {o.invoiceNo}
@@ -643,6 +746,15 @@ export default function PosOrdersPage() {
                               className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-50"
                             >
                               <Download className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deleting}
+                              onClick={() => handleSingleDelete(o)}
+                              title="Delete Order"
+                              className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="size-3.5" />
                             </button>
                           </div>
                         </td>
