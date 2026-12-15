@@ -1,0 +1,898 @@
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import {
+  ArrowUpDown,
+  Columns3,
+  CreditCard,
+  Download,
+  Eye,
+  FileText,
+  Printer,
+  RotateCcw,
+  RotateCw,
+  Search,
+  Share2,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/common/Button';
+import { Input } from '@/components/common/Input';
+import { toast } from '@/hooks/use-toast';
+import { crmError } from '@/modules/crm/crm-api';
+import {
+  createPosReturn,
+  downloadSalesInvoicePdf,
+  fetchPosCatalog,
+  getPosOrderById,
+  listPosOrders,
+  recordInvoicePayment,
+} from '@/modules/pos/pos-api';
+
+const DATE_PRESETS = [
+  { value: 'ALL', label: 'All Dates' },
+  { value: 'TODAY', label: 'Today' },
+  { value: 'YESTERDAY', label: 'Yesterday' },
+  { value: 'THIS_WEEK', label: 'This Week' },
+  { value: 'THIS_MONTH', label: 'This Month' },
+  { value: 'PREVIOUS_MONTH', label: 'Previous Month' },
+  { value: 'CUSTOM', label: 'Custom Range' },
+];
+
+const PAYMENT_STATUSES = ['ALL', 'PAID', 'PARTIALLY_PAID', 'PENDING', 'CANCELLED'];
+const ORDER_STATUSES = ['ALL', 'COMPLETED', 'PARTIALLY_RETURNED', 'RETURNED'];
+
+const ALL_COLUMNS = [
+  { key: 'invoiceNo', label: 'Invoice Number' },
+  { key: 'date', label: 'Date' },
+  { key: 'createdAt', label: 'Created Date' },
+  { key: 'dueDate', label: 'Due Date' },
+  { key: 'customerName', label: 'Customer Name' },
+  { key: 'totalAmount', label: 'Total Amount' },
+  { key: 'dueAmount', label: 'Due Amount' },
+  { key: 'paymentMode', label: 'Payment Mode' },
+  { key: 'paymentStatus', label: 'Payment Status' },
+  { key: 'creditApplied', label: 'Credit Applied' },
+  { key: 'orderType', label: 'Order Type' },
+  { key: 'createdBy', label: 'Created By' },
+  { key: 'channel', label: 'Channel' },
+  { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Actions' },
+];
+
+function formatInr(amount) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(Number(amount || 0));
+}
+
+function formatDate(v) {
+  if (!v) return '—';
+  return new Date(v).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function formatDateTime(v) {
+  if (!v) return '—';
+  return new Date(v).toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function StatusPill({ value }) {
+  const s = String(value || '').toUpperCase();
+  const cls =
+    s === 'PAID' || s === 'COMPLETED' || s === 'CONFIRMED'
+      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      : s === 'PARTIALLY_PAID' || s === 'PARTIALLY_RETURNED'
+        ? 'bg-amber-50 text-amber-700 border-amber-200'
+        : s === 'CANCELLED' || s === 'RETURNED' || s === 'FAILED'
+          ? 'bg-rose-50 text-rose-700 border-rose-200'
+          : 'bg-slate-100 text-slate-700 border-slate-200';
+  return (
+    <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${cls}`}>
+      {s.replace(/_/g, ' ') || '—'}
+    </span>
+  );
+}
+
+export default function PosOrdersPage() {
+  const [orders, setOrders] = React.useState([]);
+  const [customers, setCustomers] = React.useState([]);
+  const [summary, setSummary] = React.useState({
+    totalSales: 0,
+    totalPaid: 0,
+    totalDue: 0,
+    count: 0,
+  });
+  const [loading, setLoading] = React.useState(true);
+  const [page, setPage] = React.useState(1);
+  const [totalPages, setTotalPages] = React.useState(1);
+
+  const [search, setSearch] = React.useState('');
+  const [datePreset, setDatePreset] = React.useState('THIS_MONTH');
+  const [fromDate, setFromDate] = React.useState('');
+  const [toDate, setToDate] = React.useState('');
+  const [customerId, setCustomerId] = React.useState('ALL');
+  const [paymentStatus, setPaymentStatus] = React.useState('ALL');
+  const [orderStatus, setOrderStatus] = React.useState('ALL');
+  const [sortBy, setSortBy] = React.useState('issueDate');
+  const [sortDir, setSortDir] = React.useState('desc');
+
+  // Column visibility
+  const [colMenuOpen, setColMenuOpen] = React.useState(false);
+  const [visibleCols, setVisibleCols] = React.useState(() =>
+    ALL_COLUMNS.reduce((acc, c) => ({ ...acc, [c.key]: true }), {}),
+  );
+
+  // Detail Drawer
+  const [selectedOrder, setSelectedOrder] = React.useState(null);
+  const [detailLoading, setDetailLoading] = React.useState(false);
+
+  // Record Payment Modal
+  const [payModalOpen, setPayModalOpen] = React.useState(false);
+  const [payAmount, setPayAmount] = React.useState('');
+  const [payMethod, setPayMethod] = React.useState('UPI');
+  const [payRef, setPayRef] = React.useState('');
+  const [payBusy, setPayBusy] = React.useState(false);
+
+  // Return / Credit Note Modal
+  const [returnModalOpen, setReturnModalOpen] = React.useState(false);
+  const [returnAmount, setReturnAmount] = React.useState('');
+  const [refundMethod, setRefundMethod] = React.useState('CASH');
+  const [returnReason, setReturnReason] = React.useState('');
+  const [returnBusy, setReturnBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    fetchPosCatalog()
+      .then((cat) => setCustomers(Array.isArray(cat?.customers) ? cat.customers : []))
+      .catch(() => {});
+  }, []);
+
+  const fetchOrders = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await listPosOrders({
+        page,
+        limit: 20,
+        search: search.trim() || undefined,
+        datePreset: datePreset !== 'ALL' ? datePreset : undefined,
+        fromDate: datePreset === 'CUSTOM' && fromDate ? fromDate : undefined,
+        toDate: datePreset === 'CUSTOM' && toDate ? toDate : undefined,
+        customerId: customerId !== 'ALL' ? customerId : undefined,
+        paymentStatus,
+        orderStatus,
+        sortBy,
+        sortDir,
+      });
+      setOrders(Array.isArray(res?.items) ? res.items : []);
+      setTotalPages(Number(res?.totalPages || 1));
+      if (res?.summary) setSummary(res.summary);
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to load POS orders.');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, datePreset, fromDate, toDate, customerId, paymentStatus, orderStatus, sortBy, sortDir]);
+
+  React.useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+
+  const openOrderDetail = async (id) => {
+    setDetailLoading(true);
+    try {
+      const detail = await getPosOrderById(id);
+      setSelectedOrder(detail);
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to load invoice details.');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const toggleSort = (col) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir('desc');
+    }
+  };
+
+  const toggleColumn = (key) => {
+    setVisibleCols((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const exportCsv = () => {
+    const headers = ALL_COLUMNS.filter((c) => c.key !== 'actions' && visibleCols[c.key]).map(
+      (c) => c.label,
+    );
+    const rows = orders.map((o) => {
+      const creditApplied = (o.salesReturns || []).reduce(
+        (s, r) => s + Number(r.returnAmount || 0),
+        0,
+      );
+      const map = {
+        invoiceNo: o.invoiceNo,
+        date: formatDate(o.issueDate),
+        createdAt: formatDateTime(o.createdAt),
+        dueDate: formatDate(o.dueDate),
+        customerName: o.isWalkIn ? o.walkInName || 'Walk-In Customer' : o.customer?.name || 'Customer',
+        totalAmount: o.totalAmount,
+        dueAmount: o.balanceAmount,
+        paymentMode: o.paymentMode,
+        paymentStatus: o.status,
+        creditApplied,
+        orderType: o.isWalkIn ? 'Walk-In' : 'Registered',
+        createdBy: o.salespersonName || 'Admin',
+        channel: 'POS Terminal',
+        status: o.orderStatus || 'COMPLETED',
+      };
+      return ALL_COLUMNS.filter((c) => c.key !== 'actions' && visibleCols[c.key]).map(
+        (c) => map[c.key],
+      );
+    });
+    const csv = [headers, ...rows]
+      .map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pos-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRecordPayment = async (e) => {
+    e.preventDefault();
+    if (!selectedOrder) return;
+    setPayBusy(true);
+    try {
+      await recordInvoicePayment(selectedOrder.id, {
+        amount: Number(payAmount),
+        paymentMethod: payMethod,
+        transactionRef: payRef || undefined,
+      });
+      toast.success('Payment recorded successfully.');
+      setPayModalOpen(false);
+      setPayAmount('');
+      setPayRef('');
+      await openOrderDetail(selectedOrder.id);
+      fetchOrders();
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to record payment.');
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const handleInitiateReturn = async (e) => {
+    e.preventDefault();
+    if (!selectedOrder) return;
+    setReturnBusy(true);
+    try {
+      await createPosReturn({
+        invoiceId: selectedOrder.id,
+        returnAmount: Number(returnAmount),
+        refundMethod,
+        reason: returnReason,
+        items: (selectedOrder.items || []).map((it) => ({
+          productId: it.productId,
+          itemName: it.itemName || it.product?.name,
+          quantity: it.quantity,
+          total: it.total,
+        })),
+      });
+      toast.success('Credit note / sales return processed.');
+      setReturnModalOpen(false);
+      setReturnAmount('');
+      setReturnReason('');
+      await openOrderDetail(selectedOrder.id);
+      fetchOrders();
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to initiate return.');
+    } finally {
+      setReturnBusy(false);
+    }
+  };
+
+  const visibleCount = Object.values(visibleCols).filter(Boolean).length || 1;
+
+  return (
+    <div className="space-y-5 p-4 sm:p-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-[#163A2E]">Orders</h1>
+          <p className="text-xs text-slate-500">
+            All Point of Sale orders & bills generated from Open Register
+          </p>
+        </div>
+        <div className="relative flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setColMenuOpen((v) => !v)}
+              className="h-9 text-xs"
+            >
+              <Columns3 className="mr-1.5 size-3.5" />
+              Columns
+            </Button>
+            {colMenuOpen && (
+              <div className="absolute right-0 z-30 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="mb-1 px-2 text-[11px] font-bold uppercase text-slate-400">
+                  Toggle Columns
+                </div>
+                <div className="max-h-64 space-y-1 overflow-y-auto">
+                  {ALL_COLUMNS.map((c) => (
+                    <label
+                      key={c.key}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs hover:bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(visibleCols[c.key])}
+                        onChange={() => toggleColumn(c.key)}
+                      />
+                      <span>{c.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <Button variant="outline" onClick={exportCsv} className="h-9 text-xs">
+            <Download className="mr-1.5 size-3.5" />
+            Export
+          </Button>
+          <Button variant="outline" onClick={fetchOrders} className="h-9 text-xs">
+            <RotateCw className="mr-1.5 size-3.5" />
+            Refresh
+          </Button>
+          <Link
+            href="/admin/pos"
+            className="inline-flex h-9 items-center rounded-lg bg-[#163A2E] px-3.5 text-xs font-semibold text-white hover:bg-[#204C3D]"
+          >
+            Open Register
+          </Link>
+        </div>
+      </div>
+
+      {/* KPI Summary */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-[11px] font-semibold text-slate-500">Total Orders</p>
+          <p className="mt-1 text-lg font-bold text-slate-900">{summary.count}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-[11px] font-semibold text-slate-500">Total Sales</p>
+          <p className="mt-1 text-lg font-bold text-[#163A2E]">{formatInr(summary.totalSales)}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-[11px] font-semibold text-slate-500">Paid Amount</p>
+          <p className="mt-1 text-lg font-bold text-emerald-700">{formatInr(summary.totalPaid)}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-[11px] font-semibold text-slate-500">Due Amount</p>
+          <p className="mt-1 text-lg font-bold text-amber-700">{formatInr(summary.totalDue)}</p>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="relative lg:col-span-2">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+          <Input
+            value={search}
+            onChange={(e) => {
+              setPage(1);
+              setSearch(e.target.value);
+            }}
+            placeholder="Search invoice #, customer, created by..."
+            className="h-9 pl-9 text-xs"
+          />
+        </div>
+        <select
+          value={datePreset}
+          onChange={(e) => {
+            setPage(1);
+            setDatePreset(e.target.value);
+          }}
+          className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium"
+        >
+          {DATE_PRESETS.map((p) => (
+            <option key={p.value} value={p.value}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        <select
+          value={customerId}
+          onChange={(e) => {
+            setPage(1);
+            setCustomerId(e.target.value);
+          }}
+          className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium"
+        >
+          <option value="ALL">All Customers</option>
+          {customers.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={paymentStatus}
+          onChange={(e) => {
+            setPage(1);
+            setPaymentStatus(e.target.value);
+          }}
+          className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium"
+        >
+          {PAYMENT_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              Payment: {s.replace(/_/g, ' ')}
+            </option>
+          ))}
+        </select>
+        <select
+          value={orderStatus}
+          onChange={(e) => {
+            setPage(1);
+            setOrderStatus(e.target.value);
+          }}
+          className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium"
+        >
+          {ORDER_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              Order: {s.replace(/_/g, ' ')}
+            </option>
+          ))}
+        </select>
+        {datePreset === 'CUSTOM' && (
+          <div className="flex items-center gap-1.5 lg:col-span-2">
+            <Input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="h-9 text-xs"
+            />
+            <Input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="h-9 text-xs"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Table */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+              <tr>
+                {visibleCols.invoiceNo && (
+                  <th className="px-3 py-2.5 whitespace-nowrap">
+                    <button type="button" onClick={() => toggleSort('invoiceNo')} className="inline-flex items-center gap-1">
+                      Invoice Number <ArrowUpDown className="size-3" />
+                    </button>
+                  </th>
+                )}
+                {visibleCols.date && (
+                  <th className="px-3 py-2.5 whitespace-nowrap">
+                    <button type="button" onClick={() => toggleSort('issueDate')} className="inline-flex items-center gap-1">
+                      Date <ArrowUpDown className="size-3" />
+                    </button>
+                  </th>
+                )}
+                {visibleCols.createdAt && <th className="px-3 py-2.5 whitespace-nowrap">Created Date</th>}
+                {visibleCols.dueDate && <th className="px-3 py-2.5 whitespace-nowrap">Due Date</th>}
+                {visibleCols.customerName && <th className="px-3 py-2.5 whitespace-nowrap">Customer Name</th>}
+                {visibleCols.totalAmount && (
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                    <button type="button" onClick={() => toggleSort('totalAmount')} className="inline-flex items-center gap-1">
+                      Total Amount <ArrowUpDown className="size-3" />
+                    </button>
+                  </th>
+                )}
+                {visibleCols.dueAmount && <th className="px-3 py-2.5 text-right whitespace-nowrap">Due Amount</th>}
+                {visibleCols.paymentMode && <th className="px-3 py-2.5 whitespace-nowrap">Payment Mode</th>}
+                {visibleCols.paymentStatus && <th className="px-3 py-2.5 whitespace-nowrap">Payment Status</th>}
+                {visibleCols.creditApplied && <th className="px-3 py-2.5 text-right whitespace-nowrap">Credit Applied</th>}
+                {visibleCols.orderType && <th className="px-3 py-2.5 whitespace-nowrap">Order Type</th>}
+                {visibleCols.createdBy && <th className="px-3 py-2.5 whitespace-nowrap">Created By</th>}
+                {visibleCols.channel && <th className="px-3 py-2.5 whitespace-nowrap">Channel</th>}
+                {visibleCols.status && <th className="px-3 py-2.5 whitespace-nowrap">Status</th>}
+                {visibleCols.actions && <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={visibleCount} className="py-10 text-center text-slate-400">
+                    Loading POS orders...
+                  </td>
+                </tr>
+              ) : orders.length === 0 ? (
+                <tr>
+                  <td colSpan={visibleCount} className="py-10 text-center text-slate-400">
+                    No POS orders found.
+                  </td>
+                </tr>
+              ) : (
+                orders.map((o) => {
+                  const custName = o.isWalkIn
+                    ? o.walkInName || 'Walk-In Customer'
+                    : o.customer?.name || 'Customer';
+                  const creditApplied = (o.salesReturns || []).reduce(
+                    (s, r) => s + Number(r.returnAmount || 0),
+                    0,
+                  );
+                  return (
+                    <tr
+                      key={o.id}
+                      onClick={() => openOrderDetail(o.id)}
+                      className="cursor-pointer hover:bg-emerald-50/40"
+                    >
+                      {visibleCols.invoiceNo && (
+                        <td className="px-3 py-2.5 font-bold text-[#163A2E] whitespace-nowrap">
+                          {o.invoiceNo}
+                        </td>
+                      )}
+                      {visibleCols.date && (
+                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                          {formatDate(o.issueDate)}
+                        </td>
+                      )}
+                      {visibleCols.createdAt && (
+                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                          {formatDateTime(o.createdAt)}
+                        </td>
+                      )}
+                      {visibleCols.dueDate && (
+                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                          {formatDate(o.dueDate)}
+                        </td>
+                      )}
+                      {visibleCols.customerName && (
+                        <td className="px-3 py-2.5 font-semibold text-slate-800 whitespace-nowrap">
+                          {custName}
+                        </td>
+                      )}
+                      {visibleCols.totalAmount && (
+                        <td className="px-3 py-2.5 text-right font-bold text-slate-900 whitespace-nowrap">
+                          {formatInr(o.totalAmount)}
+                        </td>
+                      )}
+                      {visibleCols.dueAmount && (
+                        <td className="px-3 py-2.5 text-right font-semibold text-amber-700 whitespace-nowrap">
+                          {formatInr(o.balanceAmount)}
+                        </td>
+                      )}
+                      {visibleCols.paymentMode && (
+                        <td className="px-3 py-2.5 font-medium text-slate-700 whitespace-nowrap">
+                          {o.paymentMode || '—'}
+                        </td>
+                      )}
+                      {visibleCols.paymentStatus && (
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <StatusPill value={o.status} />
+                        </td>
+                      )}
+                      {visibleCols.creditApplied && (
+                        <td className="px-3 py-2.5 text-right text-slate-700 whitespace-nowrap">
+                          {formatInr(creditApplied)}
+                        </td>
+                      )}
+                      {visibleCols.orderType && (
+                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                          {o.isWalkIn ? 'Walk-In' : 'Registered'}
+                        </td>
+                      )}
+                      {visibleCols.createdBy && (
+                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                          {o.salespersonName || 'Admin'}
+                        </td>
+                      )}
+                      {visibleCols.channel && (
+                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                          POS Terminal
+                        </td>
+                      )}
+                      {visibleCols.status && (
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <StatusPill value={o.orderStatus || 'COMPLETED'} />
+                        </td>
+                      )}
+                      {visibleCols.actions && (
+                        <td
+                          className="px-3 py-2.5 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openOrderDetail(o.id)}
+                              title="View"
+                              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                            >
+                              <Eye className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadSalesInvoicePdf(o.id, `${o.invoiceNo}.pdf`).catch((err) =>
+                                  toast.error(err.message),
+                                )
+                              }
+                              title="Download PDF"
+                              className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-50"
+                            >
+                              <Download className="size-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-2.5 text-xs text-slate-600">
+          <span>
+            Page {page} of {totalPages}
+          </span>
+          <div className="flex gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="h-8 text-xs"
+            >
+              Previous
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="h-8 text-xs"
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Invoice Details Drawer */}
+      {(selectedOrder || detailLoading) && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40">
+          <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-[#163A2E] px-5 py-3.5 text-white">
+              <div className="flex items-center gap-2">
+                <FileText className="size-4 text-emerald-300" />
+                <div>
+                  <h2 className="text-sm font-bold">
+                    {selectedOrder?.invoiceNo || 'Loading Invoice...'}
+                  </h2>
+                  <p className="text-[11px] text-emerald-200">
+                    {selectedOrder ? formatDateTime(selectedOrder.issueDate) : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="rounded-lg p-1 hover:bg-white/15"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            {detailLoading ? (
+              <div className="flex-1 p-8 text-center text-xs text-slate-500">
+                Loading invoice details...
+              </div>
+            ) : (
+              <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      downloadSalesInvoicePdf(
+                        selectedOrder.id,
+                        `${selectedOrder.invoiceNo}.pdf`,
+                      ).catch((err) => toast.error(err.message))
+                    }
+                    className="h-8 text-xs"
+                  >
+                    <Download className="mr-1.5 size-3.5" />
+                    Download PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => window.print()}
+                    className="h-8 text-xs"
+                  >
+                    <Printer className="mr-1.5 size-3.5" />
+                    Print
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(
+                        `Invoice ${selectedOrder.invoiceNo} - ${formatInr(selectedOrder.totalAmount)}`,
+                      );
+                      toast.success('Invoice summary copied to clipboard');
+                    }}
+                    className="h-8 text-xs"
+                  >
+                    <Share2 className="mr-1.5 size-3.5" />
+                    Share
+                  </Button>
+                  {Number(selectedOrder.balanceAmount || 0) > 0.01 && (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setPayAmount(String(selectedOrder.balanceAmount));
+                        setPayModalOpen(true);
+                      }}
+                      className="h-8 bg-[#16A34A] text-xs text-white hover:bg-[#15803D]"
+                    >
+                      <CreditCard className="mr-1.5 size-3.5" />
+                      Record Payment
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setReturnAmount(String(selectedOrder.totalAmount));
+                      setReturnModalOpen(true);
+                    }}
+                    className="h-8 border-rose-200 text-xs text-rose-700 hover:bg-rose-50"
+                  >
+                    <RotateCcw className="mr-1.5 size-3.5" />
+                    Credit Note / Return
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-1.5">
+                    <h3 className="font-bold uppercase text-[11px] text-slate-500">
+                      Invoice Information
+                    </h3>
+                    <div>Store: <strong>{selectedOrder.storeName || 'QB Suite Store'}</strong> ({selectedOrder.branchName || 'Main Branch'})</div>
+                    <div>Created By: <strong>{selectedOrder.salespersonName || 'Admin'}</strong></div>
+                    <div className="flex items-center gap-2">Payment: <StatusPill value={selectedOrder.status} /></div>
+                    <div className="flex items-center gap-2">Order: <StatusPill value={selectedOrder.orderStatus || 'COMPLETED'} /></div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-1.5">
+                    <h3 className="font-bold uppercase text-[11px] text-slate-500">
+                      Customer Information
+                    </h3>
+                    <div className="font-bold text-slate-900">
+                      {selectedOrder.isWalkIn
+                        ? selectedOrder.walkInName || 'Walk-In Customer'
+                        : selectedOrder.customer?.name || 'Customer'}
+                    </div>
+                    <div>Mobile: {selectedOrder.isWalkIn ? selectedOrder.walkInPhone || '—' : selectedOrder.customer?.phone || '—'}</div>
+                    <div>Email: {selectedOrder.customer?.email || '—'}</div>
+                    <div>Address: {selectedOrder.customer?.address || '—'}</div>
+                  </div>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-slate-200">
+                  <div className="bg-slate-50 px-3.5 py-2 font-bold uppercase text-[11px] text-slate-500">
+                    Items
+                  </div>
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 text-[11px] text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">Item</th>
+                        <th className="px-3 py-2 text-right">Qty</th>
+                        <th className="px-3 py-2 text-right">Price</th>
+                        <th className="px-3 py-2 text-right">Tax</th>
+                        <th className="px-3 py-2 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(selectedOrder.items || []).map((it) => (
+                        <tr key={it.id}>
+                          <td className="px-3 py-2 font-semibold">{it.itemName || it.product?.name || 'Item'}</td>
+                          <td className="px-3 py-2 text-right">{it.quantity}</td>
+                          <td className="px-3 py-2 text-right">{formatInr(it.unitPrice)}</td>
+                          <td className="px-3 py-2 text-right">{formatInr(it.taxAmount || 0)}</td>
+                          <td className="px-3 py-2 text-right font-bold">{formatInr(it.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                  <div className="flex justify-between"><span>Subtotal</span><span>{formatInr(selectedOrder.subTotal)}</span></div>
+                  <div className="flex justify-between"><span>Discount</span><span>-{formatInr(selectedOrder.discount)}</span></div>
+                  <div className="flex justify-between"><span>Tax</span><span>{formatInr(selectedOrder.taxAmount)}</span></div>
+                  <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-extrabold text-[#163A2E]">
+                    <span>Grand Total</span>
+                    <span>{formatInr(selectedOrder.totalAmount)}</span>
+                  </div>
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>Paid</span>
+                    <span>{formatInr(selectedOrder.paidAmount)}</span>
+                  </div>
+                  <div className="flex justify-between text-amber-700 font-semibold">
+                    <span>Due</span>
+                    <span>{formatInr(selectedOrder.balanceAmount)}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {payModalOpen && selectedOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form onSubmit={handleRecordPayment} className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Record Payment ({selectedOrder.invoiceNo})</h3>
+            <Input type="number" step="0.01" min="0.01" max={selectedOrder.balanceAmount} required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="h-9 text-xs" />
+            <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="h-9 w-full rounded-lg border border-slate-200 px-2.5 text-xs">
+              <option value="CASH">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="CARD">Card</option>
+              <option value="BANK_TRANSFER">Bank Transfer</option>
+            </select>
+            <Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UTR / Ref (Optional)" className="h-9 text-xs" />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setPayModalOpen(false)} className="h-9 text-xs">Cancel</Button>
+              <Button type="submit" disabled={payBusy} className="h-9 bg-[#163A2E] text-xs text-white">{payBusy ? 'Saving...' : 'Save Payment'}</Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {returnModalOpen && selectedOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form onSubmit={handleInitiateReturn} className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Credit Note / Return ({selectedOrder.invoiceNo})</h3>
+            <Input type="number" step="0.01" min="0.01" required value={returnAmount} onChange={(e) => setReturnAmount(e.target.value)} className="h-9 text-xs" />
+            <select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)} className="h-9 w-full rounded-lg border border-slate-200 px-2.5 text-xs">
+              <option value="CASH">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="CARD">Card</option>
+              <option value="BANK_TRANSFER">Bank Transfer</option>
+            </select>
+            <Input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="Reason" className="h-9 text-xs" />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setReturnModalOpen(false)} className="h-9 text-xs">Cancel</Button>
+              <Button type="submit" disabled={returnBusy} className="h-9 bg-rose-600 text-xs text-white hover:bg-rose-700">{returnBusy ? 'Processing...' : 'Confirm'}</Button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

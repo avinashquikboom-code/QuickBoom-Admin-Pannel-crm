@@ -9,6 +9,7 @@ import {
     faBriefcase,
     faBullhorn,
     faBullseye,
+    faCartShopping,
     faChartBar,
     faChevronDown,
     faClipboardList,
@@ -43,6 +44,7 @@ import {
     influencerNavigation,
     marketingNavigation,
     masterNavigation,
+    posNavigation,
     settingsNavigation,
     whatsAppMarketingNavigation,
 } from '@/modules/sidebar/extra-navigation';
@@ -60,6 +62,7 @@ const groups = [
     { name: 'Project', icon: faDiagramProject, items: projectNavigation },
     { name: 'Data Capture', icon: faBullseye, items: dataCaptureNavigation },
     { name: 'CRM', icon: faUser, items: crm },
+    { name: 'Point of Sale', icon: faCartShopping, items: posNavigation },
     { name: 'Customers', icon: faFileLines, items: customer },
     { name: 'Marketing', icon: faBullhorn, items: marketingNavigation },
     { name: 'Influencer Management', icon: faBullhorn, items: influencerNavigation },

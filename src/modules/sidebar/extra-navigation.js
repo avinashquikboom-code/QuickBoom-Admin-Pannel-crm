@@ -46,6 +46,13 @@ export const dataCaptureNavigation = [
     { name: 'Capture History', href: '/admin/data-capture/history', icon: faClockRotateLeft },
 ];
 
+export const posNavigation = [
+    { name: 'Open Register', href: '/admin/pos', icon: faCartShopping, matchExact: true },
+    { name: 'Orders', href: '/admin/pos/orders', icon: faClipboardList },
+    { name: 'Credit Note', href: '/admin/pos/returns', icon: faClockRotateLeft },
+    { name: 'All Registers', href: '/admin/pos/registers', icon: faStore },
+];
+
 export const masterNavigation = [
     { name: 'Departments', href: '/admin/sections/departments', icon: faLayerGroup },
     { name: 'Stage Management', href: '/admin/sections/stage-management', icon: faDiagramProject },

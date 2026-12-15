@@ -86,3 +86,65 @@ export const downloadPosProposalPdf = async (id, filename) => {
   a.remove();
   setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 };
+
+// ── POS Billing, Orders, Hold Bills, Payments, Returns & Reports ─────────────
+
+export const fetchPosCatalog = () =>
+  api.get('/admin/pos/catalog').then(unwrap);
+
+export const createPosBill = (payload) =>
+  api.post('/admin/pos/bills', payload).then(unwrap);
+
+export const listPosOrders = (params = {}) =>
+  api.get('/admin/pos/orders', { params }).then(unwrap);
+
+export const getPosOrderById = (id) =>
+  api.get(`/admin/pos/orders/${id}`).then(unwrap);
+
+export const createPosHoldBill = (payload) =>
+  api.post('/admin/pos/hold-bills', payload).then(unwrap);
+
+export const listPosHoldBills = (params = {}) =>
+  api.get('/admin/pos/hold-bills', { params }).then(unwrap);
+
+export const getPosHoldBillById = (id) =>
+  api.get(`/admin/pos/hold-bills/${id}`).then(unwrap);
+
+export const resumePosHoldBill = (id) =>
+  api.patch(`/admin/pos/hold-bills/${id}/resume`).then(unwrap);
+
+export const cancelPosHoldBill = (id) =>
+  api.delete(`/admin/pos/hold-bills/${id}`).then(unwrap);
+
+export const listPosPayments = (params = {}) =>
+  api.get('/admin/pos/payments', { params }).then(unwrap);
+
+export const createPosReturn = (payload) =>
+  api.post('/admin/pos/returns', payload).then(unwrap);
+
+export const listPosReturns = (params = {}) =>
+  api.get('/admin/pos/returns', { params }).then(unwrap);
+
+export const getPosReports = (params = {}) =>
+  api.get('/admin/pos/reports', { params }).then(unwrap);
+
+export const recordInvoicePayment = (invoiceId, payload) =>
+  api.post(`/invoices/${invoiceId}/record-payment`, payload).then(unwrap);
+
+export const downloadSalesInvoicePdf = async (invoiceId, filename) => {
+  const res = await api.get(`/invoices/${invoiceId}/download`, {
+    responseType: 'blob',
+  });
+  const candidate = res instanceof Blob ? res : res?.data;
+  if (!(candidate instanceof Blob) || candidate.size === 0) {
+    throw new Error('Failed to download invoice PDF.');
+  }
+  const url = window.URL.createObjectURL(new Blob([candidate], { type: 'application/pdf' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || `Invoice-${invoiceId}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};

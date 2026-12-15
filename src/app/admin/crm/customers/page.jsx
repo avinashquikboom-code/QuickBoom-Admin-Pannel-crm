@@ -9,6 +9,7 @@ import { toast } from '@/hooks/use-toast';
 import { CrmScreen } from '@/modules/crm/CrmScreen';
 import { CustomerPasswordDrawer } from '@/modules/crm/components/CustomerPasswordDrawer';
 import CustomerCalendarScheduleCard from '@/components/crm/CustomerCalendarScheduleCard';
+import { downloadSalesInvoicePdf, listPosOrders } from '@/modules/pos/pos-api';
 import { faKey } from '@fortawesome/free-solid-svg-icons';
 import {
   assignCustomerTeam,
@@ -37,6 +38,7 @@ import {
   CheckCircle2,
   CircleAlert,
   Clock,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   KeyRound,
@@ -1026,15 +1028,21 @@ function CustomerName({ row, onOpen }) {
 function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
   const [activeTab, setActiveTab] = React.useState('overview');
   const [related, setRelated] = React.useState({ deals: [], visits: [], activities: [] });
+  const [purchaseHistory, setPurchaseHistory] = React.useState([]);
   const [loadingRelated, setLoadingRelated] = React.useState(true);
   const [error, setError] = React.useState('');
 
   React.useEffect(() => {
     let active = true;
     setLoadingRelated(true);
-    customerRelations(row.id)
-      .then((data) => {
-        if (active) setRelated(data);
+    Promise.all([
+      customerRelations(row.id),
+      listPosOrders({ customerId: row.id, source: 'ALL', limit: 50 }).catch(() => ({ items: [] })),
+    ])
+      .then(([data, ordersRes]) => {
+        if (!active) return;
+        setRelated(data);
+        setPurchaseHistory(Array.isArray(ordersRes?.items) ? ordersRes.items : []);
       })
       .catch((err) => {
         if (active) setError(crmError(err));
@@ -1117,9 +1125,10 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200">
+      <div className="flex flex-wrap border-b border-slate-200">
         {[
           { id: 'overview', label: 'Overview' },
+          { id: 'orders', label: `Purchase History (${purchaseHistory.length})` },
           { id: 'deals', label: `Deals (${related.deals?.length || 0})` },
           { id: 'visits', label: `Visits (${related.visits?.length || 0})` },
           { id: 'activities', label: `Activities (${related.activities?.length || 0})` },
@@ -1279,6 +1288,70 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
           ) : (
             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500">
               No logged activities for this customer.
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'orders' && (
+        <div className="space-y-2">
+          {loadingRelated ? (
+            <p className="py-6 text-center text-xs text-slate-500">Loading purchase history…</p>
+          ) : purchaseHistory.length > 0 ? (
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2">Invoice #</th>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Products</th>
+                    <th className="px-3 py-2 text-right">Total</th>
+                    <th className="px-3 py-2 text-right">Paid</th>
+                    <th className="px-3 py-2 text-right">Due</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2 text-right">PDF</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {purchaseHistory.map((inv) => {
+                    const itemNames =
+                      inv.items?.map((i) => i.itemName || i.product?.name).filter(Boolean).join(', ') ||
+                      inv.planName ||
+                      'POS Order';
+                    return (
+                      <tr key={inv.id} className="hover:bg-emerald-50/30">
+                        <td className="px-3 py-2 font-bold text-[#173D30] whitespace-nowrap">{inv.invoiceNo}</td>
+                        <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{formatDate(inv.issueDate)}</td>
+                        <td className="px-3 py-2 text-slate-700 max-w-[180px] truncate">{itemNames}</td>
+                        <td className="px-3 py-2 text-right font-semibold">₹{Number(inv.totalAmount || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right text-emerald-700 font-semibold">₹{Number(inv.paidAmount || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right text-amber-700 font-semibold">₹{Number(inv.balanceAmount || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2">
+                          <StatusBadge status={String(inv.status || 'PENDING').toLowerCase()} />
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadSalesInvoicePdf(inv.id, `${inv.invoiceNo}.pdf`).catch((err) =>
+                                toast.error(err.message),
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-emerald-50"
+                          >
+                            <Download className="size-3" />
+                            PDF
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500">
+              No POS or sales invoices recorded for this customer yet.
             </div>
           )}
         </div>
