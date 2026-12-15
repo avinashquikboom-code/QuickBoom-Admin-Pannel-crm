@@ -115,6 +115,8 @@ export function RoleCommissionConfigurationsCard({
   const [form, setForm] = React.useState(null);
   const [saving, setSaving] = React.useState(false);
   const [history, setHistory] = React.useState(null);
+  const [selectedIds, setSelectedIds] = React.useState([]);
+  const [deleting, setDeleting] = React.useState(false);
 
   const periodConflicts = activePeriodConflicts(rows, form);
   const onRolesLoadedRef = React.useRef(onRolesLoaded);
@@ -245,6 +247,83 @@ export function RoleCommissionConfigurationsCard({
     const startIndex = (page - 1) * pageSize;
     return filteredRows.slice(startIndex, startIndex + pageSize);
   }, [filteredRows, page, pageSize]);
+
+  const allPageSelected =
+    paginatedRows.length > 0 &&
+    paginatedRows.every((r) => selectedIds.includes(r.id));
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const toggleSelectAllPage = (checked) => {
+    if (checked) {
+      const pageIds = paginatedRows.map((r) => r.id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+    } else {
+      const pageSet = new Set(paginatedRows.map((r) => r.id));
+      setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
+    }
+  };
+
+  const handleDeleteSingle = async (row) => {
+    if (deleting) return;
+    if (
+      !window.confirm(
+        `Delete commission configuration "${row.name}"? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await api.delete(`/commissions/configs/rules/${row.id}`);
+      toast.success(`Deleted "${row.name}"`);
+      setSelectedIds((prev) => prev.filter((id) => id !== row.id));
+      await load();
+    } catch (e) {
+      toast.error(hrmError(e));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteSelected = async () => {
+    if (deleting || selectedIds.length === 0) return;
+    if (
+      !window.confirm(
+        `Delete ${selectedIds.length} selected commission configuration(s)? Configurations referenced by saved commissions will be skipped.`,
+      )
+    ) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      const res = await api.post('/commissions/configs/rules/bulk-delete', {
+        ids: selectedIds,
+      });
+      const data = unwrap(res) || {};
+      const deletedCount = Number(data.deletedCount || 0);
+      const skippedCount = Array.isArray(data.skipped) ? data.skipped.length : 0;
+      if (deletedCount > 0) {
+        toast.success(
+          `Deleted ${deletedCount} configuration(s)${skippedCount ? ` (${skippedCount} skipped because referenced by saved commissions)` : ''}`,
+        );
+      } else if (skippedCount > 0) {
+        toast.warning(
+          `${skippedCount} configuration(s) could not be deleted because saved commissions reference them.`,
+        );
+      }
+      setSelectedIds([]);
+      await load();
+    } catch (e) {
+      toast.error(hrmError(e));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className={`rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-6 shadow-xs space-y-5 ${className}`}>
@@ -393,6 +472,37 @@ export function RoleCommissionConfigurationsCard({
         </div>
       </div>
 
+      {/* Bulk Selection Bar */}
+      {manage && selectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-rose-900">
+            {selectedIds.length} configuration{selectedIds.length === 1 ? '' : 's'} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setSelectedIds([])}
+              className="h-8 text-xs border-slate-200 bg-white text-slate-700"
+            >
+              Clear
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={deleting}
+              onClick={handleDeleteSelected}
+              className="h-8 text-xs bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5"
+            >
+              <Trash2 className="size-3.5" />
+              <span>{deleting ? 'Deleting...' : 'Delete Selected'}</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Error Alert */}
       {error && (
         <div
@@ -416,6 +526,17 @@ export function RoleCommissionConfigurationsCard({
           <table className="w-full text-left text-xs divide-y divide-slate-100">
             <thead className="bg-[#F7F9F8] text-[#527063] font-bold uppercase tracking-wider text-[11px]">
               <tr>
+                {manage && (
+                  <th className="w-10 px-4 py-3.5">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all configurations on page"
+                      checked={allPageSelected}
+                      onChange={(e) => toggleSelectAllPage(e.target.checked)}
+                      className="rounded border-slate-300 text-[#163A2E] focus:ring-[#163A2E]"
+                    />
+                  </th>
+                )}
                 {columnVisibility.name && <th className="px-4 py-3.5">Name</th>}
                 {columnVisibility.role && <th className="px-4 py-3.5">Role</th>}
                 {columnVisibility.status && <th className="px-4 py-3.5">Status</th>}
@@ -462,6 +583,17 @@ export function RoleCommissionConfigurationsCard({
               ) : (
                 paginatedRows.map((r) => (
                   <tr key={r.id} className="hover:bg-[#F8FBF9] transition-colors">
+                    {manage && (
+                      <td className="w-10 px-4 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${r.name}`}
+                          checked={selectedIds.includes(r.id)}
+                          onChange={() => toggleSelectOne(r.id)}
+                          className="rounded border-slate-300 text-[#163A2E] focus:ring-[#163A2E]"
+                        />
+                      </td>
+                    )}
                     {columnVisibility.name && (
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900 max-w-[200px] truncate" title={r.name}>
@@ -519,6 +651,11 @@ export function RoleCommissionConfigurationsCard({
                                     label: 'Edit configuration',
                                     onSelect: () => edit(r),
                                   },
+                                  {
+                                    label: 'Delete configuration',
+                                    destructive: true,
+                                    onSelect: () => handleDeleteSingle(r),
+                                  },
                                 ]
                               : []),
                             {
@@ -555,9 +692,20 @@ export function RoleCommissionConfigurationsCard({
                 className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs space-y-3"
               >
                 <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                  <div>
-                    <h4 className="text-sm font-bold text-slate-900">{r.name}</h4>
-                    <p className="text-xs text-slate-500 font-medium">{r.role?.name || `Role #${r.roleId}`}</p>
+                  <div className="flex items-start gap-2.5">
+                    {manage && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${r.name}`}
+                        checked={selectedIds.includes(r.id)}
+                        onChange={() => toggleSelectOne(r.id)}
+                        className="mt-1 rounded border-slate-300 text-[#163A2E] focus:ring-[#163A2E]"
+                      />
+                    )}
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900">{r.name}</h4>
+                      <p className="text-xs text-slate-500 font-medium">{r.role?.name || `Role #${r.roleId}`}</p>
+                    </div>
                   </div>
                   <StatusBadge status={r.status === 'ACTIVE' ? 'active' : 'inactive'} />
                 </div>
@@ -589,15 +737,27 @@ export function RoleCommissionConfigurationsCard({
                   </span>
                   <div className="flex items-center gap-1.5">
                     {manage && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => edit(r)}
-                        className="h-7 text-xs border-slate-200 text-[#163A2E] hover:bg-[#E8F1EC]"
-                      >
-                        Edit
-                      </Button>
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => edit(r)}
+                          className="h-7 text-xs border-slate-200 text-[#163A2E] hover:bg-[#E8F1EC]"
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={deleting}
+                          onClick={() => handleDeleteSingle(r)}
+                          className="h-7 text-xs border-rose-200 text-rose-600 hover:bg-rose-50"
+                        >
+                          Delete
+                        </Button>
+                      </>
                     )}
                     <Button
                       type="button"

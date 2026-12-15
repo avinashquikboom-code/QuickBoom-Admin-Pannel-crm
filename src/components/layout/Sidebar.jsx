@@ -24,9 +24,10 @@ import {
     faBolt,
     faIndustry,
     faArrowTrendUp,
+    faDiagramProject,
 } from '@fortawesome/free-solid-svg-icons';
 import { navigation as crm } from '@/modules/crm/navigation';
-import { navigation as hrm } from '@/modules/hrm/navigation';
+import { navigation as hrm, projectNavigation } from '@/modules/hrm/navigation';
 import { navigation as customer } from '@/modules/customer/navigation';
 import { storageNavigation } from '@/modules/storage/navigation';
 import { telephonyNavigation } from '@/modules/telephony/navigation';
@@ -53,16 +54,16 @@ const groups = [
     { name: 'Dashboard', icon: faGauge, href: '/admin/dashboard', matchExact: true },
     { name: 'Master', icon: faDatabase, items: masterNavigation },
     { name: 'HRM', icon: faBriefcase, items: hrm },
+    { name: 'Project', icon: faDiagramProject, items: projectNavigation },
     { name: 'Data Capture', icon: faBullseye, items: dataCaptureNavigation },
     { name: 'CRM', icon: faUser, items: crm },
     { name: 'Customers', icon: faFileLines, items: customer },
     { name: 'Marketing', icon: Megaphone, items: marketingNavigation },
     { name: 'Forms Management', icon: ClipboardList, items: formsNavigation },
-    { name: 'Business Ads', icon: faArrowTrendUp, href: '/admin/business-growth' },
     { name: 'Influencer Management', icon: faBullhorn, items: influencerNavigation },
     { name: 'AI & Social', icon: faStar, items: aiSocialNavigation },
     { name: 'File Manager', icon: HardDrive, items: storageNavigation },
-    { name: 'Voice & IVR', icon: PhoneCall, items: telephonyNavigation },
+    // { name: 'Voice & IVR', icon: PhoneCall, items: telephonyNavigation },
     { name: 'Reports', icon: faChartBar, href: '/admin/reports' },
     { name: 'Settings', icon: faGear, items: settingsNavigation },
 ];

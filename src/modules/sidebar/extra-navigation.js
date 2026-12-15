@@ -99,6 +99,11 @@ export const businessAdsNavigation = businessGrowthNavigation;
 
 export const marketingNavigation = [
     {
+        name: 'Business Ads',
+        icon: faArrowTrendUp,
+        href: '/admin/business-growth',
+    },
+    {
         name: "In App Ad's",
         icon: Video,
         href: '/admin/content/trending',

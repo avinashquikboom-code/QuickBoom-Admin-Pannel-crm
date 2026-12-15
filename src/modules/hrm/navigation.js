@@ -75,20 +75,16 @@ export const navigation = [
                 { name: 'Commission', href: '/admin/hrm/commissions', icon: faPercent },
             ],
         },
-        {
-            name: 'Project Management',
-            href: '/admin/hrm/projects',
-            icon: faDiagramProject,
-            children: [
-                { name: 'Overview', href: '/admin/hrm/projects', icon: faGauge, matchExact: true },
-                { name: 'Projects', href: '/admin/hrm/projects/all', icon: faCode },
-                { name: 'Tasks', href: '/admin/hrm/projects/tasks', icon: faListCheck },
-                { name: 'Issues & Bugs', href: '/admin/hrm/projects/issues', icon: faBug },
-                { name: 'Team & Resources', href: '/admin/hrm/projects/resources', icon: faPeopleGroup },
-                { name: 'Timeline', href: '/admin/hrm/projects/timeline', icon: faTimeline },
-                { name: 'Expenses', href: '/admin/hrm/projects/expenses', icon: faIndianRupeeSign },
-                { name: 'Deadlines & Alerts', href: '/admin/hrm/projects/expiry', icon: faBell },
-                { name: 'Reports', href: '/admin/hrm/projects/reports', icon: faChartColumn },
-            ],
-        },
     ];
+
+export const projectNavigation = [
+    { name: 'Overview', href: '/admin/hrm/projects', icon: faGauge, matchExact: true },
+    { name: 'Projects', href: '/admin/hrm/projects/all', icon: faCode },
+    { name: 'Tasks', href: '/admin/hrm/projects/tasks', icon: faListCheck },
+    { name: 'Issues & Bugs', href: '/admin/hrm/projects/issues', icon: faBug },
+    { name: 'Team & Resources', href: '/admin/hrm/projects/resources', icon: faPeopleGroup },
+    { name: 'Timeline', href: '/admin/hrm/projects/timeline', icon: faTimeline },
+    { name: 'Expenses', href: '/admin/hrm/projects/expenses', icon: faIndianRupeeSign },
+    { name: 'Deadlines & Alerts', href: '/admin/hrm/projects/expiry', icon: faBell },
+    { name: 'Reports', href: '/admin/hrm/projects/reports', icon: faChartColumn },
+];
