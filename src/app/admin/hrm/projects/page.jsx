@@ -106,7 +106,7 @@ export default function ProjectDashboardPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Project Management"
+        title="Project"
         description="Monitor projects, resources, budgets, and deadlines across your organization."
         actions={
           <div className="flex flex-wrap gap-2">
