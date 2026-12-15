@@ -95,7 +95,67 @@ export default function PosHoldBillsPage() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <div className="space-y-2.5 md:hidden">
+        {loading ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            Loading held bills...
+          </div>
+        ) : bills.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            No held bills found.
+          </div>
+        ) : (
+          bills.map((b) => (
+            <div key={b.id} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#163A2E]">{b.holdNo}</span>
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                  {b.status}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700">
+                  {b.customerSnapshot?.name || 'Walk-In Customer'}
+                </span>
+                <span className="font-bold text-slate-900">{formatInr(b.estimatedTotal)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>{formatDateTime(b.createdAt)}</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDetailBill(b)}
+                    className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                  >
+                    <Eye className="size-3.5" />
+                  </button>
+                  {(b.status === 'HELD' || b.status === 'RESUMED') && (
+                    <>
+                      <Button
+                        type="button"
+                        onClick={() => router.push(`/admin/pos?resumeHoldId=${b.id}`)}
+                        className="h-7 bg-[#16A34A] px-2.5 text-[11px] font-semibold text-white"
+                      >
+                        <Play className="mr-1 size-3" />
+                        Resume
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => handleCancel(b.id)}
+                        className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">

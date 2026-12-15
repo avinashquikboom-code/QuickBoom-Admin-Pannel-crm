@@ -203,7 +203,58 @@ export default function PosReturnsPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      {/* Mobile Card View */}
+      <div className="space-y-2.5 md:hidden">
+        {loading ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            Loading sales returns...
+          </div>
+        ) : returns.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            No sales returns found.
+          </div>
+        ) : (
+          returns.map((r) => (
+            <div key={r.id} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(r.id)}
+                    onChange={() => toggleSelectOne(r.id)}
+                  />
+                  <div>
+                    <div className="font-bold text-[#163A2E]">{r.returnNo}</div>
+                    <div className="text-[11px] text-slate-500">{r.invoice?.invoiceNo || '—'}</div>
+                  </div>
+                </div>
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  {r.refundStatus}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700">
+                  {r.invoice?.isWalkIn ? r.invoice.walkInName || 'Walk-In' : r.invoice?.customer?.name || 'Customer'}
+                </span>
+                <span className="font-bold text-rose-700">{formatInr(r.returnAmount)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>{r.refundMethod} • {formatDateTime(r.createdAt)}</span>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => handleSingleDelete(r)}
+                  className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">

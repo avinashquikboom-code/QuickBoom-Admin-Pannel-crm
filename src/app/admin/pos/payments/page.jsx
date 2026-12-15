@@ -166,7 +166,44 @@ export default function PosPaymentsPage() {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <div className="space-y-2.5 md:hidden">
+        {loading ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            Loading payment transactions...
+          </div>
+        ) : payments.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            No POS payment transactions found.
+          </div>
+        ) : (
+          payments.map((p) => {
+            const inv = p.invoice;
+            const custName = inv?.isWalkIn
+              ? inv.walkInName || 'Walk-In Customer'
+              : inv?.customer?.name || 'Customer';
+            return (
+              <div key={p.id} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#163A2E]">{p.receiptNo || `TXN-${p.id}`}</span>
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    {p.status}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700">{custName}</span>
+                  <span className="font-bold text-emerald-700">{formatInr(p.amount)}</span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span>{inv?.invoiceNo || '—'} • {p.paymentMethod}</span>
+                  <span>{formatDateTime(p.paymentDate)}</span>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">

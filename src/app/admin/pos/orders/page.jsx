@@ -563,8 +563,84 @@ export default function PosOrdersPage() {
         </div>
       )}
 
+      {/* Mobile Card View */}
+      <div className="space-y-2.5 md:hidden">
+        {loading ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            Loading POS orders...
+          </div>
+        ) : orders.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            No POS orders found.
+          </div>
+        ) : (
+          orders.map((o) => {
+            const custName = o.isWalkIn
+              ? o.walkInName || 'Walk-In Customer'
+              : o.customer?.name || 'Customer';
+            return (
+              <div
+                key={o.id}
+                onClick={() => openOrderDetail(o.id)}
+                className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(o.id)}
+                      onChange={() => toggleSelectOne(o.id)}
+                    />
+                    <div>
+                      <div className="font-bold text-[#163A2E]">{o.invoiceNo}</div>
+                      <div className="text-[11px] text-slate-500">{formatDateTime(o.createdAt)}</div>
+                    </div>
+                  </div>
+                  <StatusPill value={o.status} />
+                </div>
+                <div className="flex items-center justify-between text-slate-700">
+                  <span className="font-semibold">{custName}</span>
+                  <span className="font-bold text-slate-900">{formatInr(o.totalAmount)}</span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span>{o.paymentMode || '—'} • Due: {formatInr(o.balanceAmount)}</span>
+                  <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => openOrderDetail(o.id)}
+                      className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                    >
+                      <Eye className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadSalesInvoicePdf(o.id, `${o.invoiceNo}.pdf`).catch((err) =>
+                          toast.error(err.message),
+                        )
+                      }
+                      className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-50"
+                    >
+                      <Download className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => handleSingleDelete(o)}
+                      className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
       {/* Table */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
