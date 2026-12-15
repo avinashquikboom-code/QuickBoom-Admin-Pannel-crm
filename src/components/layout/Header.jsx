@@ -4,7 +4,7 @@ import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { faBars, faBuilding, faGear, faMagnifyingGlass, faPlus, faRightFromBracket, faTableCellsLarge, faUserTie, faUsers, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faBars, faBuilding, faCartShopping, faGear, faMagnifyingGlass, faPlus, faRightFromBracket, faTableCellsLarge, faUserTie, faUsers, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Input } from '@/components/common/Input';
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from '@/components/common/Drawer';
@@ -164,6 +164,16 @@ export function Header() {
               <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-slate-400"/>
               <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search..." className="h-9 pl-8 pr-3 text-xs bg-slate-50 border-slate-200 focus-visible:bg-white focus-visible:ring-brand"/>
             </form>
+
+            {/* POS Shortcut Button */}
+            <Link
+              href="/admin/master/point-of-sale"
+              aria-label="Open POS"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#163A2E] hover:bg-[#204C3D] text-white text-xs font-semibold transition-colors shadow-2xs shrink-0"
+            >
+              <FontAwesomeIcon icon={faCartShopping} className="size-3.5 text-[#20C466]" />
+              <span>POS</span>
+            </Link>
 
             {/* Quick Actions Dropdown */}
             <DropdownMenu>
