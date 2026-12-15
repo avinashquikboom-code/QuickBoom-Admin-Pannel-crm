@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2, RefreshCw, Search } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
-import { devApiGet } from '@/lib/api/developer-client';
+import { devApiGet, extractList } from '@/lib/api/developer-client';
 
 const TASK_VIEWS = [
   { id: 'all', label: 'All Tasks', path: '/dev-app/tasks' },
@@ -24,7 +24,7 @@ export default function DeveloperTasksPage() {
     try {
       const target = TASK_VIEWS.find((v) => v.id === view)?.path || '/dev-app/tasks';
       const res = await devApiGet(target);
-      setTasks(Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : []);
+      setTasks(extractList(res, ['items', 'tasks', 'data']));
     } catch (err) {
       toast.error(err?.message || 'Failed to load tasks');
     } finally {

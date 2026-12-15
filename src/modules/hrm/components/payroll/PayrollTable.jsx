@@ -88,6 +88,12 @@ export function PayrollTable({ records, onViewPayslip, onMarkPaid, }) {
             cell: (rec) => <StatusBadge status={rec.status}/>,
         },
         {
+            header: 'Payment Date',
+            cell: (rec) => (<span className="text-xs text-slate-600">
+          {rec.paymentDate || '—'}
+        </span>),
+        },
+        {
             header: 'Actions',
             className: 'text-right',
             cell: (rec) => (

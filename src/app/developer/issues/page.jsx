@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
-import { devApiGet } from '@/lib/api/developer-client';
+import { devApiGet, extractList } from '@/lib/api/developer-client';
 
 export default function DeveloperIssuesPage() {
   const [issues, setIssues] = useState([]);
@@ -16,13 +16,7 @@ export default function DeveloperIssuesPage() {
       devApiGet('/dev-app/issues/stats').catch(() => null),
     ])
       .then(([listRes, statsRes]) => {
-        setIssues(
-          Array.isArray(listRes?.items)
-            ? listRes.items
-            : Array.isArray(listRes)
-              ? listRes
-              : [],
-        );
+        setIssues(extractList(listRes, ['items', 'issues', 'data']));
         setStats(statsRes);
       })
       .catch((err) => toast.error(err?.message || 'Failed to load issues'))

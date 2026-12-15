@@ -111,52 +111,63 @@ export function LoginFormCard({ className }) {
         className,
       )}
     >
-      <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-[#E2E8E5] bg-[#F3F8F5] p-1">
+      <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E2E8E5] bg-[#F3F8F5] p-1">
         <button
           type="button"
           onClick={() => switchMode('admin')}
           className={cn(
-            'rounded-lg py-2 text-xs font-semibold transition',
+            'flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all',
             !isDevMode
               ? 'bg-white text-[#123D32] shadow-xs'
               : 'text-[#64748B] hover:text-[#123D32]',
           )}
         >
+          <span className={cn('size-1.5 rounded-full', !isDevMode ? 'bg-[#123D32]' : 'bg-transparent')} />
           Admin Login
         </button>
         <button
           type="button"
           onClick={() => switchMode('developer')}
           className={cn(
-            'rounded-lg py-2 text-xs font-semibold transition',
+            'flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all',
             isDevMode
-              ? 'bg-white text-[#123D32] shadow-xs'
+              ? 'bg-gradient-to-r from-[#04913c] to-[#0b7a36] text-white shadow-xs'
               : 'text-[#64748B] hover:text-[#123D32]',
           )}
         >
+          <span className={cn('size-1.5 rounded-full', isDevMode ? 'bg-emerald-200' : 'bg-transparent')} />
           Developer Login
         </button>
       </div>
 
       <div className="flex flex-col items-center text-center">
         <QbSuiteLogoMark size="sm" />
-        <h2
-          className="mt-4 text-xl font-bold tracking-tight sm:text-2xl"
-          style={{ color: LOGIN_BRAND.navy }}
-        >
-          {isDevMode ? 'Developer Login' : 'Welcome Back'}
-        </h2>
+        <div className="mt-3 flex items-center gap-2">
+          <h2
+            className="text-xl font-bold tracking-tight sm:text-2xl"
+            style={{ color: LOGIN_BRAND.navy }}
+          >
+            {isDevMode ? 'Developer Workspace' : 'Welcome Back'}
+          </h2>
+          {isDevMode && (
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#04913c]">
+              Dev Portal
+            </span>
+          )}
+        </div>
         <p className="mt-1.5 text-sm" style={{ color: LOGIN_BRAND.muted }}>
           {isDevMode
-            ? 'Sign in with your Development Department employee account'
+            ? 'Sign in with your Development Department credentials'
             : 'Sign in to your QB Suite Admin account to continue'}
         </p>
       </div>
 
       {isDevMode ? (
-        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-[#123D32]">
-          <span className="font-semibold">Development Department Access:</span> Active Development
-          team members (Dev Head, Tech Lead, Developers, QA, DevOps) only.
+        <div className="mt-4 rounded-xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50/90 to-teal-50/70 px-3.5 py-3 text-xs text-[#123D32]">
+          <div className="font-bold text-[#04913c]">Development Department Access</div>
+          <p className="mt-0.5 text-[11px] text-slate-600">
+            Authorized for active Engineering, QA, DevOps, and Tech Lead accounts.
+          </p>
         </div>
       ) : null}
 

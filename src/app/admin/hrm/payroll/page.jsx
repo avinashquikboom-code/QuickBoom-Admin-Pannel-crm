@@ -15,21 +15,140 @@ import { Label } from '@/components/common/Label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/common/Select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
-import { faDownload, faPrint, faClock, faSliders, faCheck } from '@fortawesome/free-solid-svg-icons';
+import { faDownload, faPrint, faClock, faSliders, faCheck, faChevronLeft, faChevronRight, faCalendar } from '@fortawesome/free-solid-svg-icons';
 import { faEnvelope } from '@fortawesome/free-regular-svg-icons';
 import { hrmError, loadPayrollItems, payPayrollItem, loadLateMarkPolicy, saveLateMarkPolicy } from '@/modules/hrm/hrm-api';
 import { HrmNotice } from '@/modules/hrm/HrmNotice';
 export default function PayrollPage() {
+    const now = React.useMemo(() => new Date(), []);
+    const currentMonth = now.getMonth() + 1;
+    const currentYear = now.getFullYear();
+
+    const [selectedMonth, setSelectedMonth] = React.useState(currentMonth);
+    const [selectedYear, setSelectedYear] = React.useState(currentYear);
+    const [employeeQuery, setEmployeeQuery] = React.useState('');
+    const [departmentFilter, setDepartmentFilter] = React.useState('ALL');
+    const [statusFilter, setStatusFilter] = React.useState('ALL');
+
     const [records, setRecords] = React.useState([]);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState('');
     const [refresh, setRefresh] = React.useState(0);
+
     React.useEffect(() => {
         let active = true;
         setLoading(true);
-        loadPayrollItems().then((rows) => { if (active) setRecords(rows); }).catch((err) => { if (active) setError(hrmError(err)); }).finally(() => { if (active) setLoading(false); });
+        setError('');
+        loadPayrollItems({ month: selectedMonth, year: selectedYear })
+            .then((rows) => { if (active) setRecords(rows); })
+            .catch((err) => { if (active) setError(hrmError(err)); })
+            .finally(() => { if (active) setLoading(false); });
         return () => { active = false; };
-    }, [refresh]);
+    }, [selectedMonth, selectedYear, refresh]);
+
+    const isCurrentPeriod = selectedMonth === currentMonth && selectedYear === currentYear;
+    const isHistoricalPeriod =
+        selectedYear < currentYear ||
+        (selectedYear === currentYear && selectedMonth < currentMonth);
+
+    const selectedPeriodLabel = React.useMemo(() => {
+        return new Date(selectedYear, selectedMonth - 1, 1).toLocaleString('en-US', {
+            month: 'long',
+            year: 'numeric',
+        });
+    }, [selectedMonth, selectedYear]);
+
+    const handlePrevMonth = () => {
+        if (selectedMonth === 1) {
+            setSelectedMonth(12);
+            setSelectedYear((y) => y - 1);
+        } else {
+            setSelectedMonth((m) => m - 1);
+        }
+    };
+
+    const handleNextMonth = () => {
+        if (isCurrentPeriod) return;
+        if (selectedMonth === 12) {
+            setSelectedMonth(1);
+            setSelectedYear((y) => y + 1);
+        } else {
+            setSelectedMonth((m) => m + 1);
+        }
+    };
+
+    const departments = React.useMemo(() => {
+        const set = new Set();
+        records.forEach((r) => {
+            if (r.department) set.add(r.department);
+        });
+        return Array.from(set).sort();
+    }, [records]);
+
+    const filteredRecords = React.useMemo(() => {
+        const q = employeeQuery.trim().toLowerCase();
+        return records.filter((r) => {
+            if (departmentFilter !== 'ALL' && r.department !== departmentFilter) {
+                return false;
+            }
+            if (statusFilter !== 'ALL' && String(r.status || '').toUpperCase() !== statusFilter) {
+                return false;
+            }
+            if (q) {
+                const nameMatch = String(r.employeeName || '').toLowerCase().includes(q);
+                const idMatch = String(r.employeeId || '').toLowerCase().includes(q);
+                if (!nameMatch && !idMatch) return false;
+            }
+            return true;
+        });
+    }, [records, employeeQuery, departmentFilter, statusFilter]);
+
+    const handleExportCsv = () => {
+        if (filteredRecords.length === 0) {
+            toast.warning(`No payroll records to export for ${selectedPeriodLabel}.`);
+            return;
+        }
+        const headers = [
+            'Employee Name',
+            'Employee ID',
+            'Department',
+            'Period',
+            'Basic Salary',
+            'Allowances',
+            'Overtime Pay',
+            'Reimbursements',
+            'Gross Salary',
+            'Deductions',
+            'Net Salary',
+            'Payment Status',
+            'Payment Date',
+        ];
+        const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const rows = filteredRecords.map((r) => [
+            r.employeeName,
+            r.employeeId,
+            r.department,
+            selectedPeriodLabel,
+            r.basicSalary,
+            r.allowances,
+            r.overtimePay,
+            r.reimbursements,
+            r.grossPay,
+            r.totalDeductions,
+            r.netPay,
+            String(r.status || '').toUpperCase(),
+            r.paymentDate || '',
+        ]);
+        const csv = [headers.map(escape).join(','), ...rows.map((row) => row.map(escape).join(','))].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `payroll-${selectedYear}-${String(selectedMonth).padStart(2, '0')}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+        toast.success(`Exported ${filteredRecords.length} payroll record(s) for ${selectedPeriodLabel}`);
+    };
     const [selectedRecord, setSelectedRecord] = React.useState(null);
     const [payslipOpen, setPayslipOpen] = React.useState(false);
     const [payingId, setPayingId] = React.useState(null);
@@ -116,33 +235,139 @@ export default function PayrollPage() {
               <FontAwesomeIcon icon={faClock} className="size-3.5 mr-1 text-emerald-600"/>
               Late Mark Policy
             </Button>
-            <Button variant="outline" size="sm" onClick={() => toast.success('Exported Monthly Payroll to Excel/CSV')} className="border-slate-200 text-slate-700 hover:text-brand-dark text-xs h-9">
+            <Button variant="outline" size="sm" onClick={handleExportCsv} className="border-slate-200 text-slate-700 hover:text-brand-dark text-xs h-9">
               <FontAwesomeIcon icon={faDownload} className="size-3.5 mr-1 text-slate-400"/>
               Export Bank File
             </Button>
           </div>}/>
 
+      {/* Month & Year Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handlePrevMonth}
+            className="h-9 px-2.5 text-xs border-slate-200"
+            title="Previous Month"
+          >
+            <FontAwesomeIcon icon={faChevronLeft} className="size-3 mr-1" />
+            Prev
+          </Button>
+
+          <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1">
+            <FontAwesomeIcon icon={faCalendar} className="size-3.5 text-emerald-600" />
+            <select
+              aria-label="Payroll Month"
+              value={selectedMonth}
+              onChange={(e) => {
+                const nextM = Number(e.target.value);
+                if (selectedYear === currentYear && nextM > currentMonth) return;
+                setSelectedMonth(nextM);
+              }}
+              className="bg-transparent text-xs font-semibold text-slate-800 outline-none py-1"
+            >
+              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => {
+                const disabledFuture = selectedYear === currentYear && m > currentMonth;
+                if (disabledFuture) return null;
+                return (
+                  <option key={m} value={m}>
+                    {new Date(2026, m - 1, 1).toLocaleString('en-US', { month: 'long' })}
+                  </option>
+                );
+              })}
+            </select>
+            <select
+              aria-label="Payroll Year"
+              value={selectedYear}
+              onChange={(e) => {
+                const nextY = Number(e.target.value);
+                setSelectedYear(nextY);
+                if (nextY === currentYear && selectedMonth > currentMonth) {
+                  setSelectedMonth(currentMonth);
+                }
+              }}
+              className="bg-transparent text-xs font-semibold text-slate-800 outline-none py-1"
+            >
+              {[currentYear - 3, currentYear - 2, currentYear - 1, currentYear].map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isCurrentPeriod}
+            onClick={handleNextMonth}
+            className="h-9 px-2.5 text-xs border-slate-200 disabled:opacity-40"
+            title="Next Month"
+          >
+            Next
+            <FontAwesomeIcon icon={faChevronRight} className="size-3 ml-1" />
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={employeeQuery}
+            onChange={(e) => setEmployeeQuery(e.target.value)}
+            placeholder="Search employee or ID..."
+            className="h-9 w-48 text-xs"
+          />
+          <select
+            aria-label="Filter by Department"
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+            className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
+          >
+            <option value="ALL">All Departments</option>
+            {departments.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by Payment Status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="PAID">Paid</option>
+            <option value="PENDING">Pending</option>
+            <option value="PROCESSED">Processed</option>
+            <option value="DRAFT">Draft</option>
+          </select>
+        </div>
+      </div>
+
       {/* Summary Cards */}
-      <PayrollSummary records={records}/>
+      <PayrollSummary records={filteredRecords}/>
 
       {/* Payroll Table */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-bold text-slate-900">
-              Salary Register — {records[0]?.month || 'Current period'}
+              Salary Register — {selectedPeriodLabel}
             </h3>
             <Badge className="bg-brand-light text-brand-dark border-brand-light text-[10px]">
-              Ready for processing
+              {isHistoricalPeriod ? 'Historical Payroll' : 'Current Payroll Month'}
             </Badge>
           </div>
           <span className="text-xs text-slate-500 font-medium">
-            Cutoff Date: Mar 25, 2026
+            Showing {filteredRecords.length} record{filteredRecords.length === 1 ? '' : 's'}
           </span>
         </div>
 
         <HrmNotice loading={loading} error={error} onRetry={() => setRefresh((value) => value + 1)} />
-        {!loading && !error && <PayrollTable records={records} onViewPayslip={handleViewPayslip} onMarkPaid={handleMarkPaid}/>}
+        {!loading && !error && <PayrollTable records={filteredRecords} onViewPayslip={handleViewPayslip} onMarkPaid={handleMarkPaid}/>}
       </div>
 
       {/* Payslip Drawer */}

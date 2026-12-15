@@ -275,12 +275,19 @@ export function decideClaim(id, approve, note) {
   return api.patch(approve ? `/claims/${id}/approve` : `/claims/${id}/reject`, { remarks: note || undefined, reason: note || undefined });
 }
 
-export async function loadPayrollItems() {
-  const payload = await api.get('/admin/payroll', { params: { page: 1, limit: 20 } });
+export async function loadPayrollItems({ month, year, status } = {}) {
+  const params = {
+    page: 1,
+    limit: 50,
+    ...(month ? { month } : {}),
+    ...(year ? { year } : {}),
+    ...(status && status !== 'ALL' ? { status } : {}),
+  };
+  const payload = await api.get('/admin/payroll', { params });
   const batches = listFrom(payload);
   return batches.flatMap((batch) => (batch.items || []).map((item) => {
     const employee = item.employee || {};
-    const month = `${batch.month}/${batch.year}`;
+    const monthLabel = `${batch.month}/${batch.year}`;
     return {
       recordId: item.id,
       id: String(item.id),
@@ -289,7 +296,7 @@ export async function loadPayrollItems() {
       department: employee.department?.name || 'General',
       registeredSalary: Number(item.registeredSalary || item.basicSalary || 0),
       basicSalary: Number(item.basicSalary || 0),
-      allowances: 0,
+      allowances: Number(item.allowances || 0),
       overtimePay: Number(item.commission || 0),
       reimbursements: Number(item.reimbursement || 0),
       grossPay: Number(item.grossSalary || 0),
@@ -305,7 +312,10 @@ export async function loadPayrollItems() {
       absentDays: item.absentDays || 0,
       netPay: Number(item.netSalary || 0),
       status: String(item.status || batch.status || '').toLowerCase(),
-      month,
+      batchStatus: String(batch.status || '').toUpperCase(),
+      month: monthLabel,
+      batchMonth: Number(batch.month),
+      batchYear: Number(batch.year),
       paymentDate: item.paidAt ? String(item.paidAt).slice(0, 10) : '',
     };
   }));
