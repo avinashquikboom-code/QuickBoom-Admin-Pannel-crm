@@ -17,7 +17,7 @@ import {
     faEnvelope,
     faFileLines,
     faGear,
-    faGift,
+    faTicket,
     faIdBadge,
     faImage,
     faIndustry,
@@ -136,7 +136,7 @@ export const marketingNavigation = [
     },
     {
         name: 'Gift Coupons',
-        icon: faGift,
+        icon: faTicket,
         href: '/admin/marketing/hopkid-coupons',
     },
 ];
