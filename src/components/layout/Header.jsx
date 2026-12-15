@@ -167,42 +167,13 @@ export function Header() {
 
             {/* POS Shortcut Button */}
             <Link
-              href="/admin/master/point-of-sale"
+              href="/admin/pos"
               aria-label="Open POS"
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#163A2E] hover:bg-[#204C3D] text-white text-xs font-semibold transition-colors shadow-2xs shrink-0"
             >
               <FontAwesomeIcon icon={faCartShopping} className="size-3.5 text-[#20C466]" />
               <span>POS</span>
             </Link>
-
-            {/* Quick Actions Dropdown */}
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label="Quick Actions"
-                className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors shadow-2xs"
-              >
-                <FontAwesomeIcon icon={faPlus} className="size-3 text-[#20C466]" />
-                <span>Quick Actions</span>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48 bg-white border border-slate-200 shadow-xl rounded-xl p-1.5">
-                <DropdownMenuItem onClick={() => router.push('/admin/crm/leads')} className="text-xs p-2 rounded-lg cursor-pointer text-slate-700 hover:bg-emerald-50 hover:text-[#173D30] flex items-center gap-2">
-                  <FontAwesomeIcon icon={faUsers} className="size-3.5 text-emerald-600" />
-                  <span>Add Lead</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push('/admin/hrm/employees')} className="text-xs p-2 rounded-lg cursor-pointer text-slate-700 hover:bg-emerald-50 hover:text-[#173D30] flex items-center gap-2">
-                  <FontAwesomeIcon icon={faUserTie} className="size-3.5 text-blue-600" />
-                  <span>New Employee</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push('/admin/crm/tasks')} className="text-xs p-2 rounded-lg cursor-pointer text-slate-700 hover:bg-emerald-50 hover:text-[#173D30] flex items-center gap-2">
-                  <FontAwesomeIcon icon={faTableCellsLarge} className="size-3.5 text-purple-600" />
-                  <span>Create Task</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push('/admin/data-capture')} className="text-xs p-2 rounded-lg cursor-pointer text-slate-700 hover:bg-emerald-50 hover:text-[#173D30] flex items-center gap-2">
-                  <FontAwesomeIcon icon={faBuilding} className="size-3.5 text-teal-600" />
-                  <span>Data Capture</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
 
             {/* Notifications Popover connected to real backend */}
             <NotificationDropdown />
