@@ -48,7 +48,7 @@ export default function PublicDynamicFormPage() {
   }, [slug]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50/40 via-slate-50 to-white px-4 py-8 sm:py-12">
+    <div className="h-dvh w-full overflow-y-auto overflow-x-hidden bg-gradient-to-b from-emerald-50/40 via-slate-50 to-white px-4 py-8 sm:py-12">
       {loading ? (
         <div className="flex flex-col items-center justify-center py-28 text-slate-500">
           <Loader2 className="mb-3 h-7 w-7 animate-spin text-emerald-600" />

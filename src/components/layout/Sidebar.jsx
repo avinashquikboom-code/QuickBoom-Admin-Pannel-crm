@@ -61,7 +61,6 @@ const groups = [
     { name: 'CRM', icon: faUser, items: crm },
     { name: 'Customers', icon: faFileLines, items: customer },
     { name: 'Marketing', icon: faBullhorn, items: marketingNavigation },
-    { name: 'Forms Management', icon: faClipboardList, items: formsNavigation },
     { name: 'Influencer Management', icon: faBullhorn, items: influencerNavigation },
     { name: 'AI & Social', icon: faStar, items: aiSocialNavigation },
     { name: 'File Manager', icon: faHardDrive, items: storageNavigation },

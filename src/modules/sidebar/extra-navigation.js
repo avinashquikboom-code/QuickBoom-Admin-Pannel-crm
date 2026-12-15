@@ -1,4 +1,5 @@
 import { faWhatsapp } from '@fortawesome/free-brands-svg-icons';
+import { formsNavigation } from '@/modules/dynamic-forms/navigation';
 import {
     faBell,
     faBolt,
@@ -7,6 +8,7 @@ import {
     faCalendar,
     faCartShopping,
     faChartBar,
+    faClipboardList,
     faClock,
     faClockRotateLeft,
     faCreditCard,
@@ -57,6 +59,7 @@ export const masterNavigation = [
     { name: 'Expense Categories', href: '/admin/sections/expense-categories', icon: faTags },
     { name: 'Loan Types', href: '/admin/sections/loan-types', icon: faMoneyBill },
     { name: 'Payment Methods', href: '/admin/sections/payment-methods', icon: faCreditCard },
+    { name: 'Form Builder', href: '/admin/forms/all', icon: faClipboardList, children: formsNavigation },
 ];
 
 export const operationsNavigation = [
