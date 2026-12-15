@@ -4,9 +4,10 @@ import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   CreditCard,
   FileText,
+  LayoutDashboard,
+  Menu,
   Package,
   Plus,
   Search,
@@ -14,6 +15,7 @@ import {
   Trash2,
   User,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
@@ -126,6 +128,7 @@ export default function PosTerminalPage() {
   const [extraCharges, setExtraCharges] = React.useState('0');
   const [paymentMode, setPaymentMode] = React.useState('UPI');
   const [heldBills, setHeldBills] = React.useState([]);
+  const [menuOpen, setMenuOpen] = React.useState(false);
 
   const runInitialization = React.useCallback(async () => {
     if (initInFlightRef.current) return;
@@ -369,16 +372,82 @@ export default function PosTerminalPage() {
         />
       )}
       <div className="fixed inset-0 z-40 flex flex-col bg-[#F3F6F4] text-slate-900">
+        {/* Slide-over POS Menu Drawer */}
+        {menuOpen && (
+          <div className="fixed inset-0 z-50 flex">
+            <div
+              onClick={() => setMenuOpen(false)}
+              className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            />
+            <aside className="relative z-10 flex h-full w-64 flex-col bg-[#163A2E] text-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+                <span className="text-sm font-bold tracking-tight">QB Suite POS</span>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="inline-flex size-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <nav className="flex-1 space-y-1 p-3 text-xs font-medium">
+                <Link
+                  href="/admin/dashboard"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <LayoutDashboard className="size-4 text-emerald-300" />
+                  <span>Admin Dashboard</span>
+                </Link>
+                <Link
+                  href="/admin/master/point-of-sale"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <FileText className="size-4 text-emerald-300" />
+                  <span>POS Proposals</span>
+                </Link>
+                <Link
+                  href="/admin/crm/leads"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <UserPlus className="size-4 text-emerald-300" />
+                  <span>CRM Leads</span>
+                </Link>
+                <Link
+                  href="/admin/crm/customers"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <User className="size-4 text-emerald-300" />
+                  <span>Customers</span>
+                </Link>
+                <Link
+                  href="/admin/customer/invoices"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <CreditCard className="size-4 text-emerald-300" />
+                  <span>Invoices</span>
+                </Link>
+              </nav>
+            </aside>
+          </div>
+        )}
+
       {/* Top POS Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#163A2E] px-4 py-2.5 text-white">
         <div className="flex items-center gap-3">
-          <Link
-            href="/admin/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold hover:bg-white/20"
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open navigation menu"
+            className="inline-flex size-8 items-center justify-center rounded-lg bg-white/10 text-white transition-colors hover:bg-white/20"
           >
-            <ArrowLeft className="size-3.5" />
-            <span>Admin</span>
-          </Link>
+            <Menu className="size-4" />
+          </button>
           <div className="flex items-center gap-2">
             <Image
               src="/app_logo.png"
