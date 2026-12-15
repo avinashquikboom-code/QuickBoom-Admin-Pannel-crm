@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { FolderKanban, Loader2 } from 'lucide-react';
+import { FolderKanban, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
-import { devApiGet } from '@/lib/api/developer-client';
+import { devApiGet, extractList } from '@/lib/api/developer-client';
 
 export default function DeveloperProjectsPage() {
   const [projects, setProjects] = useState([]);
@@ -11,9 +11,7 @@ export default function DeveloperProjectsPage() {
 
   useEffect(() => {
     devApiGet('/dev-app/projects')
-      .then((res) =>
-        setProjects(Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : []),
-      )
+      .then((res) => setProjects(extractList(res, ['items', 'projects', 'data'])))
       .catch((err) => toast.error(err?.message || 'Failed to load projects'))
       .finally(() => setLoading(false));
   }, []);

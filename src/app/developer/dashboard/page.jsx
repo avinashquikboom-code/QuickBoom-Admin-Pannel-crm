@@ -21,7 +21,13 @@ import {
   Square,
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
-import { devApiGet, devApiPost } from '@/lib/api/developer-client';
+import {
+  devApiGet,
+  devApiPost,
+  extractList,
+  monthDateRange,
+  normalizeAttendanceMe,
+} from '@/lib/api/developer-client';
 
 function getGreeting() {
   const hr = new Date().getHours();
@@ -77,12 +83,16 @@ export default function DeveloperHomePage() {
     setError('');
     const now = new Date();
     try {
+      const { dateFrom, dateTo } = monthDateRange(
+        now.getMonth() + 1,
+        now.getFullYear(),
+      );
       const [meRes, attRes, attHistRes, wsRes, tasksRes, projectsRes, issuesRes] =
         await Promise.all([
           devApiGet('/dev-app/me'),
           devApiGet('/attendance/me').catch(() => null),
           devApiGet(
-            `/attendance/history?month=${now.getMonth() + 1}&year=${now.getFullYear()}`,
+            `/attendance/history?dateFrom=${dateFrom}&dateTo=${dateTo}&limit=31`,
           ).catch(() => ({ items: [] })),
           devApiGet('/dev-app/work-sessions/current').catch(() => null),
           devApiGet('/dev-app/tasks').catch(() => ({ items: [] })),
@@ -90,19 +100,12 @@ export default function DeveloperHomePage() {
           devApiGet('/dev-app/issues').catch(() => ({ items: [] })),
         ]);
       setProfile(meRes);
-      setAttendance(attRes?.attendance || attRes || null);
-      const histList = Array.isArray(attHistRes?.records)
-        ? attHistRes.records
-        : Array.isArray(attHistRes?.items)
-          ? attHistRes.items
-          : Array.isArray(attHistRes)
-            ? attHistRes
-            : [];
-      setAttendanceHistory(histList);
+      setAttendance(normalizeAttendanceMe(attRes));
+      setAttendanceHistory(extractList(attHistRes, ['items', 'records', 'data']));
       setWorkSession(wsRes?.session || wsRes || null);
-      setTasks(Array.isArray(tasksRes?.items) ? tasksRes.items : Array.isArray(tasksRes) ? tasksRes : []);
-      setProjects(Array.isArray(projectsRes?.items) ? projectsRes.items : Array.isArray(projectsRes) ? projectsRes : []);
-      setIssues(Array.isArray(issuesRes?.items) ? issuesRes.items : Array.isArray(issuesRes) ? issuesRes : []);
+      setTasks(extractList(tasksRes, ['items', 'tasks', 'data']));
+      setProjects(extractList(projectsRes, ['items', 'projects', 'data']));
+      setIssues(extractList(issuesRes, ['items', 'issues', 'data']));
     } catch (err) {
       setError(err?.message || 'Unable to load Developer Home.');
     } finally {
@@ -178,11 +181,11 @@ export default function DeveloperHomePage() {
     : 'Developer';
   const wsStatus = String(workSession?.status || 'NONE').toUpperCase();
 
-  const punchInVal = attendance?.punchInTime || attendance?.checkIn || attendance?.punchIn;
-  const punchOutVal = attendance?.punchOutTime || attendance?.checkOut || attendance?.punchOut;
-  const punchedIn = Boolean(punchInVal);
-  const checkedOut = Boolean(punchOutVal);
-  const onBreak = Boolean(attendance?.onBreak || attendance?.activeBreak);
+  const punchInVal = attendance?.punchInTime;
+  const punchOutVal = attendance?.punchOutTime;
+  const punchedIn = Boolean(attendance?.isPunchedIn);
+  const checkedOut = Boolean(attendance?.isCheckedOut);
+  const onBreak = Boolean(attendance?.isOnBreak);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
