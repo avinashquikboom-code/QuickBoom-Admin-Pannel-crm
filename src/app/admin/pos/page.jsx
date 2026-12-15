@@ -4,13 +4,11 @@ import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
-  AlertTriangle,
   ArrowLeft,
   CreditCard,
   FileText,
   Package,
   Plus,
-  RotateCw,
   Search,
   ShoppingCart,
   Trash2,
@@ -19,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
+import { PosFullScreenLoader } from '@/components/pos/PosFullScreenLoader';
 import { toast } from '@/hooks/use-toast';
 import { readSession } from '@/lib/auth/admin-session';
 import { crmError } from '@/modules/crm/crm-api';
@@ -83,6 +82,7 @@ export default function PosTerminalPage() {
   const [progress, setProgress] = React.useState(0);
   const [stepLabel, setStepLabel] = React.useState('Validating session...');
   const [initError, setInitError] = React.useState('');
+  const [loaderDismissed, setLoaderDismissed] = React.useState(false);
 
   // Track completed steps so Retry only re-runs failed steps
   const completedStepsRef = React.useRef({
@@ -130,6 +130,7 @@ export default function PosTerminalPage() {
   const runInitialization = React.useCallback(async () => {
     if (initInFlightRef.current) return;
     initInFlightRef.current = true;
+    setLoaderDismissed(false);
     setPosState(POS_STATE.INITIALIZING);
     setInitError('');
 
@@ -339,83 +340,35 @@ export default function PosTerminalPage() {
   const grandTotal = Math.round(rawTotal);
   const roundOff = round2(grandTotal - rawTotal);
 
-  // ── STATE 1: POS_INITIALIZING (Vasy POS Light Blue Gradient Loader) ──────────
-  if (posState === POS_STATE.INITIALIZING) {
-    const radius = 54;
-    const circumference = 2 * Math.PI * radius;
-    const strokeDashoffset = circumference - (progress / 100) * circumference;
+  const handleLoaderFadeComplete = React.useCallback(() => {
+    setLoaderDismissed(true);
+  }, []);
 
+  // ── STATE 1 & ERROR: POS_INITIALIZING / POS_ERROR ──────────────────────────
+  if (posState === POS_STATE.INITIALIZING || posState === POS_STATE.ERROR) {
     return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-br from-[#F0F7FF] via-[#E5F1FF] to-[#DBEAFE] px-4">
-        <div className="relative flex items-center justify-center">
-          <svg className="h-36 w-36 -rotate-90 transform" viewBox="0 0 128 128">
-            <circle
-              cx="64"
-              cy="64"
-              r={radius}
-              stroke="#BFDBFE"
-              strokeWidth="8"
-              fill="transparent"
-            />
-            <circle
-              cx="64"
-              cy="64"
-              r={radius}
-              stroke="#2563EB"
-              strokeWidth="8"
-              strokeLinecap="round"
-              fill="transparent"
-              strokeDasharray={circumference}
-              strokeDashoffset={strokeDashoffset}
-              className="transition-all duration-300 ease-out"
-            />
-          </svg>
-          <span className="absolute text-2xl font-extrabold text-[#1E3A8A]">
-            {progress}%
-          </span>
-        </div>
-        <p className="mt-4 text-base font-bold text-[#1E3A8A]">Loading...</p>
-        <p className="mt-1 text-xs font-medium text-blue-700/80">{stepLabel}</p>
-      </div>
-    );
-  }
-
-  // ── ERROR STATE (Never stuck at 83%) ─────────────────────────────────────────
-  if (posState === POS_STATE.ERROR) {
-    return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-br from-[#F0F7FF] via-[#E5F1FF] to-[#DBEAFE] px-4">
-        <div className="w-full max-w-md rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-lg">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-            <AlertTriangle className="h-6 w-6" />
-          </div>
-          <h2 className="mt-3 text-base font-bold text-slate-900">
-            POS Initialization Failed
-          </h2>
-          <p className="mt-1.5 text-xs text-slate-600">{initError}</p>
-          <div className="mt-5 flex items-center justify-center gap-2.5">
-            <Link
-              href="/admin/dashboard"
-              className="inline-flex h-9 items-center rounded-xl border border-slate-200 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Back to Admin
-            </Link>
-            <Button
-              type="button"
-              onClick={runInitialization}
-              className="h-9 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              <RotateCw className="mr-1.5 h-3.5 w-3.5" />
-              Retry
-            </Button>
-          </div>
-        </div>
-      </div>
+      <PosFullScreenLoader
+        progress={progress}
+        stepLabel={stepLabel}
+        isReady={false}
+        error={posState === POS_STATE.ERROR ? initError : ''}
+        onRetry={runInitialization}
+      />
     );
   }
 
   // ── STATE 2: POS_READY (Full-Screen Vasy POS Billing Workspace) ─────────────
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#F3F6F4] text-slate-900">
+    <>
+      {!loaderDismissed && (
+        <PosFullScreenLoader
+          progress={100}
+          stepLabel="POS Ready"
+          isReady
+          onFadeComplete={handleLoaderFadeComplete}
+        />
+      )}
+      <div className="fixed inset-0 z-40 flex flex-col bg-[#F3F6F4] text-slate-900">
       {/* Top POS Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#163A2E] px-4 py-2.5 text-white">
         <div className="flex items-center gap-3">
@@ -851,5 +804,6 @@ export default function PosTerminalPage() {
         </div>
       </footer>
     </div>
+    </>
   );
 }
