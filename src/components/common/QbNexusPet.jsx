@@ -1159,7 +1159,7 @@ function QbNexusPetInner() {
       const permissionStream = await ensureMicrophoneStream();
       if (!permissionStream) return;
       releaseMicrophoneStreams();
-      const response = await api.post('/admin/ai/nexus/voice/token');
+      const response = await api.post('/admin/ai/nexus/voice/token', { primaryProvider, fallbackProvider });
       const data = response?.data?.data || {};
       if (!data.token || !data.bindingId) throw new Error('Could not start the ElevenLabs voice session.');
       if (!openRef.current || !mountedRef.current) return;
@@ -1830,6 +1830,7 @@ function QbNexusPetInner() {
                   >
                     <option value="OPENAI">OpenAI (Primary)</option>
                     <option value="GEMINI">Google Gemini</option>
+                    <option value="ANTHROPIC">Anthropic Claude</option>
                   </select>
                 </label>
                 <label className="space-y-1">
@@ -1841,6 +1842,7 @@ function QbNexusPetInner() {
                   >
                     <option value="GEMINI" disabled={primaryProvider === 'GEMINI'}>Google Gemini (Fallback)</option>
                     <option value="OPENAI" disabled={primaryProvider === 'OPENAI'}>OpenAI (Fallback)</option>
+                    <option value="ANTHROPIC" disabled={primaryProvider === 'ANTHROPIC'}>Anthropic Claude (Fallback)</option>
                     <option value="DISABLED">Disabled</option>
                   </select>
                 </label>

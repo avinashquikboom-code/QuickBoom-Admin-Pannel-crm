@@ -52,7 +52,7 @@ const PRESENTATION = {
     name: 'Claude AI',
     category: 'AI Providers',
     categoryKey: 'AI',
-    description: 'Advanced AI models for business intelligence, content generation, data analysis and intelligent automation.',
+    description: 'Claude models for QB Nexus chat and voice answers, business intelligence, content generation and automation.',
   },
   ELEVENLABS: {
     name: 'ElevenLabs',
@@ -187,6 +187,23 @@ const FIELDS = {
   ],
   ANTHROPIC: [
     { key: 'apiKey', label: 'API Key', secret: true, required: true },
+    {
+      key: 'model',
+      label: 'Model',
+      group: 'config',
+      placeholder: 'claude-sonnet-5-5',
+      defaultValue: 'claude-sonnet-5-5',
+    },
+    {
+      key: 'maxTokens',
+      label: 'Max Tokens',
+      group: 'config',
+      type: 'number',
+      min: 1,
+      max: 64000,
+      defaultValue: 1024,
+      placeholder: '1024',
+    },
   ],
   ELEVENLABS: [
     {
@@ -281,23 +298,24 @@ export default function IntegrationsPage() {
     };
   }, [refresh]);
 
-  // Keep the provider visible when a backend version omits its registry row.
+  // Keep these providers visible when a backend version omits their registry row.
   // This is only a presentation fallback; credentials remain in the existing provider record.
-  const hasElevenLabsRow = rows.some((row) =>
-    String(row.provider || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === 'ELEVENLABS'
-  );
-  const integrationRows = hasElevenLabsRow
-    ? rows
-    : [...rows, {
-        provider: 'ELEVENLABS',
-        displayName: PRESENTATION.ELEVENLABS.name,
-        category: PRESENTATION.ELEVENLABS.category,
-        isEnabled: true,
-        configured: false,
-        source: 'NONE',
-        credentials: {},
-        config: {},
-      }];
+  const FALLBACK_ROW_PROVIDERS = ['ELEVENLABS', 'ANTHROPIC'];
+  const missingFallbackRows = FALLBACK_ROW_PROVIDERS
+    .filter((provider) => !rows.some((row) =>
+      String(row.provider || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === provider
+    ))
+    .map((provider) => ({
+      provider,
+      displayName: PRESENTATION[provider].name,
+      category: PRESENTATION[provider].category,
+      isEnabled: true,
+      configured: false,
+      source: 'NONE',
+      credentials: {},
+      config: {},
+    }));
+  const integrationRows = [...rows, ...missingFallbackRows];
 
   // Merge runtime status
   const normalizedRows = integrationRows.map((row) => ({
