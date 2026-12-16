@@ -94,6 +94,9 @@ export default function CustomersRoute() {
   const [deletionReason, setDeletionReason] = React.useState('');
   const [canDeleteCustomers, setCanDeleteCustomers] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [syncingWon, setSyncingWon] = React.useState(false);
+  const [refreshToken, setRefreshToken] = React.useState(0);
+  const [selectedCustomers, setSelectedCustomers] = React.useState([]);
   const [linkedLeadCount, setLinkedLeadCount] = React.useState(null);
 
   // Backend-computed count of CRM leads linked via Customer.leadId; null while loading.
@@ -123,9 +126,6 @@ export default function CustomersRoute() {
         ? 'Linked CRM leads could not be counted; any lead linked to this customer will still be deleted.'
         : `${linkedLeadCount} linked CRM lead${linkedLeadCount === 1 ? '' : 's'} will be deleted.`;
   const linkedLeadWarning = `Deleting this customer will also delete the CRM lead(s) explicitly linked to this customer. Historical invoices and payment records will be preserved. This cannot be undone. ${linkedLeadNote}`;
-  const [syncingWon, setSyncingWon] = React.useState(false);
-  const [refreshToken, setRefreshToken] = React.useState(0);
-  const [selectedCustomers, setSelectedCustomers] = React.useState([]);
   const [passwordDrawerOpen, setPasswordDrawerOpen] = React.useState(false);
   const [passwordDrawerMode, setPasswordDrawerMode] = React.useState('set');
   const [passwordDrawerCustomer, setPasswordDrawerCustomer] = React.useState(null);
