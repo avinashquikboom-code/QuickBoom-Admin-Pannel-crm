@@ -162,6 +162,8 @@ function PosTerminalInner() {
   const [paymentMode, setPaymentMode] = React.useState('UPI');
   const [paymentStatusChoice, setPaymentStatusChoice] = React.useState('FULL_PAID');
   const [customPaidAmount, setCustomPaidAmount] = React.useState('');
+  const [partialManuallyEdited, setPartialManuallyEdited] = React.useState(false);
+  const [splitManuallyEdited, setSplitManuallyEdited] = React.useState(false);
   const [nextInstallmentDate, setNextInstallmentDate] = React.useState('');
   const [transactionRef, setTransactionRef] = React.useState('');
   const [splitPayments, setSplitPayments] = React.useState([
@@ -467,6 +469,27 @@ function PosTerminalInner() {
   const rawTotal = round2(Math.max(0, subtotal - totalDiscount) + taxTotal + extra);
   const grandTotal = Math.round(rawTotal);
   const roundOff = round2(grandTotal - rawTotal);
+
+  React.useEffect(() => {
+    if (paymentMode === 'Pay Later') return;
+    if (paymentStatusChoice === 'PARTIALLY_PAID') {
+      const half = grandTotal > 0 ? round2(grandTotal / 2) : 0;
+      if (!partialManuallyEdited) {
+        setCustomPaidAmount(grandTotal > 0 ? String(half) : '');
+      }
+      if (paymentMode === 'Multiple' && !splitManuallyEdited) {
+        setSplitPayments((prev) =>
+          prev.map((leg, idx) =>
+            idx === 0
+              ? { ...leg, amount: grandTotal > 0 ? String(half) : '' }
+              : { ...leg, amount: '' },
+          ),
+        );
+      }
+    } else if (paymentStatusChoice === 'FULL_PAID') {
+      setCustomPaidAmount(grandTotal > 0 ? String(grandTotal) : '');
+    }
+  }, [grandTotal, paymentStatusChoice, paymentMode, partialManuallyEdited, splitManuallyEdited]);
 
   const handleLoaderFadeComplete = React.useCallback(() => {
     setLoaderDismissed(true);
@@ -1012,8 +1035,13 @@ function PosTerminalInner() {
                       onClick={() => {
                         setPaymentStatusChoice(opt.key);
                         if (opt.key === 'FULL_PAID') {
-                          setCustomPaidAmount('');
+                          setPartialManuallyEdited(false);
+                          setSplitManuallyEdited(false);
+                          setCustomPaidAmount(grandTotal > 0 ? String(grandTotal) : '');
                           setNextInstallmentDate('');
+                        } else if (opt.key === 'PARTIALLY_PAID' && !partialManuallyEdited) {
+                          const half = grandTotal > 0 ? round2(grandTotal / 2) : 0;
+                          setCustomPaidAmount(grandTotal > 0 ? String(half) : '');
                         }
                       }}
                       className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
@@ -1075,13 +1103,14 @@ function PosTerminalInner() {
                       min={0}
                       placeholder="Amount"
                       value={leg.amount}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setSplitManuallyEdited(true);
                         setSplitPayments((prev) =>
                           prev.map((x, i) =>
                             i === idx ? { ...x, amount: e.target.value } : x,
                           ),
-                        )
-                      }
+                        );
+                      }}
                       className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
                     />
                     <input
@@ -1139,11 +1168,15 @@ function PosTerminalInner() {
                         </label>
                         <input
                           type="number"
-                          min={1}
-                          max={Math.max(0, grandTotal - 1)}
-                          placeholder="Enter paid"
+                          step="0.01"
+                          min="0.01"
+                          max={grandTotal > 0 ? round2(grandTotal - 0.01) : 0}
+                          placeholder="50% default"
                           value={customPaidAmount}
-                          onChange={(e) => setCustomPaidAmount(e.target.value)}
+                          onChange={(e) => {
+                            setPartialManuallyEdited(true);
+                            setCustomPaidAmount(e.target.value);
+                          }}
                           className="mt-0.5 h-8 w-full rounded-lg border border-amber-300 bg-amber-50/40 px-2 text-xs font-bold"
                         />
                       </div>
@@ -1313,6 +1346,10 @@ function PosTerminalInner() {
                 setDiscountValue('0');
                 setExtraCharges('0');
                 setCustomPaidAmount('');
+                setPartialManuallyEdited(false);
+                setSplitManuallyEdited(false);
+                setPaymentStatusChoice('FULL_PAID');
+                setNextInstallmentDate('');
                 setTransactionRef('');
                 setActiveHoldBillId(null);
                 billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1485,6 +1522,8 @@ function PosTerminalInner() {
                     setDiscountValue('0');
                     setExtraCharges('0');
                     setCustomPaidAmount('');
+                    setPartialManuallyEdited(false);
+                    setSplitManuallyEdited(false);
                     setNextInstallmentDate('');
                     setPaymentStatusChoice('FULL_PAID');
                     setTransactionRef('');
