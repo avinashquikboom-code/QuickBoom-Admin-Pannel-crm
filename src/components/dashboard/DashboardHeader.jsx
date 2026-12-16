@@ -1,9 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { Calendar, RotateCw, Filter, Sparkles, Radio, CheckCircle2 } from 'lucide-react';
+import { Calendar, RotateCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/common/Button';
-import { Input } from '@/components/common/Input';
 import { useAuthStore } from '../../../lib/store';
 import { readSession } from '@/lib/auth/admin-session';
 import { cn } from '@/lib/utils';
@@ -20,9 +19,8 @@ export function DashboardHeader({
 }) {
   const authUser = useAuthStore((state) => state.user);
   const [sessionUser, setSessionUser] = React.useState(null);
-  const presetIds = { Today: 'today', '7D': 'last_7_days', '30D': 'last_30_days', Month: 'this_month', 'Last Month': 'last_month' };
-  const activePreset = Object.entries(presetIds).find(([, id]) => { const range = resolvePresetRange(id); return range.fromDate === dateFrom && range.toDate === dateTo; })?.[0] || 'Custom';
-  const [showCustomRange, setShowCustomRange] = React.useState(false);
+  const presetIds = { Today: 'today', '7D': 'last_7_days', Month: 'this_month', 'Last Month': 'last_month' };
+  const activePreset = Object.entries(presetIds).find(([, id]) => { const range = resolvePresetRange(id); return range.fromDate === dateFrom && range.toDate === dateTo; })?.[0] || 'Today';
   const [mounted, setMounted] = React.useState(false);
   const [todayStr, setTodayStr] = React.useState('');
 
@@ -57,18 +55,11 @@ export function DashboardHeader({
   const presets = [
     { key: 'Today', label: 'Today' },
     { key: '7D', label: 'Last 7 Days' },
-    { key: '30D', label: 'Last 30 Days' },
     { key: 'Month', label: 'This Month' },
     { key: 'Last Month', label: 'Last Month' },
-    { key: 'Custom', label: 'Custom' },
   ];
 
   const handlePreset = (preset) => {
-    if (preset === 'Custom') {
-      setShowCustomRange((prev) => !prev);
-      return;
-    }
-    setShowCustomRange(false);
     const range = resolvePresetRange(presetIds[preset]);
     onDateChange(range.fromDate, range.toDate);
   };
@@ -187,47 +178,6 @@ export function DashboardHeader({
           </Button>
         </div>
       </div>
-
-      {/* Expandable Custom Date Range Selector */}
-      {showCustomRange && (
-        <div className="mt-4 border-t border-slate-200/80 pt-4 animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="flex flex-col gap-1 min-w-[140px] flex-1 sm:flex-initial">
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                From Date
-              </label>
-              <Input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => onDateChange(e.target.value, dateTo)}
-                className="h-8 text-xs bg-white border-slate-200 rounded-lg"
-              />
-            </div>
-            <div className="flex flex-col gap-1 min-w-[140px] flex-1 sm:flex-initial">
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                To Date
-              </label>
-              <Input
-                type="date"
-                value={dateTo}
-                onChange={(e) => onDateChange(dateFrom, e.target.value)}
-                className="h-8 text-xs bg-white border-slate-200 rounded-lg"
-              />
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                onDateChange('', '');
-                setShowCustomRange(false);
-              }}
-              className="h-8 rounded-lg text-xs"
-            >
-              Reset Dates
-            </Button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

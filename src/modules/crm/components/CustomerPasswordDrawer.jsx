@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { toast } from '@/hooks/use-toast';
 import {
   crmError,
+  initializeCustomerTempPassword,
   loadCustomerAccountStatus,
   resetCustomerPassword,
   setCustomerPassword,
@@ -76,6 +77,7 @@ export function CustomerPasswordDrawer({
   const [resetComplete, setResetComplete] = React.useState(false);
   const [confirmedPasswordOnce, setConfirmedPasswordOnce] = React.useState('');
   const [copiedOnce, setCopiedOnce] = React.useState(false);
+  const [initializingTemp, setInitializingTemp] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) {
@@ -215,6 +217,25 @@ export function CustomerPasswordDrawer({
     }
   };
 
+  const handleInitTempPassword = async () => {
+    if (!customer?.id || initializingTemp) return;
+    setInitializingTemp(true);
+    try {
+      const res = await initializeCustomerTempPassword(customer.id);
+      toast.success(
+        res?.message ||
+          'Temporary default password initialized. Customer must change password on first login.',
+      );
+      const refreshed = await loadCustomerAccountStatus(customer.id).catch(() => null);
+      if (refreshed) setAccountStatus(refreshed);
+      if (onSuccess) onSuccess(res);
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to initialize temporary password.');
+    } finally {
+      setInitializingTemp(false);
+    }
+  };
+
   return (
     <FormDrawer
       open={open}
@@ -279,6 +300,26 @@ export function CustomerPasswordDrawer({
         </div>
       ) : (
       <div className="space-y-5">
+        {!statusLoading &&
+          (!accountStatus?.hasAuthAccount || !accountStatus?.isVerified) && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs space-y-2">
+              <div className="font-semibold text-amber-900">
+                Customer login password is not initialized yet
+              </div>
+              <p className="text-amber-800">
+                Initialize the configured temporary default password so this customer can log in immediately and set a new password on first login.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={initializingTemp}
+                onClick={handleInitTempPassword}
+                className="h-8 border-amber-300 bg-white text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                {initializingTemp ? 'Initializing...' : 'Initialize Temporary Default Password'}
+              </Button>
+            </div>
+          )}
         {customer && (
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs space-y-2">
             <div className="flex items-center justify-between gap-2">

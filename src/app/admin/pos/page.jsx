@@ -494,7 +494,7 @@ function PosTerminalInner() {
           onFadeComplete={handleLoaderFadeComplete}
         />
       )}
-      <div className="fixed inset-0 z-40 flex flex-col bg-[#F3F6F4] text-slate-900">
+      <div className="fixed inset-0 z-40 flex h-dvh w-screen flex-col overflow-hidden bg-[#F3F6F4] text-slate-900">
         {/* Slide-over POS Menu Drawer */}
         {menuOpen && (
           <div className="fixed inset-0 z-50 flex">
@@ -514,7 +514,56 @@ function PosTerminalInner() {
                   <X className="size-4" />
                 </button>
               </div>
-              <nav className="flex-1 space-y-1 p-3 text-xs font-medium">
+              <nav className="flex-1 space-y-1 overflow-y-auto p-3 text-xs font-medium">
+                <Link
+                  href="/admin/pos/orders"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <ShoppingCart className="size-4 text-emerald-300" />
+                  <span>Orders</span>
+                </Link>
+                <Link
+                  href="/admin/pos/returns"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <FileText className="size-4 text-emerald-300" />
+                  <span>Credit Note / Returns</span>
+                </Link>
+                <Link
+                  href="/admin/pos/registers"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <Package className="size-4 text-emerald-300" />
+                  <span>All Registers</span>
+                </Link>
+                <Link
+                  href="/admin/pos/hold-bills"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <FileText className="size-4 text-emerald-300" />
+                  <span>Hold Bills</span>
+                </Link>
+                <Link
+                  href="/admin/pos/payments"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <CreditCard className="size-4 text-emerald-300" />
+                  <span>Payment Transactions</span>
+                </Link>
+                <Link
+                  href="/admin/pos/reports"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
+                >
+                  <LayoutDashboard className="size-4 text-emerald-300" />
+                  <span>POS Reports</span>
+                </Link>
+                <div className="my-2 border-t border-white/10" />
                 <Link
                   href="/admin/dashboard"
                   onClick={() => setMenuOpen(false)}
@@ -715,7 +764,86 @@ function PosTerminalInner() {
             </Button>
           </div>
 
-          <div className="flex-1 overflow-auto">
+          {/* Mobile Card List for Billing Items */}
+          <div className="space-y-2.5 p-3 md:hidden">
+            {rows.map((r, i) => {
+              const calc = lineCalc[i] || { total: 0 };
+              return (
+                <div key={r.key} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-bold text-slate-500">Item #{i + 1}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-extrabold text-[#163A2E]">{formatInr(calc.total)}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRows((prev) =>
+                            prev.length > 1
+                              ? prev.filter((item) => item.key !== r.key)
+                              : [createEmptyBillRow()],
+                          )
+                        }
+                        className="rounded-lg p-1 text-rose-500 hover:bg-rose-50"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={r.name}
+                    onChange={(e) => updateRow(r.key, { name: e.target.value })}
+                    placeholder="Item or service name..."
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] font-semibold text-slate-500">Qty</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={r.qty}
+                        onChange={(e) => updateRow(r.key, { qty: e.target.value })}
+                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold text-slate-500">Unit Price</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={r.price}
+                        onChange={(e) => updateRow(r.key, { price: e.target.value })}
+                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold text-slate-500">Discount</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={r.discount}
+                        onChange={(e) => updateRow(r.key, { discount: e.target.value })}
+                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold text-slate-500">Tax %</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={r.taxPct}
+                        onChange={(e) => updateRow(r.key, { taxPct: e.target.value })}
+                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden flex-1 overflow-auto md:block">
             <table className="w-full min-w-[780px] text-left text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                 <tr>

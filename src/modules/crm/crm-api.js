@@ -673,3 +673,8 @@ export async function resetCustomerPassword(id, payload) {
   return res?.data || res;
 }
 
+export async function initializeCustomerTempPassword(id) {
+  const res = await api.post(`/customers/${id}/initialize-temp-password`);
+  return res?.data || res;
+}
+

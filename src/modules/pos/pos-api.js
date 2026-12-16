@@ -101,6 +101,26 @@ export const listPosOrders = (params = {}) =>
 export const getPosOrderById = (id) =>
   api.get(`/admin/pos/orders/${id}`).then(unwrap);
 
+export const deletePosOrder = (id) =>
+  api
+    .delete(`/admin/pos/orders/${id}`)
+    .catch((err) => {
+      if (err?.response?.status === 404) return api.delete(`/invoices/${id}`);
+      throw err;
+    })
+    .then(unwrap);
+
+export const bulkDeletePosOrders = (ids) =>
+  api
+    .post('/admin/pos/orders/bulk-delete', { ids })
+    .catch((err) => {
+      if (err?.response?.status === 404) {
+        return api.post('/invoices/bulk-delete', { ids });
+      }
+      throw err;
+    })
+    .then(unwrap);
+
 export const createPosHoldBill = (payload) =>
   api.post('/admin/pos/hold-bills', payload).then(unwrap);
 
@@ -124,6 +144,12 @@ export const createPosReturn = (payload) =>
 
 export const listPosReturns = (params = {}) =>
   api.get('/admin/pos/returns', { params }).then(unwrap);
+
+export const deletePosReturn = (id) =>
+  api.delete(`/admin/pos/returns/${id}`).then(unwrap);
+
+export const bulkDeletePosReturns = (ids) =>
+  api.post('/admin/pos/returns/bulk-delete', { ids }).then(unwrap);
 
 export const getPosReports = (params = {}) =>
   api.get('/admin/pos/reports', { params }).then(unwrap);

@@ -1,12 +1,18 @@
 'use client';
 
 import * as React from 'react';
-import { Plus, RotateCw, Search } from 'lucide-react';
+import { Plus, RotateCw, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { toast } from '@/hooks/use-toast';
 import { crmError } from '@/modules/crm/crm-api';
-import { createPosReturn, listPosOrders, listPosReturns } from '@/modules/pos/pos-api';
+import {
+  bulkDeletePosReturns,
+  createPosReturn,
+  deletePosReturn,
+  listPosOrders,
+  listPosReturns,
+} from '@/modules/pos/pos-api';
 
 function formatInr(v) {
   return new Intl.NumberFormat('en-IN', {
@@ -39,6 +45,8 @@ export default function PosReturnsPage() {
   const [refundMethod, setRefundMethod] = React.useState('CASH');
   const [reason, setReason] = React.useState('');
   const [saving, setSaving] = React.useState(false);
+  const [selectedIds, setSelectedIds] = React.useState([]);
+  const [deleting, setDeleting] = React.useState(false);
 
   const fetchData = React.useCallback(async () => {
     setLoading(true);
@@ -84,6 +92,54 @@ export default function PosReturnsPage() {
     }
   };
 
+  const allSelected =
+    returns.length > 0 && returns.every((r) => selectedIds.includes(r.id));
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(returns.map((r) => r.id));
+    }
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleSingleDelete = async (ret) => {
+    if (!window.confirm(`Delete sales return ${ret.returnNo}?`)) return;
+    setDeleting(true);
+    try {
+      await deletePosReturn(ret.id);
+      toast.success(`Return ${ret.returnNo} deleted.`);
+      setSelectedIds((prev) => prev.filter((x) => x !== ret.id));
+      fetchData();
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to delete sales return.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected sales return(s)?`)) return;
+    setDeleting(true);
+    try {
+      await bulkDeletePosReturns(selectedIds);
+      toast.success(`${selectedIds.length} sales return(s) deleted.`);
+      setSelectedIds([]);
+      fetchData();
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to delete selected sales returns.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -120,11 +176,97 @@ export default function PosReturnsPage() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      {selectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-rose-900">
+            {selectedIds.length} return(s) selected
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSelectedIds([])}
+              className="h-8 text-xs"
+            >
+              Clear
+            </Button>
+            <Button
+              type="button"
+              disabled={deleting}
+              onClick={handleBulkDelete}
+              className="h-8 bg-rose-600 text-xs text-white hover:bg-rose-700"
+            >
+              <Trash2 className="mr-1.5 size-3.5" />
+              {deleting ? 'Deleting...' : 'Delete Selected'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Card View */}
+      <div className="space-y-2.5 md:hidden">
+        {loading ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            Loading sales returns...
+          </div>
+        ) : returns.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white py-8 text-center text-xs text-slate-400">
+            No sales returns found.
+          </div>
+        ) : (
+          returns.map((r) => (
+            <div key={r.id} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(r.id)}
+                    onChange={() => toggleSelectOne(r.id)}
+                  />
+                  <div>
+                    <div className="font-bold text-[#163A2E]">{r.returnNo}</div>
+                    <div className="text-[11px] text-slate-500">{r.invoice?.invoiceNo || '—'}</div>
+                  </div>
+                </div>
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  {r.refundStatus}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700">
+                  {r.invoice?.isWalkIn ? r.invoice.walkInName || 'Walk-In' : r.invoice?.customer?.name || 'Customer'}
+                </span>
+                <span className="font-bold text-rose-700">{formatInr(r.returnAmount)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>{r.refundMethod} • {formatDateTime(r.createdAt)}</span>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => handleSingleDelete(r)}
+                  className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
               <tr>
+                <th className="w-9 px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="Select all returns"
+                  />
+                </th>
                 <th className="px-4 py-2.5">Return #</th>
                 <th className="px-4 py-2.5">Invoice #</th>
                 <th className="px-4 py-2.5">Customer</th>
@@ -134,24 +276,33 @@ export default function PosReturnsPage() {
                 <th className="px-4 py-2.5">Reason</th>
                 <th className="px-4 py-2.5">Processed By</th>
                 <th className="px-4 py-2.5">Date</th>
+                <th className="px-4 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-400">
+                  <td colSpan={11} className="py-10 text-center text-slate-400">
                     Loading sales returns...
                   </td>
                 </tr>
               ) : returns.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-400">
+                  <td colSpan={11} className="py-10 text-center text-slate-400">
                     No sales returns found.
                   </td>
                 </tr>
               ) : (
                 returns.map((r) => (
                   <tr key={r.id} className="hover:bg-emerald-50/30">
+                    <td className="w-9 px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(r.id)}
+                        onChange={() => toggleSelectOne(r.id)}
+                        aria-label={`Select ${r.returnNo}`}
+                      />
+                    </td>
                     <td className="px-4 py-2.5 font-bold text-[#163A2E]">{r.returnNo}</td>
                     <td className="px-4 py-2.5 font-semibold">{r.invoice?.invoiceNo || '—'}</td>
                     <td className="px-4 py-2.5">
@@ -171,6 +322,17 @@ export default function PosReturnsPage() {
                     <td className="px-4 py-2.5 text-slate-600">{r.reason || '—'}</td>
                     <td className="px-4 py-2.5 text-slate-600">{r.processedByName || 'Admin'}</td>
                     <td className="px-4 py-2.5 text-slate-600">{formatDateTime(r.createdAt)}</td>
+                    <td className="px-4 py-2.5 text-right">
+                      <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={() => handleSingleDelete(r)}
+                        title="Delete Return"
+                        className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
