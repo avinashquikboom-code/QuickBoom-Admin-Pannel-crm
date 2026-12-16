@@ -1,7 +1,7 @@
 import api from '../../../lib/api';
-import { hrmError, listFrom, loadEmployees, sessionCan, sessionIsSuperAdmin } from '@/modules/hrm/hrm-api';
+import { hrmError, listFrom, loadEmployees, sessionCan, sessionCanDeleteCustomers, sessionIsSuperAdmin } from '@/modules/hrm/hrm-api';
 
-export { hrmError as crmError, sessionCan, sessionIsSuperAdmin, loadEmployees };
+export { hrmError as crmError, sessionCan, sessionCanDeleteCustomers, sessionIsSuperAdmin, loadEmployees };
 
 function bodyOf(payload) {
   if (payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data)) return payload.data;
@@ -262,6 +262,8 @@ export function saveCustomer(values, id) {
   });
 }
 
+export const getCustomerDeletionImpact = (id) =>
+  api.get(`/customers/${id}/deletion-impact`).then((res) => res.data?.data || res.data || {});
 export const removeCustomer = (id, reason) => api.delete(`/customers/${id}`, { data: { reason } }).then((res) => {
   notifyCustomersChanged();
   return res;
