@@ -927,13 +927,22 @@ export function InvoicesScreen() {
                       <td className="py-3.5 px-4 text-right font-mono whitespace-nowrap">
                         {row.status === 'PARTIALLY_PAID' && row.nextInstallmentAmount != null
                           ? inr(row.nextInstallmentAmount)
-                          : '—'}
+                          : row.status !== 'CANCELLED' &&
+                              row.billingCycle !== 'ONE_TIME' &&
+                              row.nextBillingDate &&
+                              row.nextBillingAmount != null
+                            ? inr(row.nextBillingAmount)
+                            : '—'}
                       </td>
 
                       <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 font-medium">
                         {row.status === 'PARTIALLY_PAID' && row.nextInstallmentDate
                           ? formatDate(row.nextInstallmentDate)
-                          : '—'}
+                          : row.status !== 'CANCELLED' &&
+                              row.billingCycle !== 'ONE_TIME' &&
+                              row.nextBillingDate
+                            ? formatDate(row.nextBillingDate)
+                            : '—'}
                       </td>
 
                       {/* Status */}
