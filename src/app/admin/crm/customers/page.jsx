@@ -9,6 +9,7 @@ import { toast } from '@/hooks/use-toast';
 import { CrmScreen } from '@/modules/crm/CrmScreen';
 import { CustomerPasswordDrawer } from '@/modules/crm/components/CustomerPasswordDrawer';
 import CustomerCalendarScheduleCard from '@/components/crm/CustomerCalendarScheduleCard';
+import CustomerPlanDatesManager from '@/components/crm/CustomerPlanDatesManager';
 import { downloadSalesInvoicePdf, listPosOrders } from '@/modules/pos/pos-api';
 import { faKey } from '@fortawesome/free-solid-svg-icons';
 import {
@@ -827,6 +828,7 @@ export default function CustomersRoute() {
                   : undefined
               }
             />
+            <CustomerPlanDatesManager customerId={row?.id} />
             <CustomerCalendarScheduleCard customerId={row?.id} />
           </>
         )}

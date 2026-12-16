@@ -1063,7 +1063,7 @@ function PosTerminalInner() {
                           ),
                         )
                       }
-                      className="col-span-5 h-8 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold"
+                      className="col-span-4 h-8 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold"
                     >
                       <option value="CASH">Cash</option>
                       <option value="UPI">UPI</option>
@@ -1082,10 +1082,35 @@ function PosTerminalInner() {
                           ),
                         )
                       }
-                      className="col-span-7 h-8 rounded-lg border border-slate-200 px-2 text-xs"
+                      className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Ref"
+                      value={leg.transactionRef || ''}
+                      onChange={(e) =>
+                        setSplitPayments((prev) =>
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, transactionRef: e.target.value } : x,
+                          ),
+                        )
+                      }
+                      className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
                     />
                   </div>
                 ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSplitPayments((prev) => [
+                      ...prev,
+                      { paymentMethod: 'CARD', amount: '', transactionRef: '' },
+                    ])
+                  }
+                  className="text-[11px] font-semibold text-[#163A2E] hover:underline"
+                >
+                  + Add Split Method
+                </button>
                 {(() => {
                   const splitSum = round2(
                     splitPayments.reduce((s, l) => s + Math.max(0, Number(l.amount || 0)), 0),
@@ -1463,6 +1488,10 @@ function PosTerminalInner() {
                     setNextInstallmentDate('');
                     setPaymentStatusChoice('FULL_PAID');
                     setTransactionRef('');
+                    setSplitPayments([
+                      { paymentMethod: 'CASH', amount: '', transactionRef: '' },
+                      { paymentMethod: 'UPI', amount: '', transactionRef: '' },
+                    ]);
                     setActiveHoldBillId(null);
                   billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
                   toast.success(
