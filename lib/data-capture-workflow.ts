@@ -6,11 +6,13 @@ export function getDataCaptureWorkflow(record?: {
 } | null) {
   const status = String(record?.status ?? '').trim().toUpperCase();
   const isRejected = status === 'REJECTED';
+  // The linked CRM lead was deleted: importedLeadId is kept only as history, never "imported".
+  const isLeadDeleted = status === 'LEAD_DELETED';
   const leadId = Number(record?.importedLeadId);
   const linkedLeadId = Number.isInteger(leadId) && leadId > 0 ? leadId : null;
-  const isImported = !isRejected && (Boolean(linkedLeadId) || record?.isImported === true || ['LEAD_CREATED', 'LEAD_IMPORTED'].includes(status));
+  const isImported = !isRejected && !isLeadDeleted && (Boolean(linkedLeadId) || record?.isImported === true || ['LEAD_CREATED', 'LEAD_IMPORTED'].includes(status));
   const isValidated = !isImported && status === 'VALIDATED';
-  const canDecide = !isImported && ['CAPTURED', 'PENDING', 'NEW'].includes(status);
+  const canDecide = !isImported && !isLeadDeleted && ['CAPTURED', 'PENDING', 'NEW'].includes(status);
   const isDuplicate = !isImported && status === 'DUPLICATE';
 
   return {
@@ -18,6 +20,7 @@ export function getDataCaptureWorkflow(record?: {
     leadId: linkedLeadId,
     displayStatus: isImported ? 'LEAD_IMPORTED' : status || 'UNKNOWN',
     isRejected,
+    isLeadDeleted,
     isImported,
     isValidated,
     canDecide,
@@ -31,6 +34,7 @@ export function normalizeDataCaptureStatus(record?: {
   importedLeadId?: number;
 } | null): string {
   const wf = getDataCaptureWorkflow(record);
+  if (wf.isLeadDeleted) return 'LEAD_DELETED';
   if (wf.isImported) return 'LEAD_IMPORTED';
   if (wf.isValidated) return 'VALIDATED';
   if (wf.isRejected) return 'REJECTED';
@@ -48,6 +52,10 @@ export function isValidated(record?: any): boolean {
 
 export function isLeadImported(record?: any): boolean {
   return getDataCaptureWorkflow(record).isImported;
+}
+
+export function isLeadDeleted(record?: any): boolean {
+  return getDataCaptureWorkflow(record).isLeadDeleted;
 }
 
 export function isRejected(record?: any): boolean {

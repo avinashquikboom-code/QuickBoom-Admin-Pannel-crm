@@ -197,6 +197,8 @@ export const removeCapture = (id) => api.delete(`/data-capture/${id}`);
 export const validateCapture = (id) => api.post(`/data-capture/${id}/validate`);
 export const rejectCapture = (id, reason) => api.post(`/data-capture/${id}/reject`, { reason });
 export const createLeadFromCapture = (id) => api.post(`/data-capture/${id}/create-lead`, {});
+// Explicit "Import Again" for a record whose CRM lead was deleted (Admin only, enforced by the backend).
+export const reimportLeadFromCapture = (id) => api.post(`/data-capture/${id}/create-lead`, { reimport: true });
 
 function csvForm(file, mapping, employeeId) {
   const form = new FormData();
