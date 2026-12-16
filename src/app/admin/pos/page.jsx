@@ -160,7 +160,9 @@ function PosTerminalInner() {
   const [discountValue, setDiscountValue] = React.useState('0');
   const [extraCharges, setExtraCharges] = React.useState('0');
   const [paymentMode, setPaymentMode] = React.useState('UPI');
+  const [paymentStatusChoice, setPaymentStatusChoice] = React.useState('FULL_PAID');
   const [customPaidAmount, setCustomPaidAmount] = React.useState('');
+  const [nextInstallmentDate, setNextInstallmentDate] = React.useState('');
   const [transactionRef, setTransactionRef] = React.useState('');
   const [splitPayments, setSplitPayments] = React.useState([
     { paymentMethod: 'CASH', amount: '', transactionRef: '' },
@@ -993,7 +995,40 @@ function PosTerminalInner() {
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2">
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
+            {paymentMode !== 'Pay Later' && (
+              <div className="space-y-1.5">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Payment Status
+                </h3>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { key: 'FULL_PAID', label: 'Full Paid' },
+                    { key: 'PARTIALLY_PAID', label: 'Partially Paid' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        setPaymentStatusChoice(opt.key);
+                        if (opt.key === 'FULL_PAID') {
+                          setCustomPaidAmount('');
+                          setNextInstallmentDate('');
+                        }
+                      }}
+                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+                        paymentStatusChoice === opt.key
+                          ? 'border-[#163A2E] bg-[#163A2E] text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <CreditCard className="size-3.5 text-emerald-600" />
               Payment Mode
@@ -1016,7 +1051,7 @@ function PosTerminalInner() {
             </div>
 
             {paymentMode === 'Multiple' ? (
-              <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
+              <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
                 {splitPayments.map((leg, idx) => (
                   <div key={idx} className="grid grid-cols-12 gap-1.5">
                     <select
@@ -1051,39 +1086,105 @@ function PosTerminalInner() {
                     />
                   </div>
                 ))}
+                {(() => {
+                  const splitSum = round2(
+                    splitPayments.reduce((s, l) => s + Math.max(0, Number(l.amount || 0)), 0),
+                  );
+                  const due = Math.max(0, round2(grandTotal - splitSum));
+                  return (
+                    <div className="flex justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]">
+                      <span className="text-slate-600">
+                        Received: <strong>{formatInr(splitSum)}</strong>
+                      </span>
+                      <span className={due > 0 ? 'font-bold text-amber-700' : 'font-bold text-emerald-700'}>
+                        Due: {formatInr(due)}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             ) : paymentMode !== 'Pay Later' ? (
-              <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2">
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-500">
-                    Paid Amount (optional)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder={String(grandTotal)}
-                    value={customPaidAmount}
-                    onChange={(e) => setCustomPaidAmount(e.target.value)}
-                    className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-500">
-                    Txn Reference
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="UTR / Ref"
-                    value={transactionRef}
-                    onChange={(e) => setTransactionRef(e.target.value)}
-                    className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
-                  />
-                </div>
+              <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
+                {paymentStatusChoice === 'PARTIALLY_PAID' ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500">
+                          Amount Received *
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={Math.max(0, grandTotal - 1)}
+                          placeholder="Enter paid"
+                          value={customPaidAmount}
+                          onChange={(e) => setCustomPaidAmount(e.target.value)}
+                          className="mt-0.5 h-8 w-full rounded-lg border border-amber-300 bg-amber-50/40 px-2 text-xs font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500">
+                          Txn Reference
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="UTR / Ref"
+                          value={transactionRef}
+                          onChange={(e) => setTransactionRef(e.target.value)}
+                          className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500">
+                        Next Installment Due Date (Optional)
+                      </label>
+                      <input
+                        type="date"
+                        value={nextInstallmentDate}
+                        onChange={(e) => setNextInstallmentDate(e.target.value)}
+                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
+                      />
+                    </div>
+                    <div className="flex justify-between rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                      <span>Outstanding Balance</span>
+                      <span>
+                        {formatInr(Math.max(0, round2(grandTotal - Math.max(0, Number(customPaidAmount || 0)))))}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px]">
+                        <span className="block text-[10px] text-emerald-700">Paid (Full)</span>
+                        <span className="font-bold text-[#163A2E]">{formatInr(grandTotal)}</span>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500">
+                          Txn Reference
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="UTR / Ref"
+                          value={transactionRef}
+                          onChange={(e) => setTransactionRef(e.target.value)}
+                          className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-between rounded-lg bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                      <span>Outstanding Balance</span>
+                      <span className="font-bold text-emerald-700">₹0</span>
+                    </div>
+                  </>
+                )}
               </div>
             ) : (
-              <p className="mt-1.5 text-[11px] text-amber-700">
-                Creates an unpaid pending invoice with full due balance.
-              </p>
+              <div className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800 space-y-0.5">
+                <div className="font-semibold">Pay Later (Pending / Unpaid)</div>
+                <div>Paid: ₹0 • Outstanding: {formatInr(grandTotal)}</div>
+              </div>
             )}
           </div>
 
@@ -1294,45 +1395,75 @@ function PosTerminalInner() {
                     })),
                   };
 
-                  if (methodKey === 'MULTIPLE') {
-                    const legs = splitPayments
-                      .filter((l) => Number(l.amount || 0) > 0)
-                      .map((l) => ({
-                        paymentMethod: l.paymentMethod,
-                        amount: Number(l.amount),
-                        transactionRef: l.transactionRef || undefined,
-                      }));
-                    if (legs.length === 0) {
-                      toast.error('Enter at least one split payment amount.');
-                      setSubmittingBill(false);
-                      return;
+                    payload.paymentStatusIntent =
+                      methodKey === 'PAY_LATER' ? 'PAY_LATER' : paymentStatusChoice;
+                    if (nextInstallmentDate) {
+                      payload.nextInstallmentDate = nextInstallmentDate;
                     }
-                    payload.payments = legs;
-                  } else if (methodKey === 'PAY_LATER') {
-                    payload.paymentMethod = 'PAY_LATER';
-                    payload.paidAmount = 0;
-                  } else {
-                    payload.paymentMethod = methodKey;
-                    payload.paidAmount =
-                      customPaidAmount !== ''
-                        ? Math.max(0, Number(customPaidAmount))
-                        : grandTotal;
-                    payload.transactionRef = transactionRef || undefined;
-                  }
+                    if (methodKey === 'MULTIPLE') {
+                      const legs = splitPayments
+                        .filter((l) => Number(l.amount || 0) > 0)
+                        .map((l) => ({
+                          paymentMethod: l.paymentMethod,
+                          amount: Number(l.amount),
+                          transactionRef: l.transactionRef || undefined,
+                        }));
+                      const legSum = round2(legs.reduce((s, l) => s + l.amount, 0));
+                      if (legs.length === 0) {
+                        toast.error('Enter at least one split payment amount.');
+                        setSubmittingBill(false);
+                        return;
+                      }
+                      if (legSum > grandTotal + 0.01) {
+                        toast.error('Total split payments cannot exceed net payable.');
+                        setSubmittingBill(false);
+                        return;
+                      }
+                      if (paymentStatusChoice === 'FULL_PAID' && Math.abs(legSum - grandTotal) > 0.01) {
+                        toast.error('Full Paid split payments must equal the net payable amount.');
+                        setSubmittingBill(false);
+                        return;
+                      }
+                      if (paymentStatusChoice === 'PARTIALLY_PAID' && (legSum <= 0 || legSum >= grandTotal - 0.01)) {
+                        toast.error('Partially Paid amount must be greater than ₹0 and less than net payable.');
+                        setSubmittingBill(false);
+                        return;
+                      }
+                      payload.payments = legs;
+                    } else if (methodKey === 'PAY_LATER') {
+                      payload.paymentMethod = 'PAY_LATER';
+                      payload.paidAmount = 0;
+                    } else {
+                      payload.paymentMethod = methodKey;
+                      if (paymentStatusChoice === 'PARTIALLY_PAID') {
+                        const entered = Number(customPaidAmount || 0);
+                        if (!Number.isFinite(entered) || entered <= 0 || entered >= grandTotal) {
+                          toast.error('Enter a partial amount greater than ₹0 and less than net payable.');
+                          setSubmittingBill(false);
+                          return;
+                        }
+                        payload.paidAmount = round2(entered);
+                      } else {
+                        payload.paidAmount = grandTotal;
+                      }
+                      payload.transactionRef = transactionRef || undefined;
+                    }
 
-                  const res = await createPosBill(payload);
-                  const inv = res?.invoice;
-                  setCompletedInvoice(inv);
-                  setRows([createEmptyBillRow()]);
-                  setSelectedCustomer(null);
-                  setCustomerQuery('');
-                  setWalkInName('');
-                  setWalkInPhone('');
-                  setDiscountValue('0');
-                  setExtraCharges('0');
-                  setCustomPaidAmount('');
-                  setTransactionRef('');
-                  setActiveHoldBillId(null);
+                    const res = await createPosBill(payload);
+                    const inv = res?.invoice;
+                    setCompletedInvoice(inv);
+                    setRows([createEmptyBillRow()]);
+                    setSelectedCustomer(null);
+                    setCustomerQuery('');
+                    setWalkInName('');
+                    setWalkInPhone('');
+                    setDiscountValue('0');
+                    setExtraCharges('0');
+                    setCustomPaidAmount('');
+                    setNextInstallmentDate('');
+                    setPaymentStatusChoice('FULL_PAID');
+                    setTransactionRef('');
+                    setActiveHoldBillId(null);
                   billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
                   toast.success(
                     `Invoice ${inv?.invoiceNo || ''} created (${formatInr(inv?.totalAmount ?? grandTotal)})`,
@@ -1375,6 +1506,18 @@ function PosTerminalInner() {
                   {completedInvoice.isWalkIn
                     ? completedInvoice.walkInName || 'Walk-In Customer'
                     : completedInvoice.customer?.name || 'Customer'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Payment Mode</span>
+                <span className="font-semibold text-slate-900">
+                  {completedInvoice.paymentMode || '—'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Payment Status</span>
+                <span className="font-bold text-[#163A2E]">
+                  {String(completedInvoice.status || '').replace(/_/g, ' ')}
                 </span>
               </div>
               <div className="flex justify-between">
