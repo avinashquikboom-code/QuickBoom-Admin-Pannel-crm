@@ -48,6 +48,7 @@ import {
   faBullseye,
 } from '@fortawesome/free-solid-svg-icons';
 import { toast } from '@/hooks/use-toast';
+import PartialPaymentPolicyCard from '@/components/crm/PartialPaymentPolicyCard';
 import { TruncatedText } from '@/components/common/TruncatedText';
 
 const initialForm = {
@@ -419,6 +420,8 @@ export function SubscriptionPlans() {
           </div>
         }
       />
+
+      <PartialPaymentPolicyCard />
 
       {/* ── 2. Statistics Cards (4 Modern SaaS Cards) ─────────────── */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
