@@ -54,6 +54,7 @@ import {
   captureError,
   createCapture,
   createLeadFromCapture,
+  reimportLeadFromCapture,
   deleteCaptures,
   extractCaptureImages,
   loadCaptureUsage,
@@ -72,6 +73,7 @@ const STATUS_OPTIONS = [
   { value: 'CAPTURED', label: 'Pending / Captured' },
   { value: 'VALIDATED', label: 'Validated' },
   { value: 'LEAD_CREATED', label: 'Converted to Lead' },
+  { value: 'LEAD_DELETED', label: 'Lead Deleted' },
   { value: 'DUPLICATE', label: 'Duplicate' },
   { value: 'IMPORT_FAILED', label: 'Failed' },
   { value: 'REJECTED', label: 'Rejected' },
@@ -150,7 +152,20 @@ export default function DataCapturePage() {
   );
 
   const eligible = (row) =>
-    !row.isImported && !row.importedLeadId && !['LEAD_CREATED', 'DUPLICATE', 'REJECTED'].includes(row.status);
+    !row.isImported && !row.importedLeadId && !['LEAD_CREATED', 'LEAD_DELETED', 'DUPLICATE', 'REJECTED'].includes(row.status);
+
+  const importAgain = async (row) => {
+    const name = row.businessName || `Capture #${row.id}`;
+    if (!window.confirm(`The CRM lead created from "${name}" was deleted. Create a NEW CRM lead from this captured record?`)) return;
+    try {
+      await reimportLeadFromCapture(row.id);
+      setDetailRecord(null);
+      setRefresh((value) => value + 1);
+      toast.success('New CRM lead created from the captured record');
+    } catch (error) {
+      toast.error(captureError(error));
+    }
+  };
 
   const confirmDelete = async () => {
     if (deleteBusy.current || !confirmation) return;
@@ -496,6 +511,12 @@ export default function DataCapturePage() {
                   },
                 },
                 {
+                  label: 'Import Again',
+                  icon: faArrowUpRightFromSquare,
+                  hidden: (r) => r.status !== 'LEAD_DELETED',
+                  onSelect: importAgain,
+                },
+                {
                   label: 'Reject',
                   icon: faBan,
                   onSelect: async (row) => {
@@ -582,6 +603,7 @@ export default function DataCapturePage() {
         }}
         allowed={allowed}
         eligible={eligible}
+        onImportAgain={importAgain}
         onConvertToLead={(row) => {
           setDetailRecord(null);
           setSelectedPlaces([row]);
@@ -795,6 +817,17 @@ function ImportStatusBadge({ row }) {
       <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
         <span className="size-1.5 rounded-full bg-amber-500" />
         Duplicate
+      </span>
+    );
+  }
+  if (row.status === 'LEAD_DELETED') {
+    return (
+      <span
+        title={row.leadDeletedAt ? `CRM lead deleted on ${new Date(row.leadDeletedAt).toLocaleString()}` : 'CRM lead deleted'}
+        className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-800"
+      >
+        <span className="size-1.5 rounded-full bg-orange-500" />
+        Lead Deleted
       </span>
     );
   }

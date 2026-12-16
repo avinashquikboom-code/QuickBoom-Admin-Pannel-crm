@@ -125,6 +125,7 @@ export function DataCaptureDetailDrawer({
   allowed,
   eligible,
   onConvertToLead,
+  onImportAgain,
   onValidate,
 }) {
   const [detail, setDetail] = React.useState(record || null);
@@ -359,6 +360,17 @@ export function DataCaptureDetailDrawer({
                   >
                     <Check className="mr-1 size-3.5 text-[#20C466]" />
                     Validate
+                  </Button>
+                )}
+                {data.status === 'LEAD_DELETED' && onImportAgain && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => onImportAgain(data)}
+                    className="h-8 rounded-xl bg-[#20C466] hover:bg-[#1BB35B] text-white text-xs font-semibold"
+                  >
+                    <Sparkles className="mr-1 size-3.5" />
+                    Import Again
                   </Button>
                 )}
                 {eligible?.(data) && onConvertToLead && (
@@ -696,7 +708,17 @@ export function DataCaptureDetailDrawer({
             </section>
           )}
 
-          {data.importedLeadId && (
+          {data.status === 'LEAD_DELETED' && (
+            <div className="flex items-center gap-2 rounded-xl border border-orange-200 bg-orange-50/70 p-3 text-xs text-orange-900">
+              <span>
+                <strong>CRM Lead #{data.importedLeadId} was deleted</strong>
+                {data.leadDeletedAt && <> on {new Date(data.leadDeletedAt).toLocaleString()}</>}
+                . The captured data is preserved; use Import Again to create a new lead.
+              </span>
+            </div>
+          )}
+
+          {data.importedLeadId && data.status !== 'LEAD_DELETED' && (
             <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
               <UserCheck className="size-4 shrink-0 text-[#20C466]" />
               <span>
