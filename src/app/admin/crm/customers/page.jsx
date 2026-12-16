@@ -15,6 +15,8 @@ import {
   assignCustomerTeam,
   backfillWonLeads,
   bulkDeleteCustomers,
+  getCustomerDeletionImpact,
+  sessionCanDeleteCustomers,
   crmError,
   customerRelations,
   getCustomerAssignedTeam,
@@ -92,6 +94,35 @@ export default function CustomersRoute() {
   const [deletionReason, setDeletionReason] = React.useState('');
   const [canDeleteCustomers, setCanDeleteCustomers] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [linkedLeadCount, setLinkedLeadCount] = React.useState(null);
+
+  // Backend-computed count of CRM leads linked via Customer.leadId; null while loading.
+  React.useEffect(() => {
+    const targets = pendingDelete ? [pendingDelete] : bulkDeleteOpen ? selectedCustomers : [];
+    if (!targets.length) {
+      setLinkedLeadCount(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setLinkedLeadCount(null);
+    Promise.all(targets.map((c) => getCustomerDeletionImpact(c.id)))
+      .then((rows) => {
+        if (!cancelled) setLinkedLeadCount(rows.reduce((sum, r) => sum + Number(r?.linkedLeadCount || 0), 0));
+      })
+      .catch(() => {
+        if (!cancelled) setLinkedLeadCount(-1);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingDelete, bulkDeleteOpen, selectedCustomers]);
+  const linkedLeadNote =
+    linkedLeadCount === null
+      ? 'Checking linked CRM leads…'
+      : linkedLeadCount < 0
+        ? 'Linked CRM leads could not be counted; any lead linked to this customer will still be deleted.'
+        : `${linkedLeadCount} linked CRM lead${linkedLeadCount === 1 ? '' : 's'} will be deleted.`;
+  const linkedLeadWarning = `Deleting this customer will also delete the CRM lead(s) explicitly linked to this customer. Historical invoices and payment records will be preserved. This cannot be undone. ${linkedLeadNote}`;
   const [syncingWon, setSyncingWon] = React.useState(false);
   const [refreshToken, setRefreshToken] = React.useState(0);
   const [selectedCustomers, setSelectedCustomers] = React.useState([]);
@@ -113,7 +144,7 @@ export default function CustomersRoute() {
 
   React.useEffect(() => {
     setAllowed(sessionCan('CUSTOMER') || sessionCan('CRM'));
-    setCanDeleteCustomers(sessionIsSuperAdmin());
+    setCanDeleteCustomers(sessionCanDeleteCustomers());
     loadEmployees()
       .then(setEmployees)
       .catch(() => setEmployees([]));
@@ -839,7 +870,7 @@ export default function CustomersRoute() {
         description="This action will remove the customer from active customer lists, subscriptions, calendars, employee tasks, follow-ups, and other operational modules. Related financial and audit records may be retained according to applicable retention requirements."
         recordName={pendingDelete?.name}
         noun="customer"
-        warningNote="Completed tasks and financial history are retained. Pending operational work is cancelled."
+        warningNote={`Completed tasks and financial history are retained. Pending operational work is cancelled. ${linkedLeadWarning}`}
         confirmLabel="Delete Customer"
         note={{
           label: 'Deletion reason',
@@ -863,7 +894,7 @@ export default function CustomersRoute() {
         noun="customer"
         title="Delete Selected Customers Permanently?"
         description="Selected customers will be removed from active customer lists, subscriptions, calendars, employee tasks, follow-ups, and other operational modules. Financial and audit history will be retained according to applicable retention requirements."
-        warningNote="Completed tasks and financial history are retained. Pending operational work is cancelled."
+        warningNote={`Completed tasks and financial history are retained. Pending operational work is cancelled. ${linkedLeadWarning.replace('this customer', 'each selected customer')}`}
         confirmLabel="Delete Customers"
         note={{
           label: 'Deletion reason',

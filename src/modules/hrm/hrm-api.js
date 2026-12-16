@@ -587,6 +587,15 @@ export function sessionIsSuperAdmin() {
   return roles.some((role) => String(role?.type || role?.name || role || '').toUpperCase().replace(/[\s_-]+/g, '') === 'SUPERADMIN');
 }
 
+// Platform Admin (plain ADMIN) or Super Admin; tenant/customer admins excluded. Mirrors backend canDeleteCustomers.
+export function sessionCanDeleteCustomers() {
+  const user = sessionUser();
+  if (!user) return false;
+  if (sessionIsSuperAdmin()) return true;
+  const roles = [user.role, user.roleType, user.accountType, ...(Array.isArray(user.roles) ? user.roles : [])];
+  return roles.some((role) => String(role?.type || role?.name || role || '').toUpperCase().replace(/[\s_-]+/g, '') === 'ADMIN');
+}
+
 function isAdminSession(user) {
   const roles = [user?.role, user?.roleType, user?.accountType, ...(Array.isArray(user?.roles) ? user.roles : [])];
   return roles.some((role) => ['SUPERADMIN', 'COMPANYADMIN', 'CUSTOMERADMIN', 'TENANTADMIN', 'ADMIN', 'CUSTOMER'].includes(String(role?.type || role?.name || role || '').toUpperCase().replace(/[\s_-]+/g, '')));
