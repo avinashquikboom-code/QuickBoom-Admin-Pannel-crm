@@ -46,6 +46,9 @@ const STATUS_CONFIG = {
   PARTIAL: { label: 'Partial', bg: 'bg-sky-50', text: 'text-sky-700', border: 'border-sky-200' },
   FAILED: { label: 'Failed', bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200' },
   ACCEPTED: { label: 'Accepted', bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-300' },
+  PAID: { label: 'Paid', bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-300' },
+  EXPIRED: { label: 'Expired', bg: 'bg-slate-100', text: 'text-slate-600', border: 'border-slate-200' },
+  CANCELLED: { label: 'Cancelled', bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200' },
   REJECTED: { label: 'Rejected', bg: 'bg-slate-100', text: 'text-slate-700', border: 'border-slate-200' },
 };
 
@@ -88,6 +91,7 @@ export default function ProposalHistoryPage() {
   const [filters, setFilters] = React.useState({
     search: '',
     type: '',
+    source: '',
     status: '',
     startDate: '',
     endDate: '',
@@ -112,6 +116,7 @@ export default function ProposalHistoryPage() {
         };
         if (filters.search?.trim()) params.search = filters.search.trim();
         if (filters.type) params.type = filters.type;
+        if (filters.source) params.source = filters.source;
         if (filters.status) params.status = filters.status;
         if (filters.startDate) params.startDate = filters.startDate;
         if (filters.endDate) params.endDate = filters.endDate;
@@ -150,6 +155,7 @@ export default function ProposalHistoryPage() {
     setFilters({
       search: '',
       type: '',
+      source: '',
       status: '',
       startDate: '',
       endDate: '',
@@ -157,20 +163,27 @@ export default function ProposalHistoryPage() {
   };
 
   const hasActiveFilters = Boolean(
-    filters.search || filters.type || filters.status || filters.startDate || filters.endDate
+    filters.search || filters.type || filters.source || filters.status || filters.startDate || filters.endDate
   );
 
   const handleDownloadPdf = async (row, event) => {
     if (event) event.stopPropagation();
     setDownloadingId(row.id);
     try {
-      const blob = await api.get(`/admin/leads/${row.leadId}/plan-proposals/${row.id}/pdf`, {
+      const pdfUrl =
+        row.source === 'POS' && row.posProposalId
+          ? `/admin/pos/proposals/${row.posProposalId}/pdf`
+          : `/admin/leads/${row.leadId}/plan-proposals/${row.id}/pdf`;
+      const blob = await api.get(pdfUrl, {
         responseType: 'blob',
       });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `proposal-${row.leadId}-v${row.version || 1}.pdf`;
+      anchor.download =
+        row.source === 'POS' && row.proposalNumber
+          ? `${row.proposalNumber}.pdf`
+          : `proposal-${row.leadId}-v${row.version || 1}.pdf`;
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
@@ -359,6 +372,20 @@ export default function ProposalHistoryPage() {
             )}
           </div>
 
+          {/* Source Filter */}
+          <div>
+            <select
+              aria-label="Proposal source"
+              value={filters.source}
+              onChange={(e) => updateFilter('source', e.target.value)}
+              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-700 outline-none transition focus:border-[#16A34A] focus:bg-white focus:ring-1 focus:ring-[#16A34A]"
+            >
+              <option value="">All Sources</option>
+              <option value="POS">POS</option>
+              <option value="ADMIN_PANEL">Admin Panel</option>
+            </select>
+          </div>
+
           {/* Type Filter */}
           <div>
             <select
@@ -368,6 +395,7 @@ export default function ProposalHistoryPage() {
               className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-700 outline-none transition focus:border-[#16A34A] focus:bg-white focus:ring-1 focus:ring-[#16A34A]"
             >
               <option value="">All Types</option>
+              <option value="POS">POS Proposal</option>
               <option value="DEFAULT">Standard Plan</option>
               <option value="CUSTOM">Custom Proposal</option>
             </select>
@@ -384,9 +412,12 @@ export default function ProposalHistoryPage() {
               <option value="">All Statuses</option>
               <option value="DRAFT">Draft</option>
               <option value="SENT">Sent / Delivered</option>
+              <option value="PAID">Paid</option>
+              <option value="PENDING">Pending</option>
               <option value="PARTIAL">Partial Delivery</option>
               <option value="FAILED">Failed</option>
               <option value="ACCEPTED">Accepted</option>
+              <option value="EXPIRED">Expired</option>
               <option value="REJECTED">Rejected</option>
             </select>
           </div>
@@ -518,9 +549,16 @@ export default function ProposalHistoryPage() {
                   const waStyle = STATUS_CONFIG[waKey] || STATUS_CONFIG.PENDING;
 
                   const clientName =
+                    row.customerName ||
+                    row.linkedCustomer?.companyName ||
+                    row.linkedCustomer?.name ||
                     row.lead?.companyName ||
                     [row.lead?.firstName, row.lead?.lastName].filter(Boolean).join(' ') ||
-                    `Lead #${row.leadId}`;
+                    (row.leadId ? `Lead #${row.leadId}` : 'Customer');
+
+                  const clientPhone = row.customerPhone || row.linkedCustomer?.phone || row.lead?.phone;
+                  const clientEmail = row.customerEmail || row.linkedCustomer?.email || row.lead?.email;
+                  const isPos = row.source === 'POS';
 
                   const createdByName =
                     [row.createdBy?.firstName, row.createdBy?.lastName].filter(Boolean).join(' ') ||
@@ -543,22 +581,30 @@ export default function ProposalHistoryPage() {
                               <span className="font-bold text-slate-900 hover:text-[#16A34A] transition-colors">
                                 {row.planName || 'Plan Proposal'}
                               </span>
-                              <span className="rounded-md bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-600">
-                                v{row.version || 1}
-                              </span>
+                              {row.billingCycle ? (
+                                <span className="rounded-md bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-600">
+                                  {row.billingCycle}
+                                </span>
+                              ) : (
+                                <span className="rounded-md bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-600">
+                                  v{row.version || 1}
+                                </span>
+                              )}
                             </div>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span
                                 className={`rounded px-1.5 py-0.2 text-[10px] font-semibold border ${
-                                  row.proposalType === 'CUSTOM'
+                                  isPos
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : row.proposalType === 'CUSTOM'
                                     ? 'bg-purple-50 text-purple-700 border-purple-200'
                                     : 'bg-blue-50 text-blue-700 border-blue-200'
                                 }`}
                               >
-                                {row.proposalType === 'CUSTOM' ? 'Custom' : 'Standard'}
+                                {isPos ? 'POS' : row.proposalType === 'CUSTOM' ? 'Admin · Custom' : 'Admin · Standard'}
                               </span>
-                              <span className="text-[11px] text-slate-400">
-                                ID #{row.id}
+                              <span className="text-[11px] text-slate-500 font-medium">
+                                {row.proposalNumber || `ID #${row.id}`}
                               </span>
                             </div>
                           </div>
@@ -569,14 +615,21 @@ export default function ProposalHistoryPage() {
                       <td className="py-3 px-3">
                         <div>
                           <p className="font-semibold text-slate-900">{clientName}</p>
-                          <Link
-                            href={`/admin/crm/leads`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 text-[11px] text-[#16A34A] hover:underline"
-                          >
-                            <span>Lead #{row.leadId}</span>
-                            <ExternalLink className="size-2.5" />
-                          </Link>
+                          {(clientPhone || clientEmail) && (
+                            <p className="text-[11px] text-slate-500">
+                              {[clientPhone, clientEmail].filter(Boolean).join(' · ')}
+                            </p>
+                          )}
+                          {row.leadId && (
+                            <Link
+                              href={`/admin/crm/leads`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 text-[11px] text-[#16A34A] hover:underline"
+                            >
+                              <span>Lead #{row.leadId}</span>
+                              <ExternalLink className="size-2.5" />
+                            </Link>
+                          )}
                         </div>
                       </td>
 
@@ -584,11 +637,17 @@ export default function ProposalHistoryPage() {
                       <td className="py-3 px-3">
                         <div>
                           <p className="font-black text-slate-900">
-                            {formatCurrency(row.planPrice)}
+                            {formatCurrency(row.finalAmount ?? row.planPrice)}
                           </p>
-                          {Boolean(row.discount && Number(row.discount) > 0) && (
+                          {isPos && row.originalAmount != null && (
+                            <span className="block text-[10px] text-slate-500">
+                              Orig: {formatCurrency(row.originalAmount)}
+                              {Number(row.taxAmount || 0) > 0 ? ` · Tax: ${formatCurrency(row.taxAmount)}` : ''}
+                            </span>
+                          )}
+                          {Boolean((row.discountAmount || row.discount) && Number(row.discountAmount || row.discount) > 0) && (
                             <span className="text-[10px] text-emerald-600 font-semibold">
-                              Disc: {formatCurrency(row.discount)}
+                              Disc: {formatCurrency(row.discountAmount ?? row.discount)}
                             </span>
                           )}
                         </div>
@@ -701,9 +760,12 @@ export default function ProposalHistoryPage() {
               const statusKey = String(row.status || 'DRAFT').toUpperCase();
               const statusStyle = STATUS_CONFIG[statusKey] || STATUS_CONFIG.DRAFT;
               const clientName =
+                row.customerName ||
+                row.linkedCustomer?.companyName ||
+                row.linkedCustomer?.name ||
                 row.lead?.companyName ||
                 [row.lead?.firstName, row.lead?.lastName].filter(Boolean).join(' ') ||
-                `Lead #${row.leadId}`;
+                (row.leadId ? `Lead #${row.leadId}` : 'Customer');
 
               return (
                 <div
@@ -831,7 +893,7 @@ export default function ProposalHistoryPage() {
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Proposal ID #{selectedProposal.id} · Created {formatDate(selectedProposal.createdAt)}
+                      {selectedProposal.proposalNumber || `Proposal ID #${selectedProposal.id}`} · {selectedProposal.source === 'POS' ? 'POS' : 'Admin Panel'} · Created {formatDate(selectedProposal.createdAt)}
                     </p>
                   </div>
                 </div>
@@ -852,27 +914,33 @@ export default function ProposalHistoryPage() {
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                       Client Information
                     </span>
-                    <Link
-                      href="/admin/crm/leads"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#16A34A] hover:underline"
-                    >
-                      <span>View Lead #{selectedProposal.leadId}</span>
-                      <ExternalLink className="size-3" />
-                    </Link>
+                    {selectedProposal.leadId && (
+                      <Link
+                        href="/admin/crm/leads"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#16A34A] hover:underline"
+                      >
+                        <span>View Lead #{selectedProposal.leadId}</span>
+                        <ExternalLink className="size-3" />
+                      </Link>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
                       <span className="text-slate-400">Company / Account</span>
                       <p className="font-semibold text-slate-900 mt-0.5">
-                        {selectedProposal.lead?.companyName || '—'}
+                        {selectedProposal.customerName || selectedProposal.lead?.companyName || '—'}
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Contact Person</span>
+                      <span className="text-slate-400">Contact / Phone / Email</span>
                       <p className="font-semibold text-slate-900 mt-0.5">
-                        {[selectedProposal.lead?.firstName, selectedProposal.lead?.lastName]
+                        {[
+                          [selectedProposal.lead?.firstName, selectedProposal.lead?.lastName].filter(Boolean).join(' '),
+                          selectedProposal.customerPhone || selectedProposal.lead?.phone,
+                          selectedProposal.customerEmail || selectedProposal.lead?.email,
+                        ]
                           .filter(Boolean)
-                          .join(' ') || '—'}
+                          .join(' · ') || '—'}
                       </p>
                     </div>
                   </div>
@@ -891,21 +959,31 @@ export default function ProposalHistoryPage() {
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Proposal Type</span>
+                      <span className="text-slate-400">Source & Type</span>
                       <p className="font-bold text-slate-900 mt-0.5">
-                        {selectedProposal.proposalType === 'CUSTOM' ? 'Custom Scope' : 'Standard Catalog'}
+                        {selectedProposal.source === 'POS'
+                          ? `POS${selectedProposal.billingCycle ? ` · ${selectedProposal.billingCycle}` : ''}`
+                          : selectedProposal.proposalType === 'CUSTOM'
+                          ? 'Admin · Custom Scope'
+                          : 'Admin · Standard Catalog'}
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Investment Amount</span>
+                      <span className="text-slate-400">Final Payable Amount</span>
                       <p className="text-base font-black text-slate-900 mt-0.5">
-                        {formatCurrency(selectedProposal.planPrice)}
+                        {formatCurrency(selectedProposal.finalAmount ?? selectedProposal.planPrice)}
                       </p>
                     </div>
                     <div>
-                      <span className="text-slate-400">Discount Offered</span>
+                      <span className="text-slate-400">Original / Discount / Tax</span>
                       <p className="font-bold text-emerald-700 mt-0.5">
-                        {selectedProposal.discount ? formatCurrency(selectedProposal.discount) : 'None'}
+                        {formatCurrency(selectedProposal.originalAmount ?? selectedProposal.planPrice)}
+                        {Number(selectedProposal.discountAmount ?? selectedProposal.discount ?? 0) > 0
+                          ? ` − ${formatCurrency(selectedProposal.discountAmount ?? selectedProposal.discount)}`
+                          : ''}
+                        {Number(selectedProposal.taxAmount || 0) > 0
+                          ? ` + ${formatCurrency(selectedProposal.taxAmount)} tax`
+                          : ''}
                       </p>
                     </div>
                     {selectedProposal.validUntil && (
