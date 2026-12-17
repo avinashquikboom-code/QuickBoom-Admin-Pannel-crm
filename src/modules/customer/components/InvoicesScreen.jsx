@@ -1061,7 +1061,7 @@ export function InvoicesScreen() {
       {/* ── 7. SlideOver Drawer: Create Invoice ─────────────────────── */}
       <SlideOverDrawer
         open={createDrawerOpen}
-        onOpenChange={setCreateDrawerOpen}
+        onClose={() => setCreateDrawerOpen(false)}
         title="Create Invoice"
         description="Generate and issue a customer tax invoice. Totals & GST are validated upon creation."
       >
@@ -1288,7 +1288,10 @@ export function InvoicesScreen() {
       {/* ── 8. SlideOver Drawer: View Invoice Details ──────────────── */}
       <SlideOverDrawer
         open={detailDrawerOpen}
-        onOpenChange={setDetailDrawerOpen}
+        onClose={() => {
+          setDetailDrawerOpen(false);
+          setSelectedInvoice(null);
+        }}
         title={selectedInvoice?.invoiceNo || 'Invoice Details'}
         description="Detailed billing ledger and payment metadata."
       >
@@ -1349,14 +1352,42 @@ export function InvoicesScreen() {
                   <span>Subtotal:</span>
                   <span className="font-mono">{inr(selectedInvoice.subTotal)}</span>
                 </div>
+                {Number(selectedInvoice.discountAmount || selectedInvoice.discount || 0) > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Discount:</span>
+                    <span className="font-mono">-{inr(selectedInvoice.discountAmount ?? selectedInvoice.discount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
-                  <span>Tax (GST 18%):</span>
-                  <span className="font-mono">{inr(selectedInvoice.taxAmount)}</span>
+                  <span>Tax (GST):</span>
+                  <span className="font-mono">{inr(selectedInvoice.taxAmount ?? 0)}</span>
                 </div>
+                {Number(selectedInvoice.extraCharges || 0) > 0 && (
+                  <div className="flex justify-between">
+                    <span>Additional Charges:</span>
+                    <span className="font-mono">{inr(selectedInvoice.extraCharges)}</span>
+                  </div>
+                )}
+                {Number(selectedInvoice.roundOff || 0) !== 0 && (
+                  <div className="flex justify-between">
+                    <span>Round-off:</span>
+                    <span className="font-mono">{inr(selectedInvoice.roundOff)}</span>
+                  </div>
+                )}
               </div>
               <div className="flex justify-between text-sm font-bold text-[#163A2E] pt-1">
                 <span>Total Amount:</span>
                 <span className="font-mono text-base text-[#107569]">{inr(selectedInvoice.totalAmount)}</span>
+              </div>
+              <div className="space-y-1.5 pt-2 border-t border-[#E2E8E5] text-slate-600">
+                <div className="flex justify-between">
+                  <span>Paid Amount:</span>
+                  <span className="font-mono text-emerald-700 font-semibold">{inr(selectedInvoice.paidAmount ?? 0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Outstanding Balance:</span>
+                  <span className="font-mono text-amber-700 font-semibold">{inr(selectedInvoice.balanceAmount ?? 0)}</span>
+                </div>
               </div>
             </div>
 

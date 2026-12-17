@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 export function SlideOverDrawer({
   open,
   onClose,
+  onOpenChange,
   title,
   subtitle,
   icon,
@@ -52,8 +53,9 @@ export function SlideOverDrawer({
       setShowDiscardConfirm(true);
     } else {
       onClose?.();
+      onOpenChange?.(false);
     }
-  }, [loading, isDirty, onClose]);
+  }, [loading, isDirty, onClose, onOpenChange]);
 
   // Handle escape key
   React.useEffect(() => {
