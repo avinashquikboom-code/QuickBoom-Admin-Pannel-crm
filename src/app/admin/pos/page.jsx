@@ -1281,9 +1281,9 @@ function PosTerminalInner() {
       </div>
 
       {/* Bottom Summary & Payment Controls */}
-      <footer className="border-t border-slate-200 bg-white px-4 py-3 shadow-lg">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-6 text-xs">
+      <footer className="relative z-20 shrink-0 border-t border-slate-200 bg-white px-4 py-3 shadow-lg">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="grid flex-1 min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6 text-xs">
             <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
               <span className="text-[10px] text-slate-500 block">Subtotal</span>
               <span className="font-bold text-slate-900">{formatInr(subtotal)}</span>
@@ -1333,7 +1333,7 @@ function PosTerminalInner() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0 overflow-x-auto pb-0.5 sm:pb-0">
             <Button
               type="button"
               variant="outline"
@@ -1354,7 +1354,7 @@ function PosTerminalInner() {
                 setActiveHoldBillId(null);
                 billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
               }}
-              className="h-9 rounded-lg border-slate-200 text-xs font-semibold"
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg border-slate-200 px-3 text-xs font-semibold"
             >
               Clear
             </Button>
@@ -1404,7 +1404,7 @@ function PosTerminalInner() {
                   setHoldingBill(false);
                 }
               }}
-              className="h-9 rounded-lg border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800"
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-800"
             >
               {holdingBill ? 'Holding...' : 'Hold Bill'}
             </Button>
@@ -1542,9 +1542,9 @@ function PosTerminalInner() {
                   setSubmittingBill(false);
                 }
               }}
-              className="h-9 rounded-lg bg-[#16A34A] px-4 text-xs font-bold text-white hover:bg-[#15803D]"
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg bg-[#16A34A] px-4 text-xs font-bold text-white shadow-sm hover:bg-[#15803D] disabled:opacity-60"
             >
-              {submittingBill ? 'Processing...' : `Complete (${paymentMode})`}
+              {submittingBill ? 'Processing...' : `Complete Sale (${paymentMode})`}
             </Button>
           </div>
         </div>
