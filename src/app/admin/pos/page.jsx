@@ -160,11 +160,6 @@ function PosTerminalInner() {
   const [discountValue, setDiscountValue] = React.useState('0');
   const [extraCharges, setExtraCharges] = React.useState('0');
   const [paymentMode, setPaymentMode] = React.useState('UPI');
-  const [paymentStatusChoice, setPaymentStatusChoice] = React.useState('FULL_PAID');
-  const [customPaidAmount, setCustomPaidAmount] = React.useState('');
-  const [partialManuallyEdited, setPartialManuallyEdited] = React.useState(false);
-  const [splitManuallyEdited, setSplitManuallyEdited] = React.useState(false);
-  const [nextInstallmentDate, setNextInstallmentDate] = React.useState('');
   const [transactionRef, setTransactionRef] = React.useState('');
   const [splitPayments, setSplitPayments] = React.useState([
     { paymentMethod: 'CASH', amount: '', transactionRef: '' },
@@ -470,26 +465,10 @@ function PosTerminalInner() {
   const grandTotal = Math.round(rawTotal);
   const roundOff = round2(grandTotal - rawTotal);
 
-  React.useEffect(() => {
-    if (paymentMode === 'Pay Later') return;
-    if (paymentStatusChoice === 'PARTIALLY_PAID') {
-      const half = grandTotal > 0 ? round2(grandTotal / 2) : 0;
-      if (!partialManuallyEdited) {
-        setCustomPaidAmount(grandTotal > 0 ? String(half) : '');
-      }
-      if (paymentMode === 'Multiple' && !splitManuallyEdited) {
-        setSplitPayments((prev) =>
-          prev.map((leg, idx) =>
-            idx === 0
-              ? { ...leg, amount: grandTotal > 0 ? String(half) : '' }
-              : { ...leg, amount: '' },
-          ),
-        );
-      }
-    } else if (paymentStatusChoice === 'FULL_PAID') {
-      setCustomPaidAmount(grandTotal > 0 ? String(grandTotal) : '');
-    }
-  }, [grandTotal, paymentStatusChoice, paymentMode, partialManuallyEdited, splitManuallyEdited]);
+  const hasSubscriptionPlan = React.useMemo(
+    () => rows.some((r) => Boolean(r.planId) && String(r.name || '').trim()),
+    [rows],
+  );
 
   const handleLoaderFadeComplete = React.useCallback(() => {
     setLoaderDismissed(true);
@@ -842,26 +821,6 @@ function PosTerminalInner() {
                         className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold"
                       />
                     </div>
-                    <div>
-                      <label className="text-[10px] font-semibold text-slate-500">Discount</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={r.discount}
-                        onChange={(e) => updateRow(r.key, { discount: e.target.value })}
-                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-semibold text-slate-500">Tax %</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={r.taxPct}
-                        onChange={(e) => updateRow(r.key, { taxPct: e.target.value })}
-                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
-                      />
-                    </div>
                   </div>
                 </div>
               );
@@ -877,8 +836,6 @@ function PosTerminalInner() {
                   <th className="px-3 py-2.5 w-20">Qty</th>
                   <th className="px-3 py-2.5 w-32">Cycle</th>
                   <th className="px-3 py-2.5 w-28">Unit Price</th>
-                  <th className="px-3 py-2.5 w-24">Discount</th>
-                  <th className="px-3 py-2.5 w-20">Tax %</th>
                   <th className="px-3 py-2.5 w-28 text-right">Total</th>
                   <th className="px-3 py-2.5 w-12 text-center">Del</th>
                 </tr>
@@ -927,25 +884,6 @@ function PosTerminalInner() {
                           value={r.price}
                           onChange={(e) => updateRow(r.key, { price: e.target.value })}
                           className="h-8 w-full rounded-lg border border-slate-200 px-2 text-xs font-semibold"
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="number"
-                          min={0}
-                          value={r.discount}
-                          onChange={(e) => updateRow(r.key, { discount: e.target.value })}
-                          className="h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={r.taxPct}
-                          onChange={(e) => updateRow(r.key, { taxPct: e.target.value })}
-                          className="h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
                         />
                       </td>
                       <td className="px-3 py-2 text-right font-bold text-slate-900">
@@ -1018,233 +956,120 @@ function PosTerminalInner() {
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
-            {paymentMode !== 'Pay Later' && (
-              <div className="space-y-1.5">
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Payment Status
-                </h3>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {[
-                    { key: 'FULL_PAID', label: 'Full Paid' },
-                    { key: 'PARTIALLY_PAID', label: 'Partially Paid' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => {
-                        setPaymentStatusChoice(opt.key);
-                        if (opt.key === 'FULL_PAID') {
-                          setPartialManuallyEdited(false);
-                          setSplitManuallyEdited(false);
-                          setCustomPaidAmount(grandTotal > 0 ? String(grandTotal) : '');
-                          setNextInstallmentDate('');
-                        } else if (opt.key === 'PARTIALLY_PAID' && !partialManuallyEdited) {
-                          const half = grandTotal > 0 ? round2(grandTotal / 2) : 0;
-                          setCustomPaidAmount(grandTotal > 0 ? String(half) : '');
-                        }
-                      }}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
-                        paymentStatusChoice === opt.key
-                          ? 'border-[#163A2E] bg-[#163A2E] text-white'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+          {hasSubscriptionPlan ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 shadow-2xs space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#163A2E]">
+                <Sparkles className="size-3.5 text-emerald-600" />
+                Subscription Plan → Customer App
               </div>
-            )}
-
-            <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <CreditCard className="size-3.5 text-emerald-600" />
-              Payment Mode
-            </h3>
-            <div className="grid grid-cols-2 gap-1.5">
-              {paymentMethods.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setPaymentMode(m)}
-                  className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
-                    paymentMode === m
-                      ? 'border-[#16A34A] bg-emerald-50 text-[#163A2E]'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
+              <p className="text-xs text-slate-700 leading-relaxed">
+                Subscription plans are sent to the customer&apos;s app as a pending plan. Payment is collected exclusively in the Customer App via <strong>Pay Now</strong>.
+              </p>
             </div>
-
-            {paymentMode === 'Multiple' ? (
-              <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
-                {splitPayments.map((leg, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-1.5">
-                    <select
-                      value={leg.paymentMethod}
-                      onChange={(e) =>
-                        setSplitPayments((prev) =>
-                          prev.map((x, i) =>
-                            i === idx ? { ...x, paymentMethod: e.target.value } : x,
-                          ),
-                        )
-                      }
-                      className="col-span-4 h-8 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold"
-                    >
-                      <option value="CASH">Cash</option>
-                      <option value="UPI">UPI</option>
-                      <option value="CARD">Card</option>
-                      <option value="BANK_TRANSFER">Bank</option>
-                    </select>
-                    <input
-                      type="number"
-                      min={0}
-                      placeholder="Amount"
-                      value={leg.amount}
-                      onChange={(e) => {
-                        setSplitManuallyEdited(true);
-                        setSplitPayments((prev) =>
-                          prev.map((x, i) =>
-                            i === idx ? { ...x, amount: e.target.value } : x,
-                          ),
-                        );
-                      }}
-                      className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Ref"
-                      value={leg.transactionRef || ''}
-                      onChange={(e) =>
-                        setSplitPayments((prev) =>
-                          prev.map((x, i) =>
-                            i === idx ? { ...x, transactionRef: e.target.value } : x,
-                          ),
-                        )
-                      }
-                      className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
-                    />
-                  </div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
+              <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <CreditCard className="size-3.5 text-emerald-600" />
+                Payment Mode
+              </h3>
+              <div className="grid grid-cols-2 gap-1.5">
+                {paymentMethods.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setPaymentMode(m)}
+                    className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+                      paymentMode === m
+                        ? 'border-[#16A34A] bg-emerald-50 text-[#163A2E]'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {m}
+                  </button>
                 ))}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSplitPayments((prev) => [
-                      ...prev,
-                      { paymentMethod: 'CARD', amount: '', transactionRef: '' },
-                    ])
-                  }
-                  className="text-[11px] font-semibold text-[#163A2E] hover:underline"
-                >
-                  + Add Split Method
-                </button>
-                {(() => {
-                  const splitSum = round2(
-                    splitPayments.reduce((s, l) => s + Math.max(0, Number(l.amount || 0)), 0),
-                  );
-                  const due = Math.max(0, round2(grandTotal - splitSum));
-                  return (
-                    <div className="flex justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]">
-                      <span className="text-slate-600">
-                        Received: <strong>{formatInr(splitSum)}</strong>
-                      </span>
-                      <span className={due > 0 ? 'font-bold text-amber-700' : 'font-bold text-emerald-700'}>
-                        Due: {formatInr(due)}
-                      </span>
-                    </div>
-                  );
-                })()}
               </div>
-            ) : paymentMode !== 'Pay Later' ? (
-              <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
-                {paymentStatusChoice === 'PARTIALLY_PAID' ? (
-                  <>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500">
-                          Amount Received *
-                        </label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
-                          max={grandTotal > 0 ? round2(grandTotal - 0.01) : 0}
-                          placeholder="50% default"
-                          value={customPaidAmount}
-                          onChange={(e) => {
-                            setPartialManuallyEdited(true);
-                            setCustomPaidAmount(e.target.value);
-                          }}
-                          className="mt-0.5 h-8 w-full rounded-lg border border-amber-300 bg-amber-50/40 px-2 text-xs font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500">
-                          Txn Reference
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="UTR / Ref"
-                          value={transactionRef}
-                          onChange={(e) => setTransactionRef(e.target.value)}
-                          className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-500">
-                        Next Installment Due Date (Optional)
-                      </label>
+              {paymentMode === 'Multiple' ? (
+                <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
+                  {splitPayments.map((leg, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-1.5">
+                      <select
+                        value={leg.paymentMethod}
+                        onChange={(e) =>
+                          setSplitPayments((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, paymentMethod: e.target.value } : x,
+                            ),
+                          )
+                        }
+                        className="col-span-4 h-8 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold"
+                      >
+                        <option value="CASH">Cash</option>
+                        <option value="UPI">UPI</option>
+                        <option value="CARD">Card</option>
+                        <option value="BANK_TRANSFER">Bank</option>
+                      </select>
                       <input
-                        type="date"
-                        value={nextInstallmentDate}
-                        onChange={(e) => setNextInstallmentDate(e.target.value)}
-                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
+                        type="number"
+                        min={0}
+                        placeholder="Amount"
+                        value={leg.amount}
+                        onChange={(e) =>
+                          setSplitPayments((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, amount: e.target.value } : x,
+                            ),
+                          )
+                        }
+                        className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Ref"
+                        value={leg.transactionRef || ''}
+                        onChange={(e) =>
+                          setSplitPayments((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, transactionRef: e.target.value } : x,
+                            ),
+                          )
+                        }
+                        className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
                       />
                     </div>
-                    <div className="flex justify-between rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
-                      <span>Outstanding Balance</span>
-                      <span>
-                        {formatInr(Math.max(0, round2(grandTotal - Math.max(0, Number(customPaidAmount || 0)))))}
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <div className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px]">
-                        <span className="block text-[10px] text-emerald-700">Paid (Full)</span>
-                        <span className="font-bold text-[#163A2E]">{formatInr(grandTotal)}</span>
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500">
-                          Txn Reference
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="UTR / Ref"
-                          value={transactionRef}
-                          onChange={(e) => setTransactionRef(e.target.value)}
-                          className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
-                        />
-                      </div>
-                    </div>
-                    <div className="flex justify-between rounded-lg bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
-                      <span>Outstanding Balance</span>
-                      <span className="font-bold text-emerald-700">₹0</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800 space-y-0.5">
-                <div className="font-semibold">Pay Later (Pending / Unpaid)</div>
-                <div>Paid: ₹0 • Outstanding: {formatInr(grandTotal)}</div>
-              </div>
-            )}
-          </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSplitPayments((prev) => [
+                        ...prev,
+                        { paymentMethod: 'CARD', amount: '', transactionRef: '' },
+                      ])
+                    }
+                    className="text-[11px] font-semibold text-[#163A2E] hover:underline"
+                  >
+                    + Add Split Method
+                  </button>
+                </div>
+              ) : paymentMode !== 'Pay Later' ? (
+                <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
+                  <label className="block text-[10px] font-semibold text-slate-500">
+                    Txn Reference (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="UTR / Ref"
+                    value={transactionRef}
+                    onChange={(e) => setTransactionRef(e.target.value)}
+                    className="h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
+                  />
+                </div>
+              ) : (
+                <div className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
+                  Pay Later (Pending / Unpaid: {formatInr(grandTotal)})
+                </div>
+              )}
+            </div>
+          )}
 
           {heldBills.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-xs space-y-2">
@@ -1281,9 +1106,9 @@ function PosTerminalInner() {
       </div>
 
       {/* Bottom Summary & Payment Controls */}
-      <footer className="border-t border-slate-200 bg-white px-4 py-3 shadow-lg">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-6 text-xs">
+      <footer className="relative z-20 shrink-0 border-t border-slate-200 bg-white px-4 py-3 shadow-lg">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="grid flex-1 min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6 text-xs">
             <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
               <span className="text-[10px] text-slate-500 block">Subtotal</span>
               <span className="font-bold text-slate-900">{formatInr(subtotal)}</span>
@@ -1333,7 +1158,7 @@ function PosTerminalInner() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0 overflow-x-auto pb-0.5 sm:pb-0">
             <Button
               type="button"
               variant="outline"
@@ -1345,16 +1170,11 @@ function PosTerminalInner() {
                 setWalkInPhone('');
                 setDiscountValue('0');
                 setExtraCharges('0');
-                setCustomPaidAmount('');
-                setPartialManuallyEdited(false);
-                setSplitManuallyEdited(false);
-                setPaymentStatusChoice('FULL_PAID');
-                setNextInstallmentDate('');
                 setTransactionRef('');
                 setActiveHoldBillId(null);
                 billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
               }}
-              className="h-9 rounded-lg border-slate-200 text-xs font-semibold"
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg border-slate-200 px-3 text-xs font-semibold"
             >
               Clear
             </Button>
@@ -1404,7 +1224,7 @@ function PosTerminalInner() {
                   setHoldingBill(false);
                 }
               }}
-              className="h-9 rounded-lg border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800"
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-800"
             >
               {holdingBill ? 'Holding...' : 'Hold Bill'}
             </Button>
@@ -1419,11 +1239,13 @@ function PosTerminalInner() {
                   toast.error('Add at least one valid item before completing billing.');
                   return;
                 }
+                if (hasSubscriptionPlan && !selectedCustomer) {
+                  toast.error('Select a customer to send a subscription plan.');
+                  return;
+                }
                 setSubmittingBill(true);
                 try {
-                  const methodKey = paymentMode
-                    .toUpperCase()
-                    .replace(/\s+/g, '_');
+                  const methodKey = paymentMode.toUpperCase().replace(/\s+/g, '_');
                   const payload = {
                     idempotencyKey: billIdempotencyRef.current,
                     holdBillId: activeHoldBillId || undefined,
@@ -1457,84 +1279,60 @@ function PosTerminalInner() {
                     })),
                   };
 
-                    payload.paymentStatusIntent =
-                      methodKey === 'PAY_LATER' ? 'PAY_LATER' : paymentStatusChoice;
-                    if (nextInstallmentDate) {
-                      payload.nextInstallmentDate = nextInstallmentDate;
+                  if (hasSubscriptionPlan) {
+                    payload.paymentMethod = 'PAY_LATER';
+                    payload.paidAmount = 0;
+                  } else if (methodKey === 'MULTIPLE') {
+                    const legs = splitPayments
+                      .filter((l) => Number(l.amount || 0) > 0)
+                      .map((l) => ({
+                        paymentMethod: l.paymentMethod,
+                        amount: Number(l.amount),
+                        transactionRef: l.transactionRef || undefined,
+                      }));
+                    const legSum = round2(legs.reduce((s, l) => s + l.amount, 0));
+                    if (legs.length === 0) {
+                      toast.error('Enter at least one split payment amount.');
+                      setSubmittingBill(false);
+                      return;
                     }
-                    if (methodKey === 'MULTIPLE') {
-                      const legs = splitPayments
-                        .filter((l) => Number(l.amount || 0) > 0)
-                        .map((l) => ({
-                          paymentMethod: l.paymentMethod,
-                          amount: Number(l.amount),
-                          transactionRef: l.transactionRef || undefined,
-                        }));
-                      const legSum = round2(legs.reduce((s, l) => s + l.amount, 0));
-                      if (legs.length === 0) {
-                        toast.error('Enter at least one split payment amount.');
-                        setSubmittingBill(false);
-                        return;
-                      }
-                      if (legSum > grandTotal + 0.01) {
-                        toast.error('Total split payments cannot exceed net payable.');
-                        setSubmittingBill(false);
-                        return;
-                      }
-                      if (paymentStatusChoice === 'FULL_PAID' && Math.abs(legSum - grandTotal) > 0.01) {
-                        toast.error('Full Paid split payments must equal the net payable amount.');
-                        setSubmittingBill(false);
-                        return;
-                      }
-                      if (paymentStatusChoice === 'PARTIALLY_PAID' && (legSum <= 0 || legSum >= grandTotal - 0.01)) {
-                        toast.error('Partially Paid amount must be greater than ₹0 and less than net payable.');
-                        setSubmittingBill(false);
-                        return;
-                      }
-                      payload.payments = legs;
-                    } else if (methodKey === 'PAY_LATER') {
-                      payload.paymentMethod = 'PAY_LATER';
-                      payload.paidAmount = 0;
-                    } else {
-                      payload.paymentMethod = methodKey;
-                      if (paymentStatusChoice === 'PARTIALLY_PAID') {
-                        const entered = Number(customPaidAmount || 0);
-                        if (!Number.isFinite(entered) || entered <= 0 || entered >= grandTotal) {
-                          toast.error('Enter a partial amount greater than ₹0 and less than net payable.');
-                          setSubmittingBill(false);
-                          return;
-                        }
-                        payload.paidAmount = round2(entered);
-                      } else {
-                        payload.paidAmount = grandTotal;
-                      }
-                      payload.transactionRef = transactionRef || undefined;
+                    if (legSum > grandTotal + 0.01) {
+                      toast.error('Total split payments cannot exceed net payable.');
+                      setSubmittingBill(false);
+                      return;
                     }
+                    payload.payments = legs;
+                  } else if (methodKey === 'PAY_LATER') {
+                    payload.paymentMethod = 'PAY_LATER';
+                    payload.paidAmount = 0;
+                  } else {
+                    payload.paymentMethod = methodKey;
+                    payload.paidAmount = grandTotal;
+                    payload.transactionRef = transactionRef || undefined;
+                  }
 
-                    const res = await createPosBill(payload);
-                    const inv = res?.invoice;
-                    setCompletedInvoice(inv);
-                    setRows([createEmptyBillRow()]);
-                    setSelectedCustomer(null);
-                    setCustomerQuery('');
-                    setWalkInName('');
-                    setWalkInPhone('');
-                    setDiscountValue('0');
-                    setExtraCharges('0');
-                    setCustomPaidAmount('');
-                    setPartialManuallyEdited(false);
-                    setSplitManuallyEdited(false);
-                    setNextInstallmentDate('');
-                    setPaymentStatusChoice('FULL_PAID');
-                    setTransactionRef('');
-                    setSplitPayments([
-                      { paymentMethod: 'CASH', amount: '', transactionRef: '' },
-                      { paymentMethod: 'UPI', amount: '', transactionRef: '' },
-                    ]);
-                    setActiveHoldBillId(null);
+                  const wasSubscriptionOrder = hasSubscriptionPlan;
+                  const res = await createPosBill(payload);
+                  const inv = res?.invoice;
+                  setCompletedInvoice(inv);
+                  setRows([createEmptyBillRow()]);
+                  setSelectedCustomer(null);
+                  setCustomerQuery('');
+                  setWalkInName('');
+                  setWalkInPhone('');
+                  setDiscountValue('0');
+                  setExtraCharges('0');
+                  setTransactionRef('');
+                  setSplitPayments([
+                    { paymentMethod: 'CASH', amount: '', transactionRef: '' },
+                    { paymentMethod: 'UPI', amount: '', transactionRef: '' },
+                  ]);
+                  setActiveHoldBillId(null);
                   billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
                   toast.success(
-                    `Invoice ${inv?.invoiceNo || ''} created (${formatInr(inv?.totalAmount ?? grandTotal)})`,
+                    wasSubscriptionOrder
+                      ? `Plan sent to customer (${inv?.invoiceNo || ''}) — awaiting payment in Customer App`
+                      : `Invoice ${inv?.invoiceNo || ''} created (${formatInr(inv?.totalAmount ?? grandTotal)})`,
                   );
                 } catch (err) {
                   toast.error(crmError(err) || 'Failed to complete POS bill.');
@@ -1542,9 +1340,13 @@ function PosTerminalInner() {
                   setSubmittingBill(false);
                 }
               }}
-              className="h-9 rounded-lg bg-[#16A34A] px-4 text-xs font-bold text-white hover:bg-[#15803D]"
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg bg-[#16A34A] px-4 text-xs font-bold text-white shadow-sm hover:bg-[#15803D] disabled:opacity-60"
             >
-              {submittingBill ? 'Processing...' : `Complete (${paymentMode})`}
+              {submittingBill
+                ? 'Processing...'
+                : hasSubscriptionPlan
+                  ? 'Send Plan to Customer'
+                  : `Complete Sale (${paymentMode})`}
             </Button>
           </div>
         </div>

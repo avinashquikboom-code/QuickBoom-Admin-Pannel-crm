@@ -1374,7 +1374,14 @@ function QbNexusPetInner() {
       `}</style>
 
       {/* Floating Robot Avatar & Voice Session Indicator */}
-      <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-[calc(env(safe-area-inset-right)+1rem)] sm:bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:right-[calc(env(safe-area-inset-right)+1.5rem)] z-40 flex flex-col items-end gap-2">
+      <div
+        className={cn(
+          'fixed z-40 flex flex-col items-end gap-2 right-[calc(env(safe-area-inset-right)+1rem)] sm:right-[calc(env(safe-area-inset-right)+1.5rem)]',
+          pathname?.startsWith('/admin/pos')
+            ? 'bottom-[calc(env(safe-area-inset-bottom)+6.5rem)] sm:bottom-[calc(env(safe-area-inset-bottom)+6.75rem)]'
+            : 'bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:bottom-[calc(env(safe-area-inset-bottom)+1.5rem)]',
+        )}
+      >
         {assistantHidden && !open ? (
           <button
             type="button"
