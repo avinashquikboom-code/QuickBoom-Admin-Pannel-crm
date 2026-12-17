@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   ShoppingCart,
+  Sparkles,
   Trash2,
   User,
   UserPlus,
@@ -392,14 +393,18 @@ function PosTerminalInner() {
         if (row.key !== key) return row;
         const next = { ...row, ...patch };
         if (patch.planId !== undefined) {
-          const found = products.find((p) => String(p.id) === String(patch.planId));
+          const found = products.find(
+            (p) => !p.isInventoryProduct && String(p.id) === String(patch.planId),
+          );
           if (found) {
             next.name = found.name;
             next.cycle = firstCycle(found);
             next.price = priceForCycle(found, next.cycle);
           }
         } else if (patch.cycle !== undefined && next.planId) {
-          const found = products.find((p) => String(p.id) === String(next.planId));
+          const found = products.find(
+            (p) => !p.isInventoryProduct && String(p.id) === String(next.planId),
+          );
           if (found) next.price = priceForCycle(found, patch.cycle);
         }
         return next;
@@ -696,22 +701,30 @@ function PosTerminalInner() {
             </div>
             {productDropdownOpen && (
               <div className="absolute z-40 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-                {filteredProducts.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => addProductRow(p)}
-                    className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-emerald-50"
-                  >
-                    <div>
-                      <div className="font-semibold text-slate-900">{p.name}</div>
-                      <div className="text-[11px] text-slate-500">{p.code}</div>
-                    </div>
-                    <span className="font-bold text-[#163A2E]">
-                      {formatInr(priceForCycle(p, firstCycle(p)))}
-                    </span>
-                  </button>
-                ))}
+                {filteredProducts.length === 0 ? (
+                  <div className="px-3 py-3 text-xs text-slate-500">
+                    No matching products or subscription plans found.
+                  </div>
+                ) : (
+                  filteredProducts.map((p) => (
+                    <button
+                      key={`${p.isInventoryProduct ? 'prod' : 'plan'}-${p.id}`}
+                      type="button"
+                      onClick={() => addProductRow(p)}
+                      className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-emerald-50"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-900">{p.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {p.isInventoryProduct ? p.code : `Plan · ${p.code || ''}`}
+                        </div>
+                      </div>
+                      <span className="font-bold text-[#163A2E]">
+                        {formatInr(priceForCycle(p, firstCycle(p)))}
+                      </span>
+                    </button>
+                  ))
+                )}
               </div>
             )}
           </div>
