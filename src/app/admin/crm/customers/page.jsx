@@ -966,6 +966,42 @@ function resolveCustomerAvatarUrl(row) {
   return trimmed.startsWith('/') ? resolveMediaUrl(trimmed) : '';
 }
 
+function cleanDisplayLocation(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (['n/a', 'na', 'none', 'null', 'undefined', '-', '—'].includes(trimmed.toLowerCase())) {
+    return '';
+  }
+  return trimmed;
+}
+
+function isLeadPlaceholder(value) {
+  if (typeof value !== 'string') return true;
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (/^lead\s*#\d+$/i.test(trimmed)) return true;
+  if (/^customer\s*#\d+$/i.test(trimmed)) return true;
+  return ['n/a', 'na', 'null', 'undefined', 'unnamed customer'].includes(trimmed.toLowerCase());
+}
+
+function resolvePrimaryCustomerName(row) {
+  const candidates = [row?.companyName, row?.name, row?.customerName];
+  for (const cand of candidates) {
+    if (!isLeadPlaceholder(cand)) return String(cand).trim();
+  }
+  return row?.name || row?.companyName || 'Unnamed Customer';
+}
+
+function resolveCustomerLocation(row) {
+  return (
+    cleanDisplayLocation(row?.city) ||
+    cleanDisplayLocation(row?.state) ||
+    cleanDisplayLocation(row?.address) ||
+    ''
+  );
+}
+
 function CustomerAvatar({ row, size = 'md', className = '' }) {
   const [failed, setFailed] = React.useState(false);
   const src = resolveCustomerAvatarUrl(row);
@@ -973,7 +1009,7 @@ function CustomerAvatar({ row, size = 'md', className = '' }) {
     setFailed(false);
   }, [src]);
 
-  const name = row?.name || row?.companyName || 'Customer';
+  const name = resolvePrimaryCustomerName(row);
   const initials = name
     .trim()
     .split(/\s+/)
@@ -1008,11 +1044,8 @@ function CustomerAvatar({ row, size = 'md', className = '' }) {
 }
 
 function CustomerName({ row, onOpen }) {
-  const name = row.name || 'Unnamed Customer';
-  const company = row.companyName || '';
-
-  const isDuplicateCompany =
-    Boolean(company) && company.trim().toLowerCase() === name.trim().toLowerCase();
+  const primaryName = resolvePrimaryCustomerName(row);
+  const location = resolveCustomerLocation(row);
 
   return (
     <div
@@ -1027,21 +1060,17 @@ function CustomerName({ row, onOpen }) {
       <CustomerAvatar row={row} size="md" />
       <div className="flex flex-col min-w-0 flex-1">
         <span
-          title={name}
+          title={primaryName}
           className="truncate text-sm font-semibold text-slate-900 group-hover:text-[#107569] group-hover:underline transition-colors"
         >
-          {name}
+          {primaryName}
         </span>
-        {company && !isDuplicateCompany ? (
+        {location ? (
           <span
-            title={company}
+            title={location}
             className="truncate text-xs text-slate-400 font-medium"
           >
-            {company}
-          </span>
-        ) : row.city ? (
-          <span className="truncate text-xs text-slate-400 font-medium">
-            {row.city}
+            {location}
           </span>
         ) : null}
 
@@ -1200,9 +1229,11 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
         <div className="flex items-center gap-3">
           <CustomerAvatar row={row} size="lg" className="shadow-sm" />
           <div className="min-w-0 flex-1">
-            <h3 className="text-base font-bold text-[#172033] break-words">{row.name}</h3>
+            <h3 className="text-base font-bold text-[#172033] break-words">
+              {resolvePrimaryCustomerName(row)}
+            </h3>
             <p className="text-xs text-slate-500 break-words mt-0.5">
-              {row.companyName ? `${row.companyName} · ` : ''}
+              {resolveCustomerLocation(row) ? `${resolveCustomerLocation(row)} · ` : ''}
               {row.customerType || 'Customer'}
             </p>
           </div>
