@@ -8,6 +8,7 @@ import { Button } from '@/components/common/Button';
 import { toast } from '@/hooks/use-toast';
 import { CrmScreen } from '@/modules/crm/CrmScreen';
 import { CustomerPasswordDrawer } from '@/modules/crm/components/CustomerPasswordDrawer';
+import { DataAuditPreviewModal } from '@/modules/crm/components/DataAuditPreviewModal';
 import CustomerCalendarScheduleCard from '@/components/crm/CustomerCalendarScheduleCard';
 import CustomerPlanDatesManager from '@/components/crm/CustomerPlanDatesManager';
 import { deletePosOrder, downloadSalesInvoicePdf, listPosOrders } from '@/modules/pos/pos-api';
@@ -94,6 +95,7 @@ export default function CustomersRoute() {
   const [teams, setTeams] = React.useState([]);
   const [assignModalCustomer, setAssignModalCustomer] = React.useState(null);
   const [pendingDelete, setPendingDelete] = React.useState(null);
+  const [auditPreviewCustomer, setAuditPreviewCustomer] = React.useState(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
   const [deletionReason, setDeletionReason] = React.useState('');
   const [canDeleteCustomers, setCanDeleteCustomers] = React.useState(false);
@@ -810,7 +812,7 @@ export default function CustomersRoute() {
                 },
                   ...(canDeleteCustomers ? [{
                   label: 'Delete',
-                  onSelect: (row) => setPendingDelete(row),
+                  onSelect: (row) => setAuditPreviewCustomer(row),
                   }] : []),
               ]
             : []
@@ -861,6 +863,19 @@ export default function CustomersRoute() {
         onSuccess={() => setRefreshToken((value) => value + 1)}
       />
 
+      <DataAuditPreviewModal
+        open={Boolean(auditPreviewCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setAuditPreviewCustomer(null);
+        }}
+        targetType="CUSTOMER"
+        targetId={auditPreviewCustomer?.id}
+        targetName={auditPreviewCustomer?.companyName || auditPreviewCustomer?.name}
+        onProceedToDelete={() => {
+          if (auditPreviewCustomer) setPendingDelete(auditPreviewCustomer);
+        }}
+      />
+
       <PermanentDeleteDialog
         open={Boolean(pendingDelete)}
         onOpenChange={(open) => {
@@ -886,6 +901,19 @@ export default function CustomersRoute() {
         }}
         loading={deleting}
         onConfirm={confirmDelete}
+      />
+
+      <DataAuditPreviewModal
+        open={Boolean(auditPreviewCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setAuditPreviewCustomer(null);
+        }}
+        targetType="CUSTOMER"
+        targetId={auditPreviewCustomer?.id}
+        targetName={auditPreviewCustomer?.companyName || auditPreviewCustomer?.name}
+        onProceedToDelete={() => {
+          if (auditPreviewCustomer) setPendingDelete(auditPreviewCustomer);
+        }}
       />
 
       <PermanentDeleteDialog

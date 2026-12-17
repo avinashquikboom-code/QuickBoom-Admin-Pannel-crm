@@ -96,6 +96,8 @@ import {
 import { loadDepartments } from '@/modules/master/master-api';
 import { BulkImportLeadsDrawer } from '@/modules/crm/components/BulkImportLeadsDrawer';
 import { QuickAssignModal } from '@/modules/crm/components/QuickAssignModal';
+import { DataAuditPreviewModal } from '@/modules/crm/components/DataAuditPreviewModal';
+import { LeadStatusDropdown } from '@/modules/crm/components/LeadStatusDropdown';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import {
   faBuilding,
@@ -520,6 +522,7 @@ export default function LeadsRoute() {
 
   // Row Action Confirmation Dialog
   const [confirmState, setConfirmState] = React.useState(null);
+  const [auditPreviewLead, setAuditPreviewLead] = React.useState(null);
 
   // Load Permissions & Meta options on mount
   React.useEffect(() => {
@@ -974,19 +977,16 @@ export default function LeadsRoute() {
 
           {/* Stage Filter */}
           <div>
-            <select
-              aria-label="Filter by stage"
+            <LeadStatusDropdown
+              ariaLabel="Filter by stage"
+              size="md"
+              className="w-full"
+              includeAllOption
+              allOptionLabel="All stages"
+              stages={combinedStageCards}
               value={query.stageId || combinedStageCards.find((stage) => stage.key === query.status)?.id || ''}
-              onChange={(e) => setQuery({ ...query, status: '', stageId: e.target.value, page: 1 })}
-              className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#173D30]"
-            >
-              <option value="">All stages</option>
-              {combinedStageCards.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setQuery({ ...query, status: '', stageId: val, page: 1 })}
+            />
           </div>
 
           {/* Priority Filter */}
@@ -1681,38 +1681,26 @@ export default function LeadsRoute() {
                       {/* 12. Stage */}
                       <td className="py-3 px-3">
                         {allowed && stages.length > 0 ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <select
-                              aria-label={`Change stage for ${personName(row)}`}
-                              disabled={updatingStageId === row.id}
-                              value={String(
-                                row.stageId ||
-                                  row.stage?.id ||
-                                  stages.find((s) => s.key === row.status)?.id ||
-                                  row.status ||
-                                  '',
-                              )}
-                              onChange={(e) => handleStageChange(row, e.target.value)}
-                              className="h-7 max-w-[155px] cursor-pointer rounded-full border border-emerald-200 bg-[#EAF7EF]/70 px-2.5 text-[11px] font-semibold text-[#173D30] outline-none transition hover:border-[#16A34A] focus:ring-2 focus:ring-[#20C466] disabled:cursor-wait disabled:opacity-60"
-                            >
-                              {stages
-                                .filter(
-                                  (s) =>
-                                    s.isActive !== false ||
-                                    String(s.id) === String(row.stageId || row.stage?.id) ||
-                                    s.key === row.status,
-                                )
-                                .map((s) => (
-                                  <option key={s.id || s.key} value={String(s.id || s.key)}>
-                                    {s.name}
-                                    {s.isActive === false ? ' (inactive)' : ''}
-                                  </option>
-                                ))}
-                            </select>
-                            {updatingStageId === row.id && (
-                              <Loader2 className="size-3.5 animate-spin text-[#16A34A]" />
+                          <LeadStatusDropdown
+                            ariaLabel={`Change stage for ${personName(row)}`}
+                            loading={updatingStageId === row.id}
+                            disabled={updatingStageId === row.id}
+                            className="min-w-[148px] max-w-[175px]"
+                            stages={stages.filter(
+                              (s) =>
+                                s.isActive !== false ||
+                                String(s.id) === String(row.stageId || row.stage?.id) ||
+                                s.key === row.status,
                             )}
-                          </div>
+                            value={String(
+                              row.stageId ||
+                                row.stage?.id ||
+                                stages.find((s) => s.key === row.status)?.id ||
+                                row.status ||
+                                '',
+                            )}
+                            onChange={(val) => handleStageChange(row, val)}
+                          />
                         ) : (
                           <StageBadge
                             stage={row.stage}
@@ -1740,7 +1728,7 @@ export default function LeadsRoute() {
                               <span className="flex size-8 items-center justify-center rounded-lg bg-emerald-50 text-[#107569]"><Edit className="size-4" /></span> Edit lead
                             </DropdownMenuItem>}
                             {canDelete && <div className="my-1 border-t border-slate-100" />}
-                            {canDelete && <DropdownMenuItem variant="destructive" className="gap-3 rounded-lg px-2.5 py-2 text-xs font-semibold text-rose-600 focus:bg-rose-50" onClick={() => setConfirmState({ type: 'delete', lead: row })}>
+                            {canDelete && <DropdownMenuItem variant="destructive" className="gap-3 rounded-lg px-2.5 py-2 text-xs font-semibold text-rose-600 focus:bg-rose-50" onClick={() => setAuditPreviewLead(row)}>
                               <span className="flex size-8 items-center justify-center rounded-lg bg-rose-50 text-rose-600"><Trash2 className="size-4" /></span> Delete lead
                             </DropdownMenuItem>}
                           </DropdownMenuContent>
@@ -1896,6 +1884,20 @@ export default function LeadsRoute() {
         }}
       />
 
+      {/* Read-only Data Audit Preview before Lead Hard Delete */}
+      <DataAuditPreviewModal
+        open={Boolean(auditPreviewLead)}
+        onOpenChange={(open) => {
+          if (!open) setAuditPreviewLead(null);
+        }}
+        targetType="LEAD"
+        targetId={auditPreviewLead?.id}
+        targetName={auditPreviewLead?.companyName || personName(auditPreviewLead)}
+        onProceedToDelete={() => {
+          if (auditPreviewLead) setConfirmState({ type: 'delete', lead: auditPreviewLead });
+        }}
+      />
+
       {/* Single / Confirm Action Dialog */}
       <ConfirmDialog
         open={Boolean(confirmState)}
@@ -1904,18 +1906,18 @@ export default function LeadsRoute() {
         title={
           confirmState?.type === 'convert'
             ? 'Convert Lead to Deal & Customer'
-            : 'Delete Lead'
+            : 'Permanently Delete Lead'
         }
         description={
           confirmState?.type === 'convert'
             ? `Are you sure you want to request conversion for "${personName(
                 confirmState?.lead
               )}"? This creates customer and deal entries.`
-            : `Are you sure you want to archive "${personName(
+            : `Are you sure you want to permanently delete "${personName(
                 confirmState?.lead
-              )}"? This action soft-deletes the lead record.`
+              )}"? This removes the lead and its CRM/POS proposal history from the database and cannot be undone.`
         }
-        confirmLabel={confirmState?.type === 'convert' ? 'Convert' : 'Delete'}
+        confirmLabel={confirmState?.type === 'convert' ? 'Convert' : 'Permanently Delete'}
         onConfirm={async () => {
           if (!confirmState?.lead) return;
           const lead = confirmState.lead;
@@ -1935,7 +1937,7 @@ export default function LeadsRoute() {
           } else if (confirmState.type === 'delete') {
             try {
               await removeLead(lead.id);
-              toast.success('Lead archived successfully');
+              toast.success('Lead permanently deleted');
               setReloadKey((v) => v + 1);
             } catch (err) {
               toast.error(crmError(err));
@@ -1996,7 +1998,7 @@ function BulkActionBar({
     try {
       const ids = selectAllMatching ? await matchingIds(query) : selectedIds;
       const result = unwrap(await archiveLeads(ids));
-      toast.success(result.message || `${result.count ?? ids.length} leads archived.`);
+      toast.success(result.message || `${result.deletedCount ?? result.count ?? ids.length} leads permanently deleted.`);
       onClear();
       reload();
     } catch (err) {
@@ -2035,18 +2037,14 @@ function BulkActionBar({
           </Button>
 
           {/* Update Status */}
-          <select
-            aria-label="Update stage"
-            className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
+          <LeadStatusDropdown
+            ariaLabel="Update stage"
+            valueType="key"
+            className="min-w-[150px]"
+            stages={stages}
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            {stages.map((stage) => (
-              <option key={stage.id || stage.key} value={stage.key}>
-                {stage.name}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setStatus(val)}
+          />
 
           <Button
             size="sm"
@@ -2178,38 +2176,26 @@ function LeadDossierContent({ lead, stages = [], onEdit, onStageChange, updating
           </div>
           <div className="flex flex-col items-end gap-1.5 shrink-0">
             {onStageChange && stages.length > 0 ? (
-              <div className="inline-flex items-center gap-1.5">
-                <select
-                  aria-label="Update lead stage"
-                  disabled={updatingStage}
-                  value={String(
-                    lead.stageId ||
-                      lead.stage?.id ||
-                      stages.find((s) => s.key === lead.status)?.id ||
-                      lead.status ||
-                      '',
-                  )}
-                  onChange={(e) => onStageChange(lead, e.target.value)}
-                  className="h-7 max-w-[165px] cursor-pointer rounded-full border border-emerald-200 bg-white px-2.5 text-[11px] font-semibold text-[#173D30] outline-none transition hover:border-[#16A34A] focus:ring-2 focus:ring-[#20C466] disabled:cursor-wait disabled:opacity-60"
-                >
-                  {stages
-                    .filter(
-                      (s) =>
-                        s.isActive !== false ||
-                        String(s.id) === String(lead.stageId || lead.stage?.id) ||
-                        s.key === lead.status,
-                    )
-                    .map((s) => (
-                      <option key={s.id || s.key} value={String(s.id || s.key)}>
-                        {s.name}
-                        {s.isActive === false ? ' (inactive)' : ''}
-                      </option>
-                    ))}
-                </select>
-                {updatingStage && (
-                  <Loader2 className="size-3.5 animate-spin text-[#16A34A]" />
+              <LeadStatusDropdown
+                ariaLabel="Update lead stage"
+                loading={updatingStage}
+                disabled={updatingStage}
+                className="min-w-[155px] max-w-[185px]"
+                stages={stages.filter(
+                  (s) =>
+                    s.isActive !== false ||
+                    String(s.id) === String(lead.stageId || lead.stage?.id) ||
+                    s.key === lead.status,
                 )}
-              </div>
+                value={String(
+                  lead.stageId ||
+                    lead.stage?.id ||
+                    stages.find((s) => s.key === lead.status)?.id ||
+                    lead.status ||
+                    '',
+                )}
+                onChange={(val) => onStageChange(lead, val)}
+              />
             ) : (
               <StageBadge stage={lead.stage} status={lead.status} stages={stages} />
             )}

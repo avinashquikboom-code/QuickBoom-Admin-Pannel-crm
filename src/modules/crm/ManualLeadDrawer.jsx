@@ -11,6 +11,7 @@ import { faBuilding, faGlobe, faLink } from '@fortawesome/free-solid-svg-icons';
 import { faFacebook, faInstagram, faLinkedin, faPinterest, faTiktok, faWhatsapp, faXTwitter, faYoutube } from '@fortawesome/free-brands-svg-icons';
 import { loadDepartments } from '@/modules/master/master-api';
 import { SalesEmployeeSelect } from '@/modules/crm/components/SalesEmployeeSelect';
+import { LeadStatusDropdown } from '@/modules/crm/components/LeadStatusDropdown';
 
 function stageLabel(value, stages = []) {
   const key = String(value || '').toUpperCase();
@@ -93,7 +94,19 @@ function LeadForm({ form, setForm, sources, employees, departments, stages = [] 
     <Field label="Lead source"><select className="h-9 rounded-md border px-2 text-sm" value={form.source || 'Manual'} onChange={set('source')}>{sources.map((source) => <option key={source}>{source}</option>)}</select></Field>
     <Field label="Lead category"><Input value={form.category || ''} onChange={set('category')} /></Field>
     <Field label="Priority"><select className="h-9 rounded-md border px-2 text-sm" value={form.priority || 'MEDIUM'} onChange={set('priority')}>{PRIORITIES.map((item) => <option key={item}>{item}</option>)}</select></Field>
-    <Field label="Lead stage"><select className="h-9 rounded-md border px-2 text-sm" value={form.stageId || form.status || ''} onChange={(event) => { const stage = stages.find((item) => String(item.id) === event.target.value || item.key === event.target.value); setForm({ ...form, status: stage?.key || event.target.value, stageId: stage?.id || '' }); }}>{stages.filter((stage) => stage.isActive !== false || stage.key === form.status || String(stage.id) === String(form.stageId)).map((stage) => <option key={stage.id || stage.key} value={stage.id || stage.key}>{stage.name}{stage.isActive === false ? ' (inactive)' : ''}</option>)}</select></Field>
+    <Field label="Lead stage">
+      <LeadStatusDropdown
+        ariaLabel="Lead stage"
+        size="md"
+        className="w-full"
+        stages={stages.filter((stage) => stage.isActive !== false || stage.key === form.status || String(stage.id) === String(form.stageId))}
+        value={String(form.stageId || form.status || '')}
+        onChange={(val) => {
+          const stage = stages.find((item) => String(item.id) === String(val) || item.key === val);
+          setForm({ ...form, status: stage?.key || val, stageId: stage?.id || '' });
+        }}
+      />
+    </Field>
     <Field label="Assign To – Sales Employee" className="sm:col-span-2">
       <SalesEmployeeSelect
         value={form.assignedToId || ''}
