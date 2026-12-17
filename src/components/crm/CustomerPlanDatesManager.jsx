@@ -75,6 +75,43 @@ function EditDatesDialog({ customerId, sub, onClose, onChanged }) {
   const [calConfirm, setCalConfirm] = useState(null); // null | 'date' | 'now'
   const [busy, setBusy] = useState(false);
 
+  // --- Section 0: business purchase date (never touches payments/invoices) ---
+  const [purchase, setPurchase] = useState(toInput(sub.purchaseDate));
+  const [purchaseReason, setPurchaseReason] = useState('');
+  const [purchaseConfirm, setPurchaseConfirm] = useState(false);
+  const [purchaseHistory, setPurchaseHistory] = useState([]);
+  const loadPurchaseHistory = useCallback(async () => {
+    try {
+      const res = await api.get(`/admin/customers/${customerId}/subscriptions/${sub.id}/purchase-date/history`);
+      const payload = res?.data ?? res;
+      setPurchaseHistory(Array.isArray(payload) ? payload : payload?.data || []);
+    } catch {
+      setPurchaseHistory([]);
+    }
+  }, [customerId, sub.id]);
+  useEffect(() => { loadPurchaseHistory(); }, [loadPurchaseHistory]);
+  const purchaseChanged = Boolean(purchase) && purchase !== toInput(sub.purchaseDate);
+
+  const savePurchase = async () => {
+    setBusy(true);
+    try {
+      const res = await api.patch(`/admin/customers/${customerId}/subscriptions/${sub.id}/purchase-date`, {
+        purchaseDate: purchase,
+        ...(purchaseReason.trim() ? { reason: purchaseReason.trim() } : {}),
+      });
+      const r = res?.data ?? res;
+      toast({ title: 'Purchase date updated', description: r?.message || 'Saved.' });
+      setPurchaseConfirm(false);
+      setPurchaseReason('');
+      await loadPurchaseHistory();
+      onChanged();
+    } catch (e) {
+      toast({ title: 'Could not update purchase date', description: errMsg(e), variant: 'destructive' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const loadCal = useCallback(async () => {
     try {
       const res = await api.get(`/admin/customers/${customerId}/subscriptions/${sub.id}/calendar`);
@@ -157,6 +194,51 @@ function EditDatesDialog({ customerId, sub, onClose, onChanged }) {
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X className="h-4 w-4" /></button>
         </div>
+
+        {/* 0. Purchase date */}
+        <section className="mb-3 rounded-xl border border-slate-200 p-3">
+          <h4 className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-900"><CalendarDays className="h-3.5 w-3.5 text-emerald-600" />Purchase date</h4>
+          {sub.canEditPlanDates ? (
+            <>
+              <p className="mb-2 text-[11px] text-slate-500">
+                Current: <b>{fmtDate(sub.purchaseDate)}</b>{sub.purchaseDateOverridden ? ' (set by admin)' : ' (original)'}. Payment and invoice dates are not affected.
+              </p>
+              <Field label="Purchase date">
+                <input type="date" className={inputCls} value={purchase} onChange={(e) => { setPurchase(e.target.value); setPurchaseConfirm(false); }} />
+              </Field>
+              <div className="mt-2"><Field label="Reason (optional)"><input className={inputCls} value={purchaseReason} onChange={(e) => setPurchaseReason(e.target.value)} placeholder="e.g. Offline payment received earlier" /></Field></div>
+              {!purchaseConfirm ? (
+                <button type="button" disabled={!purchaseChanged} onClick={() => setPurchaseConfirm(true)} className="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">
+                  Review purchase date change
+                </button>
+              ) : (
+                <ConfirmBox
+                  busy={busy}
+                  confirmLabel="Save purchase date"
+                  onCancel={() => setPurchaseConfirm(false)}
+                  onConfirm={savePurchase}
+                  rows={[{ label: 'Purchase date', from: fmtDate(sub.purchaseDate), to: fmtDate(purchase) }]}
+                  note="Plan period, payments, invoices and existing calendar entries are not modified. A calendar that is not generated yet will use the new date."
+                />
+              )}
+              {purchaseHistory.length ? (
+                <details className="mt-3 text-[11px] text-slate-600">
+                  <summary className="cursor-pointer font-semibold">Purchase date history ({purchaseHistory.length})</summary>
+                  <ul className="mt-1 space-y-1">
+                    {purchaseHistory.map((h) => (
+                      <li key={h.id} className="rounded bg-slate-50 p-1.5">
+                        {fmtDate(h.previousDate)} → <b>{fmtDate(h.newDate)}</b> · {h.updatedByName || `admin #${h.updatedById ?? '—'}`} · {new Date(h.updatedAt).toLocaleString('en-IN')}
+                        {h.reason ? <div className="text-slate-500">{h.reason}</div> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </>
+          ) : (
+            <p className="text-xs text-slate-500">The purchase date of a cancelled subscription cannot be changed.</p>
+          )}
+        </section>
 
         {/* A. Plan period */}
         <section className="rounded-xl border border-slate-200 p-3">
@@ -330,7 +412,7 @@ export default function CustomerPlanDatesManager({ customerId }) {
             <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-2.5 text-xs">
               <div>
                 <div className="font-semibold text-slate-900">{s.planName} <span className="ml-1 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500">{SOURCE[s.source] || s.source}</span> <span className="ml-1 text-[10px] font-bold text-emerald-700">{s.status}</span></div>
-                <div className="text-[11px] text-slate-500">Plan {fmtDate(s.startDate)} – {fmtDate(s.endDate)} · Calendar starts {fmtDate(s.calendarScheduledStartDate)} ({s.calendarGenerationStatus || 'PENDING'})</div>
+                <div className="text-[11px] text-slate-500">Purchased {fmtDate(s.purchaseDate)} · Plan {fmtDate(s.startDate)} – {fmtDate(s.endDate)} · Calendar starts {fmtDate(s.calendarScheduledStartDate)} ({s.calendarGenerationStatus || 'PENDING'})</div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => setEditing(s)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"><Pencil className="h-3 w-3" />Edit Dates</button>
