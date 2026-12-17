@@ -1538,17 +1538,18 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
             <>
               {/* Desktop & Tablet Horizontal Table */}
               <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <table className="w-full min-w-[860px] text-left text-xs">
-                  <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <table className="w-full min-w-[1040px] text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <th className="px-4 py-3 whitespace-nowrap">Invoice #</th>
-                      <th className="px-4 py-3 whitespace-nowrap">Purchase Date</th>
-                      <th className="px-4 py-3 whitespace-nowrap">Products / Plans</th>
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Total</th>
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Paid</th>
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Due</th>
-                      <th className="px-4 py-3 whitespace-nowrap">Payment Status</th>
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
+                      <th className="min-w-[155px] px-4 py-3 whitespace-nowrap">Invoice Number</th>
+                      <th className="min-w-[125px] px-4 py-3 whitespace-nowrap">Purchase Date</th>
+                      <th className="min-w-[190px] px-4 py-3 whitespace-nowrap">Products / Plans</th>
+                      <th className="min-w-[120px] px-4 py-3 text-right whitespace-nowrap">Total Amount</th>
+                      <th className="min-w-[120px] px-4 py-3 text-right whitespace-nowrap">Paid Amount</th>
+                      <th className="min-w-[120px] px-4 py-3 text-right whitespace-nowrap">Due Amount</th>
+                      <th className="min-w-[130px] px-4 py-3 whitespace-nowrap">Payment Status</th>
+                      <th className="min-w-[115px] px-4 py-3 text-center whitespace-nowrap">Invoice PDF</th>
+                      <th className="min-w-[105px] px-4 py-3 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1557,15 +1558,27 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
                         inv.items?.map((i) => i.itemName || i.product?.name).filter(Boolean).join(', ') ||
                         inv.planName ||
                         'POS Order';
+                      const due = Number(inv.balanceAmount || 0);
+                      const detailHref =
+                        String(inv.source || '').toUpperCase() === 'POS'
+                          ? `/admin/pos/orders?search=${encodeURIComponent(inv.invoiceNo || '')}`
+                          : `/admin/customer/invoices?search=${encodeURIComponent(inv.invoiceNo || '')}`;
                       return (
                         <tr key={inv.id} className="transition-colors hover:bg-emerald-50/30">
-                          <td className="px-4 py-3 font-bold text-[#173D30] whitespace-nowrap">
-                            {inv.invoiceNo}
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <a
+                              href={detailHref}
+                              className="inline-flex items-center gap-1 font-bold text-[#173D30] hover:text-[#1E6B52] hover:underline"
+                              title="Open invoice details"
+                            >
+                              {inv.invoiceNo}
+                              <ExternalLink className="size-3 opacity-60" />
+                            </a>
                           </td>
                           <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
                             {formatDate(inv.issueDate || inv.createdAt)}
                           </td>
-                          <td className="px-4 py-3 text-slate-700 max-w-[220px]">
+                          <td className="px-4 py-3 text-slate-700 max-w-[230px]">
                             <span className="line-clamp-2 font-medium" title={itemNames}>
                               {itemNames}
                             </span>
@@ -1576,38 +1589,44 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
                           <td className="px-4 py-3 text-right font-semibold text-emerald-700 whitespace-nowrap tabular-nums">
                             {formatInr(inv.paidAmount)}
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold text-amber-700 whitespace-nowrap tabular-nums">
-                            {formatInr(inv.balanceAmount)}
+                          <td
+                            className={`px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums ${
+                              due > 0.01 ? 'text-orange-600' : 'text-slate-500'
+                            }`}
+                          >
+                            {formatInr(due)}
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
                             <StatusBadge status={String(inv.status || 'PENDING').toLowerCase()} />
                           </td>
+                          <td className="px-4 py-3 text-center whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadSalesInvoicePdf(inv.id, `${inv.invoiceNo}.pdf`).catch((err) =>
+                                  toast.error(err.message),
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
+                            >
+                              <Download className="size-3.5" />
+                              PDF
+                            </button>
+                          </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1.5">
+                            {canDeletePurchase ? (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  downloadSalesInvoicePdf(inv.id, `${inv.invoiceNo}.pdf`).catch((err) =>
-                                    toast.error(err.message),
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
+                                onClick={() => setDeleteTarget(inv)}
+                                title="Permanently delete purchase"
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
                               >
-                                <Download className="size-3" />
-                                PDF
+                                <Trash2 className="size-3.5" />
+                                Delete
                               </button>
-                              {canDeletePurchase && (
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteTarget(inv)}
-                                  title="Delete purchase"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
-                                >
-                                  <Trash2 className="size-3" />
-                                  Delete
-                                </button>
-                              )}
-                            </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1623,6 +1642,11 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
                     inv.items?.map((i) => i.itemName || i.product?.name).filter(Boolean).join(', ') ||
                     inv.planName ||
                     'POS Order';
+                  const due = Number(inv.balanceAmount || 0);
+                  const detailHref =
+                    String(inv.source || '').toUpperCase() === 'POS'
+                      ? `/admin/pos/orders?search=${encodeURIComponent(inv.invoiceNo || '')}`
+                      : `/admin/customer/invoices?search=${encodeURIComponent(inv.invoiceNo || '')}`;
                   return (
                     <div
                       key={inv.id}
@@ -1630,7 +1654,13 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#173D30] truncate">{inv.invoiceNo}</p>
+                          <a
+                            href={detailHref}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[#173D30] hover:underline truncate"
+                          >
+                            {inv.invoiceNo}
+                            <ExternalLink className="size-3 opacity-60 shrink-0" />
+                          </a>
                           <p className="text-[11px] text-slate-500 mt-0.5">
                             {formatDate(inv.issueDate || inv.createdAt)}
                           </p>
@@ -1652,9 +1682,13 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
                           </p>
                         </div>
                         <div>
-                          <p className="text-[10px] font-medium text-amber-700">Due</p>
-                          <p className="text-xs font-bold text-amber-700 tabular-nums">
-                            {formatInr(inv.balanceAmount)}
+                          <p className="text-[10px] font-medium text-orange-600">Due</p>
+                          <p
+                            className={`text-xs font-bold tabular-nums ${
+                              due > 0.01 ? 'text-orange-600' : 'text-slate-500'
+                            }`}
+                          >
+                            {formatInr(due)}
                           </p>
                         </div>
                       </div>
@@ -1669,7 +1703,7 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
                           className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-emerald-50"
                         >
                           <Download className="size-3.5" />
-                          PDF
+                          Download PDF
                         </button>
                         {canDeletePurchase && (
                           <button
@@ -1730,17 +1764,20 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
             </div>
           )}
 
-          {/* Delete Purchase Confirmation Dialog */}
+          {/* Permanent Delete Purchase Confirmation Dialog */}
           <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && !deletingOrder && setDeleteTarget(null)}>
             <DialogContent className="max-w-md rounded-2xl">
               <DialogTitle className="text-base font-bold text-slate-900">
-                Delete Purchase {deleteTarget?.invoiceNo}?
+                Permanently Delete {deleteTarget?.invoiceNo}?
               </DialogTitle>
               <DialogDescription className="text-xs leading-relaxed text-slate-600">
-                This will remove <strong>{deleteTarget?.invoiceNo}</strong> ({formatInr(deleteTarget?.totalAmount)})
-                across Customer Purchase History, POS Orders, Invoices & Billing, and the Customer App
-                (Orders, Subscription Plans, Payment History, and pending calendar schedules). Payment
-                audit logs will be preserved.
+                You are about to permanently delete invoice{' '}
+                <strong>{deleteTarget?.invoiceNo}</strong> for{' '}
+                <strong>{row.companyName || row.name}</strong> ({formatInr(deleteTarget?.totalAmount)}).
+                This will permanently remove the purchase across Customer Purchase History, POS Orders,
+                Invoices &amp; Billing, Customer App (Orders, Subscription Plans, Payment History),
+                linked subscription/installments, and unstarted calendar schedules. Immutable audit
+                evidence will be retained in the Audit Log. This action cannot be undone.
               </DialogDescription>
               <div className="mt-4 flex justify-end gap-2">
                 <Button
@@ -1757,7 +1794,7 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
                   onClick={handleConfirmDeletePurchase}
                   className="bg-rose-600 text-white hover:bg-rose-700"
                 >
-                  {deletingOrder ? 'Deleting…' : 'Delete Purchase'}
+                  {deletingOrder ? 'Deleting Permanently…' : 'Permanently Delete'}
                 </Button>
               </div>
             </DialogContent>
