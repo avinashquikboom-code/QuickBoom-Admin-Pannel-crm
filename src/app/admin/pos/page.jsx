@@ -344,11 +344,36 @@ function PosTerminalInner() {
       .filter(
         (c) =>
           String(c.name || '').toLowerCase().includes(q) ||
+          String(c.companyName || '').toLowerCase().includes(q) ||
           String(c.phone || '').toLowerCase().includes(q) ||
           String(c.email || '').toLowerCase().includes(q),
       )
       .slice(0, 20);
   }, [customers, customerQuery]);
+
+  React.useEffect(() => {
+    if (posState !== POS_STATE.READY || !customerDropdownOpen) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        const [catalog, leadsList] = await Promise.all([
+          fetchPosCatalog().catch(() => null),
+          fetchPosEligibleLeads(customerQuery.trim()).catch(() => null),
+        ]);
+        if (catalog || leadsList) {
+          setCustomers((prev) => {
+            const registered = Array.isArray(catalog?.customers)
+              ? catalog.customers.map((c) => ({ ...c, kind: 'CUSTOMER' }))
+              : prev.filter((x) => x.kind === 'CUSTOMER');
+            const leads = Array.isArray(leadsList)
+              ? leadsList.map((l) => ({ ...l, kind: 'LEAD' }))
+              : prev.filter((x) => x.kind === 'LEAD');
+            return [...registered, ...leads];
+          });
+        }
+      } catch (_) {}
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [posState, customerDropdownOpen, customerQuery]);
 
   const filteredProducts = React.useMemo(() => {
     const q = productQuery.trim().toLowerCase();
@@ -663,17 +688,17 @@ function PosTerminalInner() {
                 ) : (
                   filteredCustomers.map((c) => (
                     <button
-                      key={c.id}
+                      key={`${c.kind || 'CUST'}-${c.id}`}
                       type="button"
                       onClick={() => {
                         setSelectedCustomer(c);
-                        setCustomerQuery(c.name || '');
+                        setCustomerQuery(c.companyName || c.name || '');
                         setCustomerDropdownOpen(false);
                       }}
                       className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-emerald-50"
                     >
                       <div>
-                        <div className="font-semibold text-slate-900">{c.name}</div>
+                        <div className="font-semibold text-slate-900">{c.companyName || c.name}</div>
                         <div className="text-[11px] text-slate-500">
                           {[c.phone, c.email].filter(Boolean).join(' • ') || '—'}
                         </div>
