@@ -134,14 +134,6 @@ function PosTerminalInner() {
   const [salesperson, setSalesperson] = React.useState('Admin');
   const [products, setProducts] = React.useState([]);
   const [customers, setCustomers] = React.useState([]);
-  const [paymentMethods, setPaymentMethods] = React.useState([
-    'Cash',
-    'UPI',
-    'Card',
-    'Bank Transfer',
-    'Pay Later',
-    'Multiple',
-  ]);
 
   // Billing State (POS_READY)
   const [customerQuery, setCustomerQuery] = React.useState('');
@@ -159,12 +151,6 @@ function PosTerminalInner() {
   const [discountType, setDiscountType] = React.useState('PERCENTAGE');
   const [discountValue, setDiscountValue] = React.useState('0');
   const [extraCharges, setExtraCharges] = React.useState('0');
-  const [paymentMode, setPaymentMode] = React.useState('UPI');
-  const [transactionRef, setTransactionRef] = React.useState('');
-  const [splitPayments, setSplitPayments] = React.useState([
-    { paymentMethod: 'CASH', amount: '', transactionRef: '' },
-    { paymentMethod: 'UPI', amount: '', transactionRef: '' },
-  ]);
   const [heldBills, setHeldBills] = React.useState([]);
   const [activeHoldBillId, setActiveHoldBillId] = React.useState(null);
   const [submittingBill, setSubmittingBill] = React.useState(false);
@@ -277,23 +263,8 @@ function PosTerminalInner() {
 
       // 6. POS Settings & Payment Configuration
       if (!done.payment) {
-        setStepLabel('Loading payment configuration & held bills...');
-        const [payRes, holds] = await Promise.all([
-          api.get('/payment-settings').catch(() => null),
-          listPosHoldBills({ status: 'HELD' }).catch(() => []),
-        ]);
-        const payData = payRes?.data?.data || payRes?.data || null;
-        if (payData?.razorpayEnabled) {
-          setPaymentMethods([
-            'UPI',
-            'Card',
-            'Razorpay',
-            'Cash',
-            'Bank Transfer',
-            'Pay Later',
-            'Multiple',
-          ]);
-        }
+        setStepLabel('Loading held bills...');
+        const holds = await listPosHoldBills({ status: 'HELD' }).catch(() => []);
         setHeldBills(Array.isArray(holds) ? holds : []);
         done.payment = true;
         updateProgress();
@@ -956,7 +927,7 @@ function PosTerminalInner() {
             )}
           </div>
 
-          {hasSubscriptionPlan ? (
+          {hasSubscriptionPlan && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 shadow-2xs space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#163A2E]">
                 <Sparkles className="size-3.5 text-emerald-600" />
@@ -965,109 +936,6 @@ function PosTerminalInner() {
               <p className="text-xs text-slate-700 leading-relaxed">
                 Subscription plans are sent to the customer&apos;s app as a pending plan. Payment is collected exclusively in the Customer App via <strong>Pay Now</strong>.
               </p>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
-              <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <CreditCard className="size-3.5 text-emerald-600" />
-                Payment Mode
-              </h3>
-              <div className="grid grid-cols-2 gap-1.5">
-                {paymentMethods.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setPaymentMode(m)}
-                    className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
-                      paymentMode === m
-                        ? 'border-[#16A34A] bg-emerald-50 text-[#163A2E]'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-              {paymentMode === 'Multiple' ? (
-                <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
-                  {splitPayments.map((leg, idx) => (
-                    <div key={idx} className="grid grid-cols-12 gap-1.5">
-                      <select
-                        value={leg.paymentMethod}
-                        onChange={(e) =>
-                          setSplitPayments((prev) =>
-                            prev.map((x, i) =>
-                              i === idx ? { ...x, paymentMethod: e.target.value } : x,
-                            ),
-                          )
-                        }
-                        className="col-span-4 h-8 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold"
-                      >
-                        <option value="CASH">Cash</option>
-                        <option value="UPI">UPI</option>
-                        <option value="CARD">Card</option>
-                        <option value="BANK_TRANSFER">Bank</option>
-                      </select>
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder="Amount"
-                        value={leg.amount}
-                        onChange={(e) =>
-                          setSplitPayments((prev) =>
-                            prev.map((x, i) =>
-                              i === idx ? { ...x, amount: e.target.value } : x,
-                            ),
-                          )
-                        }
-                        className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Ref"
-                        value={leg.transactionRef || ''}
-                        onChange={(e) =>
-                          setSplitPayments((prev) =>
-                            prev.map((x, i) =>
-                              i === idx ? { ...x, transactionRef: e.target.value } : x,
-                            ),
-                          )
-                        }
-                        className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs"
-                      />
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSplitPayments((prev) => [
-                        ...prev,
-                        { paymentMethod: 'CARD', amount: '', transactionRef: '' },
-                      ])
-                    }
-                    className="text-[11px] font-semibold text-[#163A2E] hover:underline"
-                  >
-                    + Add Split Method
-                  </button>
-                </div>
-              ) : paymentMode !== 'Pay Later' ? (
-                <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
-                  <label className="block text-[10px] font-semibold text-slate-500">
-                    Txn Reference (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="UTR / Ref"
-                    value={transactionRef}
-                    onChange={(e) => setTransactionRef(e.target.value)}
-                    className="h-8 w-full rounded-lg border border-slate-200 px-2 text-xs"
-                  />
-                </div>
-              ) : (
-                <div className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
-                  Pay Later (Pending / Unpaid: {formatInr(grandTotal)})
-                </div>
-              )}
             </div>
           )}
 
@@ -1170,7 +1038,6 @@ function PosTerminalInner() {
                 setWalkInPhone('');
                 setDiscountValue('0');
                 setExtraCharges('0');
-                setTransactionRef('');
                 setActiveHoldBillId(null);
                 billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
               }}
@@ -1245,7 +1112,6 @@ function PosTerminalInner() {
                 }
                 setSubmittingBill(true);
                 try {
-                  const methodKey = paymentMode.toUpperCase().replace(/\s+/g, '_');
                   const payload = {
                     idempotencyKey: billIdempotencyRef.current,
                     holdBillId: activeHoldBillId || undefined,
@@ -1265,6 +1131,8 @@ function PosTerminalInner() {
                     discountType,
                     discountValue: Number(discountValue || 0),
                     extraCharges: Number(extraCharges || 0),
+                    paymentMethod: 'PAY_LATER',
+                    paidAmount: 0,
                     items: validItems.map((r) => ({
                       productId: r.productId ? Number(r.productId) : undefined,
                       planId: r.planId ? Number(r.planId) : undefined,
@@ -1279,38 +1147,6 @@ function PosTerminalInner() {
                     })),
                   };
 
-                  if (hasSubscriptionPlan) {
-                    payload.paymentMethod = 'PAY_LATER';
-                    payload.paidAmount = 0;
-                  } else if (methodKey === 'MULTIPLE') {
-                    const legs = splitPayments
-                      .filter((l) => Number(l.amount || 0) > 0)
-                      .map((l) => ({
-                        paymentMethod: l.paymentMethod,
-                        amount: Number(l.amount),
-                        transactionRef: l.transactionRef || undefined,
-                      }));
-                    const legSum = round2(legs.reduce((s, l) => s + l.amount, 0));
-                    if (legs.length === 0) {
-                      toast.error('Enter at least one split payment amount.');
-                      setSubmittingBill(false);
-                      return;
-                    }
-                    if (legSum > grandTotal + 0.01) {
-                      toast.error('Total split payments cannot exceed net payable.');
-                      setSubmittingBill(false);
-                      return;
-                    }
-                    payload.payments = legs;
-                  } else if (methodKey === 'PAY_LATER') {
-                    payload.paymentMethod = 'PAY_LATER';
-                    payload.paidAmount = 0;
-                  } else {
-                    payload.paymentMethod = methodKey;
-                    payload.paidAmount = grandTotal;
-                    payload.transactionRef = transactionRef || undefined;
-                  }
-
                   const wasSubscriptionOrder = hasSubscriptionPlan;
                   const res = await createPosBill(payload);
                   const inv = res?.invoice;
@@ -1322,11 +1158,6 @@ function PosTerminalInner() {
                   setWalkInPhone('');
                   setDiscountValue('0');
                   setExtraCharges('0');
-                  setTransactionRef('');
-                  setSplitPayments([
-                    { paymentMethod: 'CASH', amount: '', transactionRef: '' },
-                    { paymentMethod: 'UPI', amount: '', transactionRef: '' },
-                  ]);
                   setActiveHoldBillId(null);
                   billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
                   toast.success(
@@ -1346,7 +1177,7 @@ function PosTerminalInner() {
                 ? 'Processing...'
                 : hasSubscriptionPlan
                   ? 'Send Plan to Customer'
-                  : `Complete Sale (${paymentMode})`}
+                  : 'Complete Sale'}
             </Button>
           </div>
         </div>
