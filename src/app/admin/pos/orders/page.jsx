@@ -108,6 +108,25 @@ function StatusPill({ value }) {
   );
 }
 
+function resolveOrderCustomerName(o) {
+  if (!o) return 'Customer';
+  if (o.isWalkIn) return o.walkInName || 'Walk-In Customer';
+  if (o.customerDisplayName) return o.customerDisplayName;
+  const custName = String(o.customer?.name || '').trim();
+  const isGenericLead = /^Lead #\d+$/i.test(custName);
+  return (
+    String(o.customer?.companyName || '').trim() ||
+    String(o.customer?.originLead?.companyName || '').trim() ||
+    (!isGenericLead ? custName : '') ||
+    [o.customer?.originLead?.firstName, o.customer?.originLead?.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim() ||
+    custName ||
+    'Customer'
+  );
+}
+
 export default function PosOrdersPage() {
   const [orders, setOrders] = React.useState([]);
   const [customers, setCustomers] = React.useState([]);
@@ -234,7 +253,7 @@ export default function PosOrdersPage() {
         date: formatDate(o.issueDate),
         createdAt: formatDateTime(o.createdAt),
         dueDate: formatDate(o.dueDate),
-        customerName: o.isWalkIn ? o.walkInName || 'Walk-In Customer' : o.customer?.name || 'Customer',
+        customerName: resolveOrderCustomerName(o),
         totalAmount: o.totalAmount,
         dueAmount: o.balanceAmount,
         paymentMode: o.paymentMode,
@@ -485,7 +504,7 @@ export default function PosOrdersPage() {
           <option value="ALL">All Customers</option>
           {customers.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name}
+              {c.companyName || c.name}
             </option>
           ))}
         </select>
@@ -703,9 +722,7 @@ export default function PosOrdersPage() {
                 </tr>
               ) : (
                 orders.map((o) => {
-                  const custName = o.isWalkIn
-                    ? o.walkInName || 'Walk-In Customer'
-                    : o.customer?.name || 'Customer';
+                  const custName = resolveOrderCustomerName(o);
                   const creditApplied = (o.salesReturns || []).reduce(
                     (s, r) => s + Number(r.returnAmount || 0),
                     0,
@@ -981,9 +998,7 @@ export default function PosOrdersPage() {
                       Customer Information
                     </h3>
                     <div className="font-bold text-slate-900">
-                      {selectedOrder.isWalkIn
-                        ? selectedOrder.walkInName || 'Walk-In Customer'
-                        : selectedOrder.customer?.name || 'Customer'}
+                      {resolveOrderCustomerName(selectedOrder)}
                     </div>
                     <div>Mobile: {selectedOrder.isWalkIn ? selectedOrder.walkInPhone || '—' : selectedOrder.customer?.phone || '—'}</div>
                     <div>Email: {selectedOrder.customer?.email || '—'}</div>
