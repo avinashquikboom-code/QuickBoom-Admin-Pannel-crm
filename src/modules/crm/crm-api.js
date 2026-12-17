@@ -186,9 +186,9 @@ export const bulkLeadStatus = (body) => api.post('/leads/bulk/status', body).the
   return response;
 });
 export const bulkLeadPriority = (body) => api.post('/leads/bulk/priority', body);
-export const archiveLeads = (ids) => api.post('/leads/bulk-delete', { ids });
+export const archiveLeads = (ids, reason) => api.post('/leads/bulk-delete', { ids, confirm: true, reason });
 
-export const removeLead = (id) => api.delete(`/leads/${id}`);
+export const removeLead = (id, reason) => api.delete(`/leads/${id}`, { data: { confirm: true, reason } });
 export function uploadLeadImage(id, file) {
   const body = new FormData();
   body.append('image', file);
@@ -262,9 +262,13 @@ export function saveCustomer(values, id) {
   });
 }
 
+export const getCustomerDataAudit = (id) =>
+  api.get(`/customers/${id}/data-audit`).then((res) => res.data?.data || res.data || {});
+export const getLeadDataAudit = (id) =>
+  api.get(`/leads/${id}/data-audit`).then((res) => res.data?.data || res.data || {});
 export const getCustomerDeletionImpact = (id) =>
   api.get(`/customers/${id}/deletion-impact`).then((res) => res.data?.data || res.data || {});
-export const removeCustomer = (id, reason) => api.delete(`/customers/${id}`, { data: { reason } }).then((res) => {
+export const removeCustomer = (id, reason) => api.delete(`/customers/${id}`, { data: { reason, confirm: true } }).then((res) => {
   notifyCustomersChanged();
   return res;
 });
@@ -295,12 +299,12 @@ export const restoreCustomer = (id) =>
     return res.data?.data || res.data;
   });
 export const permanentDeleteCustomer = (id, reason) =>
-  api.delete(`/customers/${id}/permanent`, { data: { reason } }).then((res) => {
+  api.delete(`/customers/${id}/permanent`, { data: { reason, confirm: true } }).then((res) => {
     notifyCustomersChanged();
     return res.data?.data || res.data;
   });
 export const bulkPermanentDeleteCustomers = (ids = [], reason) =>
-  api.post('/customers/recycle-bin/bulk-permanent-delete', { ids, reason }).then((res) => {
+  api.post('/customers/recycle-bin/bulk-permanent-delete', { ids, reason, confirm: true }).then((res) => {
     notifyCustomersChanged();
     return res.data?.data || res.data;
   });
@@ -327,7 +331,7 @@ export function getCustomerAssignedTeam(customerId) {
 }
 
 export const bulkDeleteCustomers = async (ids = [], reason) => {
-  const response = await api.post('/customers/bulk-delete', { ids, reason });
+  const response = await api.post('/customers/bulk-delete', { ids, reason, confirm: true });
   notifyCustomersChanged();
   return response.data?.data || response.data || {};
 };
