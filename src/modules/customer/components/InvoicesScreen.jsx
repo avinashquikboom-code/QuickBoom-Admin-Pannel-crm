@@ -8,6 +8,7 @@ import { Badge } from '@/components/common/Badge';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { SlideOverDrawer } from '@/components/common/Drawer';
 import { toast } from '@/hooks/use-toast';
+import { subscribeCustomerRefresh } from '@/modules/crm/crm-api';
 import {
   FileText,
   Plus,
@@ -260,6 +261,12 @@ export function InvoicesScreen() {
 
   React.useEffect(() => {
     fetchInvoices();
+  }, [fetchInvoices]);
+
+  React.useEffect(() => {
+    return subscribeCustomerRefresh(() => {
+      fetchInvoices();
+    });
   }, [fetchInvoices]);
 
   // Handle single delete
@@ -925,7 +932,9 @@ export function InvoicesScreen() {
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-mono whitespace-nowrap">
-                        {row.status === 'PARTIALLY_PAID' && row.nextInstallmentAmount != null
+                        {row.status !== 'CANCELLED' &&
+                        Number(row.balanceAmount || 0) > 0.01 &&
+                        row.nextInstallmentAmount != null
                           ? inr(row.nextInstallmentAmount)
                           : row.status !== 'CANCELLED' &&
                               row.billingCycle !== 'ONE_TIME' &&
@@ -936,7 +945,9 @@ export function InvoicesScreen() {
                       </td>
 
                       <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 font-medium">
-                        {row.status === 'PARTIALLY_PAID' && row.nextInstallmentDate
+                        {row.status !== 'CANCELLED' &&
+                        Number(row.balanceAmount || 0) > 0.01 &&
+                        row.nextInstallmentDate
                           ? formatDate(row.nextInstallmentDate)
                           : row.status !== 'CANCELLED' &&
                               row.billingCycle !== 'ONE_TIME' &&
