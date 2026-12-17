@@ -10,7 +10,7 @@ import { CrmScreen } from '@/modules/crm/CrmScreen';
 import { CustomerPasswordDrawer } from '@/modules/crm/components/CustomerPasswordDrawer';
 import CustomerCalendarScheduleCard from '@/components/crm/CustomerCalendarScheduleCard';
 import CustomerPlanDatesManager from '@/components/crm/CustomerPlanDatesManager';
-import { downloadSalesInvoicePdf, listPosOrders } from '@/modules/pos/pos-api';
+import { deletePosOrder, downloadSalesInvoicePdf, listPosOrders } from '@/modules/pos/pos-api';
 import { faKey } from '@fortawesome/free-solid-svg-icons';
 import {
   assignCustomerTeam,
@@ -36,6 +36,7 @@ import { PermanentDeleteDialog } from '@/components/common/PermanentDeleteDialog
 import { AdminBulkSelectionToolbar, AdminBulkDeleteButton } from '@/components/admin/bulk-selection';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
+  ArrowUpDown,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -49,7 +50,9 @@ import {
   MapPin,
   Phone,
   Plus,
+  Receipt,
   RotateCw,
+  Search,
   Trash2,
   Upload,
   User,
@@ -1058,19 +1061,52 @@ function CustomerName({ row, onOpen }) {
   );
 }
 
+function formatInr(val) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(val || 0));
+}
+
 function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
   const [activeTab, setActiveTab] = React.useState('overview');
   const [related, setRelated] = React.useState({ deals: [], visits: [], activities: [] });
   const [purchaseHistory, setPurchaseHistory] = React.useState([]);
   const [loadingRelated, setLoadingRelated] = React.useState(true);
+  const [ordersError, setOrdersError] = React.useState('');
+  const [ordersSearch, setOrdersSearch] = React.useState('');
+  const [ordersStatus, setOrdersStatus] = React.useState('ALL');
+  const [ordersSort, setOrdersSort] = React.useState('date_desc');
+  const [ordersPage, setOrdersPage] = React.useState(1);
+  const [deleteTarget, setDeleteTarget] = React.useState(null);
+  const [deletingOrder, setDeletingOrder] = React.useState(false);
   const [error, setError] = React.useState('');
+
+  const canDeletePurchase = sessionCanDeleteCustomers() || sessionIsSuperAdmin();
+
+  const fetchPurchaseHistory = React.useCallback(async () => {
+    setOrdersError('');
+    try {
+      const ordersRes = await listPosOrders({ customerId: row.id, source: 'ALL', limit: 100 });
+      setPurchaseHistory(Array.isArray(ordersRes?.items) ? ordersRes.items : []);
+    } catch (err) {
+      setOrdersError(crmError(err) || 'Failed to load purchase history.');
+    }
+  }, [row.id]);
 
   React.useEffect(() => {
     let active = true;
     setLoadingRelated(true);
+    setOrdersError('');
+    setOrdersPage(1);
     Promise.all([
       customerRelations(row.id),
-      listPosOrders({ customerId: row.id, source: 'ALL', limit: 50 }).catch(() => ({ items: [] })),
+      listPosOrders({ customerId: row.id, source: 'ALL', limit: 100 }).catch((err) => {
+        if (active) setOrdersError(crmError(err) || 'Failed to load purchase history.');
+        return { items: [] };
+      }),
     ])
       .then(([data, ordersRes]) => {
         if (!active) return;
@@ -1087,6 +1123,72 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
       active = false;
     };
   }, [row.id]);
+
+  const filteredPurchases = React.useMemo(() => {
+    const q = ordersSearch.trim().toLowerCase();
+    const list = purchaseHistory.filter((inv) => {
+      const status = String(inv.status || 'PENDING').toUpperCase();
+      if (ordersStatus !== 'ALL' && status !== ordersStatus) return false;
+      if (!q) return true;
+      const itemNames =
+        inv.items?.map((i) => i.itemName || i.product?.name).filter(Boolean).join(' ') ||
+        inv.planName ||
+        '';
+      return (
+        String(inv.invoiceNo || '').toLowerCase().includes(q) ||
+        itemNames.toLowerCase().includes(q)
+      );
+    });
+    const sorted = [...list];
+    sorted.sort((a, b) => {
+      if (ordersSort === 'date_asc') {
+        return new Date(a.issueDate || a.createdAt || 0) - new Date(b.issueDate || b.createdAt || 0);
+      }
+      if (ordersSort === 'amount_desc') {
+        return Number(b.totalAmount || 0) - Number(a.totalAmount || 0);
+      }
+      if (ordersSort === 'amount_asc') {
+        return Number(a.totalAmount || 0) - Number(b.totalAmount || 0);
+      }
+      return new Date(b.issueDate || b.createdAt || 0) - new Date(a.issueDate || a.createdAt || 0);
+    });
+    return sorted;
+  }, [purchaseHistory, ordersSearch, ordersStatus, ordersSort]);
+
+  const pageSize = 8;
+  const totalOrderPages = Math.max(1, Math.ceil(filteredPurchases.length / pageSize));
+  const safeOrderPage = Math.min(ordersPage, totalOrderPages);
+  const paginatedPurchases = filteredPurchases.slice(
+    (safeOrderPage - 1) * pageSize,
+    safeOrderPage * pageSize,
+  );
+
+  const purchaseTotals = React.useMemo(() => {
+    return purchaseHistory.reduce(
+      (acc, inv) => {
+        acc.total += Number(inv.totalAmount || 0);
+        acc.paid += Number(inv.paidAmount || 0);
+        acc.due += Number(inv.balanceAmount || 0);
+        return acc;
+      },
+      { total: 0, paid: 0, due: 0 },
+    );
+  }, [purchaseHistory]);
+
+  const handleConfirmDeletePurchase = async () => {
+    if (!deleteTarget) return;
+    setDeletingOrder(true);
+    try {
+      await deletePosOrder(deleteTarget.id);
+      toast.success(`Purchase ${deleteTarget.invoiceNo} deleted across all modules.`);
+      setDeleteTarget(null);
+      await fetchPurchaseHistory();
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to delete purchase.');
+    } finally {
+      setDeletingOrder(false);
+    }
+  };
 
   const assignedName = personName(row.assignedEmployee) || row.assignedEmployee || 'Unassigned';
   const assignedTeamName = row.team?.name || row.assignedTeam?.name;
@@ -1327,66 +1429,339 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
       )}
 
       {activeTab === 'orders' && (
-        <div className="space-y-2">
-          {loadingRelated ? (
-            <p className="py-6 text-center text-xs text-slate-500">Loading purchase history…</p>
-          ) : purchaseHistory.length > 0 ? (
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2">Invoice #</th>
-                    <th className="px-3 py-2">Date</th>
-                    <th className="px-3 py-2">Products</th>
-                    <th className="px-3 py-2 text-right">Total</th>
-                    <th className="px-3 py-2 text-right">Paid</th>
-                    <th className="px-3 py-2 text-right">Due</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2 text-right">PDF</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {purchaseHistory.map((inv) => {
-                    const itemNames =
-                      inv.items?.map((i) => i.itemName || i.product?.name).filter(Boolean).join(', ') ||
-                      inv.planName ||
-                      'POS Order';
-                    return (
-                      <tr key={inv.id} className="hover:bg-emerald-50/30">
-                        <td className="px-3 py-2 font-bold text-[#173D30] whitespace-nowrap">{inv.invoiceNo}</td>
-                        <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{formatDate(inv.issueDate)}</td>
-                        <td className="px-3 py-2 text-slate-700 max-w-[180px] truncate">{itemNames}</td>
-                        <td className="px-3 py-2 text-right font-semibold">₹{Number(inv.totalAmount || 0).toFixed(2)}</td>
-                        <td className="px-3 py-2 text-right text-emerald-700 font-semibold">₹{Number(inv.paidAmount || 0).toFixed(2)}</td>
-                        <td className="px-3 py-2 text-right text-amber-700 font-semibold">₹{Number(inv.balanceAmount || 0).toFixed(2)}</td>
-                        <td className="px-3 py-2">
-                          <StatusBadge status={String(inv.status || 'PENDING').toLowerCase()} />
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadSalesInvoicePdf(inv.id, `${inv.invoiceNo}.pdf`).catch((err) =>
-                                toast.error(err.message),
-                              )
-                            }
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-emerald-50"
-                          >
-                            <Download className="size-3" />
-                            PDF
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500">
-              No POS or sales invoices recorded for this customer yet.
+        <div className="space-y-4">
+          {/* Summary Strip */}
+          {!loadingRelated && !ordersError && purchaseHistory.length > 0 && (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+                <p className="text-[11px] font-medium text-slate-500">Purchases</p>
+                <p className="mt-0.5 text-base font-bold text-[#172033] tabular-nums">
+                  {purchaseHistory.length}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+                <p className="text-[11px] font-medium text-slate-500">Total Billed</p>
+                <p className="mt-0.5 text-base font-bold text-[#172033] tabular-nums">
+                  {formatInr(purchaseTotals.total)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 px-3.5 py-2.5">
+                <p className="text-[11px] font-medium text-emerald-700">Total Paid</p>
+                <p className="mt-0.5 text-base font-bold text-emerald-700 tabular-nums">
+                  {formatInr(purchaseTotals.paid)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-100 bg-amber-50/40 px-3.5 py-2.5">
+                <p className="text-[11px] font-medium text-amber-700">Balance Due</p>
+                <p className="mt-0.5 text-base font-bold text-amber-700 tabular-nums">
+                  {formatInr(purchaseTotals.due)}
+                </p>
+              </div>
             </div>
           )}
+
+          {/* Search, Filter & Sort Toolbar */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 min-w-0">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={ordersSearch}
+                onChange={(e) => {
+                  setOrdersSearch(e.target.value);
+                  setOrdersPage(1);
+                }}
+                placeholder="Search invoice # or plan/product…"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1E6B52] focus:outline-none focus:ring-2 focus:ring-[#1E6B52]/15"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={ordersStatus}
+                onChange={(e) => {
+                  setOrdersStatus(e.target.value);
+                  setOrdersPage(1);
+                }}
+                className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-[#1E6B52] focus:outline-none"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="PAID">Paid</option>
+                <option value="PARTIALLY_PAID">Partially Paid</option>
+                <option value="PENDING">Pending</option>
+                <option value="OVERDUE">Overdue</option>
+              </select>
+              <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 h-9">
+                <ArrowUpDown className="size-3.5 text-slate-400" />
+                <select
+                  value={ordersSort}
+                  onChange={(e) => setOrdersSort(e.target.value)}
+                  className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+                >
+                  <option value="date_desc">Newest First</option>
+                  <option value="date_asc">Oldest First</option>
+                  <option value="amount_desc">Highest Amount</option>
+                  <option value="amount_asc">Lowest Amount</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={fetchPurchaseHistory}
+                title="Refresh purchase history"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-emerald-50/50"
+              >
+                <RotateCw className="size-3.5" />
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          {loadingRelated ? (
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="h-4 w-40 animate-pulse rounded bg-slate-100" />
+              <div className="h-10 w-full animate-pulse rounded-xl bg-slate-100" />
+              <div className="h-10 w-full animate-pulse rounded-xl bg-slate-100" />
+            </div>
+          ) : ordersError ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50/60 p-6 text-center">
+              <CircleAlert className="size-6 text-rose-600" />
+              <p className="mt-2 text-xs font-semibold text-rose-800">{ordersError}</p>
+              <button
+                type="button"
+                onClick={fetchPurchaseHistory}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#1E6B52] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#175540]"
+              >
+                <RotateCw className="size-3.5" />
+                Retry
+              </button>
+            </div>
+          ) : paginatedPurchases.length > 0 ? (
+            <>
+              {/* Desktop & Tablet Horizontal Table */}
+              <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <table className="w-full min-w-[860px] text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3 whitespace-nowrap">Invoice #</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Purchase Date</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Products / Plans</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Total</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Paid</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Due</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Payment Status</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {paginatedPurchases.map((inv) => {
+                      const itemNames =
+                        inv.items?.map((i) => i.itemName || i.product?.name).filter(Boolean).join(', ') ||
+                        inv.planName ||
+                        'POS Order';
+                      return (
+                        <tr key={inv.id} className="transition-colors hover:bg-emerald-50/30">
+                          <td className="px-4 py-3 font-bold text-[#173D30] whitespace-nowrap">
+                            {inv.invoiceNo}
+                          </td>
+                          <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                            {formatDate(inv.issueDate || inv.createdAt)}
+                          </td>
+                          <td className="px-4 py-3 text-slate-700 max-w-[220px]">
+                            <span className="line-clamp-2 font-medium" title={itemNames}>
+                              {itemNames}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold text-slate-900 whitespace-nowrap tabular-nums">
+                            {formatInr(inv.totalAmount)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold text-emerald-700 whitespace-nowrap tabular-nums">
+                            {formatInr(inv.paidAmount)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold text-amber-700 whitespace-nowrap tabular-nums">
+                            {formatInr(inv.balanceAmount)}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <StatusBadge status={String(inv.status || 'PENDING').toLowerCase()} />
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  downloadSalesInvoicePdf(inv.id, `${inv.invoiceNo}.pdf`).catch((err) =>
+                                    toast.error(err.message),
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50"
+                              >
+                                <Download className="size-3" />
+                                PDF
+                              </button>
+                              {canDeletePurchase && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget(inv)}
+                                  title="Delete purchase"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="size-3" />
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Cards */}
+              <div className="grid gap-3 md:hidden">
+                {paginatedPurchases.map((inv) => {
+                  const itemNames =
+                    inv.items?.map((i) => i.itemName || i.product?.name).filter(Boolean).join(', ') ||
+                    inv.planName ||
+                    'POS Order';
+                  return (
+                    <div
+                      key={inv.id}
+                      className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#173D30] truncate">{inv.invoiceNo}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {formatDate(inv.issueDate || inv.createdAt)}
+                          </p>
+                        </div>
+                        <StatusBadge status={String(inv.status || 'PENDING').toLowerCase()} />
+                      </div>
+                      <p className="text-xs font-medium text-slate-700 line-clamp-2">{itemNames}</p>
+                      <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5">
+                        <div>
+                          <p className="text-[10px] font-medium text-slate-500">Total</p>
+                          <p className="text-xs font-bold text-slate-900 tabular-nums">
+                            {formatInr(inv.totalAmount)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-medium text-emerald-700">Paid</p>
+                          <p className="text-xs font-bold text-emerald-700 tabular-nums">
+                            {formatInr(inv.paidAmount)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-medium text-amber-700">Due</p>
+                          <p className="text-xs font-bold text-amber-700 tabular-nums">
+                            {formatInr(inv.balanceAmount)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadSalesInvoicePdf(inv.id, `${inv.invoiceNo}.pdf`).catch((err) =>
+                              toast.error(err.message),
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-emerald-50"
+                        >
+                          <Download className="size-3.5" />
+                          PDF
+                        </button>
+                        {canDeletePurchase && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(inv)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                          >
+                            <Trash2 className="size-3.5" />
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Pagination */}
+              {totalOrderPages > 1 && (
+                <div className="flex items-center justify-between pt-1 text-xs text-slate-500">
+                  <span>
+                    Showing {(safeOrderPage - 1) * pageSize + 1}–
+                    {Math.min(safeOrderPage * pageSize, filteredPurchases.length)} of{' '}
+                    {filteredPurchases.length}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeOrderPage <= 1}
+                      onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <span className="px-2 font-semibold text-slate-700">
+                      Page {safeOrderPage} / {totalOrderPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeOrderPage >= totalOrderPages}
+                      onClick={() => setOrdersPage((p) => Math.min(totalOrderPages, p + 1))}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-8 text-center">
+              <Receipt className="mx-auto size-8 text-slate-300" />
+              <p className="mt-2 text-xs font-semibold text-slate-600">
+                {purchaseHistory.length > 0
+                  ? 'No purchases match your current search or filter.'
+                  : 'No POS or sales invoices recorded for this customer yet.'}
+              </p>
+            </div>
+          )}
+
+          {/* Delete Purchase Confirmation Dialog */}
+          <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && !deletingOrder && setDeleteTarget(null)}>
+            <DialogContent className="max-w-md rounded-2xl">
+              <DialogTitle className="text-base font-bold text-slate-900">
+                Delete Purchase {deleteTarget?.invoiceNo}?
+              </DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed text-slate-600">
+                This will remove <strong>{deleteTarget?.invoiceNo}</strong> ({formatInr(deleteTarget?.totalAmount)})
+                across Customer Purchase History, POS Orders, Invoices & Billing, and the Customer App
+                (Orders, Subscription Plans, Payment History, and pending calendar schedules). Payment
+                audit logs will be preserved.
+              </DialogDescription>
+              <div className="mt-4 flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={deletingOrder}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={deletingOrder}
+                  onClick={handleConfirmDeletePurchase}
+                  className="bg-rose-600 text-white hover:bg-rose-700"
+                >
+                  {deletingOrder ? 'Deleting…' : 'Delete Purchase'}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       )}
     </div>
