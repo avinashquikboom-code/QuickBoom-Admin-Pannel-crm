@@ -73,7 +73,7 @@ const STATUS_OPTIONS = [
   { value: 'CAPTURED', label: 'Pending / Captured' },
   { value: 'VALIDATED', label: 'Validated' },
   { value: 'LEAD_CREATED', label: 'Converted to Lead' },
-  { value: 'LEAD_DELETED', label: 'Lead Deleted' },
+  { value: 'LEAD_DELETED', label: 'Previously Imported – Lead Deleted' },
   { value: 'DUPLICATE', label: 'Duplicate' },
   { value: 'IMPORT_FAILED', label: 'Failed' },
   { value: 'REJECTED', label: 'Rejected' },
@@ -246,6 +246,35 @@ export default function DataCapturePage() {
               >
                 <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="size-3.5" />
                 <span>Import Selected ({selected.filter(eligible).length})</span>
+              </Button>
+            )}
+            {allowed && selected.some((r) => r.status === 'LEAD_DELETED') && (
+              <Button
+                size="sm"
+                disabled={deleting}
+                onClick={async () => {
+                  const targets = selected.filter((r) => r.status === 'LEAD_DELETED');
+                  if (!targets.length) return;
+                  if (!window.confirm(`Create new CRM leads for ${targets.length} previously deleted-lead record(s)?`)) return;
+                  let ok = 0;
+                  let fail = 0;
+                  for (const r of targets) {
+                    try {
+                      await reimportLeadFromCapture(r.id);
+                      ok += 1;
+                    } catch (err) {
+                      fail += 1;
+                      toast.error(`${r.businessName || `Record #${r.id}`}: ${captureError(err)}`);
+                    }
+                  }
+                  clearSelection();
+                  setRefresh((v) => v + 1);
+                  if (ok > 0) toast.success(`Re-imported ${ok} record(s) into CRM Leads${fail ? `, ${fail} failed` : ''}.`);
+                }}
+                className="h-8 gap-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold shadow-xs"
+              >
+                <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="size-3.5" />
+                <span>Import Again ({selected.filter((r) => r.status === 'LEAD_DELETED').length})</span>
               </Button>
             )}
             {allowed && selected.some((r) => r.status !== 'VALIDATED' && eligible(r)) && (
@@ -823,11 +852,11 @@ function ImportStatusBadge({ row }) {
   if (row.status === 'LEAD_DELETED') {
     return (
       <span
-        title={row.leadDeletedAt ? `CRM lead deleted on ${new Date(row.leadDeletedAt).toLocaleString()}` : 'CRM lead deleted'}
+        title={row.leadDeletedAt ? `CRM lead deleted on ${new Date(row.leadDeletedAt).toLocaleString()}` : 'Previously Imported – Lead Deleted'}
         className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-800"
       >
         <span className="size-1.5 rounded-full bg-orange-500" />
-        Lead Deleted
+        Previously Imported – Lead Deleted
       </span>
     );
   }
