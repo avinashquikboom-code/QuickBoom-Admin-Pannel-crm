@@ -16,6 +16,7 @@ import {
   searchGooglePlaces,
   suggestGoogleLocations,
 } from '@/modules/crm/crm-api';
+import { reimportLeadFromCapture } from './capture-api';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import {
   faCrosshairs,
@@ -289,7 +290,13 @@ export function GooglePlacesPanel({ open, onOpenChange, onImported, initialPlace
       records.forEach((record) => {
         const id = record.googlePlaceId || String(record.sourceRecordId);
         if (!id) return;
-        next[id] = record.imported ? { status: 'imported', leadId: record.leadId } : record.duplicate ? { status: 'duplicate', leadId: record.existingLeadId || record.leadId, message: 'Already in CRM' } : { status: 'failed', message: record.error || record.message || 'Import failed' };
+        next[id] = record.imported
+          ? { status: 'imported', leadId: record.leadId }
+          : record.duplicate
+          ? { status: 'duplicate', leadId: record.existingLeadId || record.leadId, message: 'Already in CRM' }
+          : record.leadDeleted
+          ? { status: 'lead_deleted', captureId: record.captureId, message: record.error || 'Previously Imported – Lead Deleted' }
+          : { status: 'failed', message: record.error || record.message || 'Import failed' };
       });
       pending.forEach((id) => {
         if (!next[id] || next[id] === outcomes[id]) next[id] = { status: 'failed', message: 'Import failed' };
@@ -566,7 +573,44 @@ export function GooglePlacesPanel({ open, onOpenChange, onImported, initialPlace
                       {place.email && <p className="flex items-center gap-2"><FontAwesomeIcon icon={faEnvelope} className="text-[#163A2E]" /> {place.email}</p>}
                       <p className="flex items-center gap-2"><FontAwesomeIcon icon={faGlobe} className="text-[#163A2E]" /> {place.website ? <a className="truncate text-[#163A2E] underline" href={place.website} target="_blank" rel="noreferrer">{place.website}</a> : 'Not available'}</p>
                       {place.googleMapsUrl && <a className="text-xs text-[#163A2E] underline" href={place.googleMapsUrl} target="_blank" rel="noreferrer">Google Maps profile</a>}
-                      {outcome && <p className={`mt-1 text-xs ${outcome.status === 'failed' ? 'text-red-700' : 'text-[#163A2E]'}`}>{outcome.status === 'imported' ? 'Imported' : outcome.status === 'duplicate' ? 'Already in CRM' : outcome.message}</p>}
+                      {outcome && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <p className={`text-xs font-medium ${outcome.status === 'failed' ? 'text-red-700' : outcome.status === 'lead_deleted' ? 'text-orange-700' : 'text-[#163A2E]'}`}>
+                            {outcome.status === 'imported'
+                              ? 'Imported'
+                              : outcome.status === 'duplicate'
+                              ? 'Already in CRM'
+                              : outcome.status === 'lead_deleted'
+                              ? 'Previously Imported – Lead Deleted'
+                              : outcome.message}
+                          </p>
+                          {(outcome.status === 'lead_deleted' || place.status === 'LEAD_DELETED') && (outcome.captureId || place.id) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={importing}
+                              onClick={async () => {
+                                const cid = outcome.captureId || place.id;
+                                try {
+                                  setImporting(true);
+                                  const res = unwrap(await reimportLeadFromCapture(cid));
+                                  const newLeadId = res?.leadId || res?.records?.[0]?.leadId;
+                                  setOutcomes((prev) => ({ ...prev, [placeKey(place)]: { status: 'imported', leadId: newLeadId } }));
+                                  toast.success('New CRM lead created from the captured record');
+                                  onImported?.();
+                                } catch (err) {
+                                  toast.error(crmError(err));
+                                } finally {
+                                  setImporting(false);
+                                }
+                              }}
+                              className="h-6 px-2 text-[11px] font-semibold border-orange-200 text-orange-700 hover:bg-orange-50"
+                            >
+                              Import Again
+                            </Button>
+                          )}
+                        </div>
+                      )}
                       {(place.rawData?.attributions || []).map((item, index) => <p key={index} className="text-xs">{item.provider ? <a href={item.providerUri} target="_blank" rel="noreferrer">{item.provider}</a> : null}</p>)}
                       <section className="mt-3 rounded-lg border border-[#E2E8E5] p-3">
                         <p className="text-xs font-medium">Social Media &amp; Online Presence</p>

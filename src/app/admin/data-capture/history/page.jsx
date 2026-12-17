@@ -58,6 +58,7 @@ import {
   loadCaptureSessions,
   loadCaptureSession,
   retryFailedCapture,
+  reimportLeadFromCapture,
   exportCaptureSessions,
   removeCapture,
   captureError,
@@ -1546,11 +1547,15 @@ export default function CaptureHistoryPage() {
                       <th className="px-3 py-2.5 font-semibold">Outcome / Status</th>
                       <th className="px-3 py-2.5 font-semibold">Google Place ID</th>
                       <th className="px-3 py-2.5 font-semibold">CRM Lead ID</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {Array.isArray(sessionDetail.records) && sessionDetail.records.length > 0 ? (
-                      sessionDetail.records.map((rec) => (
+                      sessionDetail.records.map((rec) => {
+                        const isLeadDeleted = rec.status === 'LEAD_DELETED';
+                        const isImported = !isLeadDeleted && (rec.status === 'LEAD_CREATED' || rec.outcome === 'imported' || rec.isImported);
+                        return (
                         <tr key={rec.id || rec.googlePlaceId} className="hover:bg-slate-50/70">
                           <td className="px-3 py-2.5">
                             <div className="font-semibold text-slate-900">
@@ -1564,15 +1569,21 @@ export default function CaptureHistoryPage() {
                           <td className="px-3 py-2.5">
                             <span
                               className={cn(
-                                'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold capitalize',
-                                rec.outcome === 'imported' || rec.isImported
+                                'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold',
+                                isLeadDeleted
+                                  ? 'bg-orange-50 text-orange-800 border border-orange-200'
+                                  : isImported
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : rec.outcome === 'failed'
                                   ? 'bg-rose-50 text-rose-700'
                                   : 'bg-slate-100 text-slate-700'
                               )}
                             >
-                              {rec.outcome || (rec.isImported ? 'Imported' : 'Captured')}
+                              {isLeadDeleted
+                                ? 'Previously Imported – Lead Deleted'
+                                : isImported
+                                ? 'Imported'
+                                : rec.outcome || 'Captured'}
                             </span>
                           </td>
                           <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500">
@@ -1581,11 +1592,40 @@ export default function CaptureHistoryPage() {
                           <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600">
                             {rec.importedLeadId ? `#${rec.importedLeadId}` : '—'}
                           </td>
+                          <td className="px-3 py-2.5 text-right">
+                            {isLeadDeleted && rec.id ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  const name = rec.businessName || `Record #${rec.id}`;
+                                  if (!window.confirm(`The CRM lead created from "${name}" was deleted. Create a NEW CRM lead?`)) return;
+                                  try {
+                                    await reimportLeadFromCapture(rec.id);
+                                    toast.success(`New CRM lead created for ${name}`);
+                                    if (sessionDetail?.id) {
+                                      const refreshed = await loadCaptureSession(sessionDetail.id);
+                                      setSessionDetail(refreshed?.data || refreshed);
+                                    }
+                                    setRefresh((v) => v + 1);
+                                  } catch (err) {
+                                    toast.error(captureError(err));
+                                  }
+                                }}
+                                className="h-7 px-2.5 text-[11px] font-semibold border-orange-200 text-orange-700 hover:bg-orange-50"
+                              >
+                                Import Again
+                              </Button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
+                          </td>
                         </tr>
-                      ))
+                        );
+                      })
                     ) : (
                       <tr>
-                        <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
+                        <td colSpan={6} className="px-3 py-6 text-center text-slate-500">
                           No stored individual records found for this capture session.
                         </td>
                       </tr>
