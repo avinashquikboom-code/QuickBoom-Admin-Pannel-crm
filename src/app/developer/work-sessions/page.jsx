@@ -17,6 +17,7 @@ import {
   pretty,
 } from '@/components/developer/ui';
 import { formatHms, useWorkSession } from '@/components/developer/WorkSessionContext';
+import { DevDataTable } from '@/components/developer/DevDataTable';
 
 export default function DeveloperWorkSessionsPage() {
   const {
@@ -118,37 +119,58 @@ export default function DeveloperWorkSessionsPage() {
                 );
               })}
             </ul>
-            <div className="hidden overflow-x-auto sm:block">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="px-5 py-2.5">Date</th>
-                    <th className="px-5 py-2.5">Start</th>
-                    <th className="px-5 py-2.5">End</th>
-                    <th className="px-5 py-2.5">Active Duration</th>
-                    <th className="px-5 py-2.5">Paused Duration</th>
-                    <th className="px-5 py-2.5">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {history.map((s) => {
-                    const start = s.startTime || s.startedAt;
-                    const end = s.endTime || s.endedAt;
-                    const activeSec = Number(s.liveWorkSeconds ?? s.accumulatedWorkSeconds ?? 0);
-                    const pauseSec = Number(s.livePauseSeconds ?? s.accumulatedPauseSeconds ?? 0);
-                    return (
-                      <tr key={s.id} className="hover:bg-slate-50/70">
-                        <td className="px-5 py-3 font-medium text-slate-900">{fmtDate(start)}</td>
-                        <td className="px-5 py-3 text-slate-600">{fmtClock(start)}</td>
-                        <td className="px-5 py-3 text-slate-600">{end ? fmtClock(end) : 'Ongoing'}</td>
-                        <td className="px-5 py-3 font-mono text-slate-800">{formatHms(activeSec)}</td>
-                        <td className="px-5 py-3 font-mono text-slate-500">{formatHms(pauseSec)}</td>
-                        <td className="px-5 py-3"><StatusBadge status={s.status} /></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="hidden sm:block">
+              <DevDataTable
+                data={history}
+                pageSize={10}
+                columns={[
+                  {
+                    id: 'date',
+                    header: 'Date',
+                    accessorFn: (s) => s.startTime || s.startedAt || '',
+                    cell: ({ getValue }) => (
+                      <span className="font-medium text-slate-900">{fmtDate(getValue())}</span>
+                    ),
+                  },
+                  {
+                    id: 'start',
+                    header: 'Start',
+                    accessorFn: (s) => s.startTime || s.startedAt || '',
+                    cell: ({ getValue }) => (
+                      <span className="text-slate-600">{fmtClock(getValue())}</span>
+                    ),
+                  },
+                  {
+                    id: 'end',
+                    header: 'End',
+                    accessorFn: (s) => s.endTime || s.endedAt || '',
+                    cell: ({ getValue }) => (
+                      <span className="text-slate-600">{getValue() ? fmtClock(getValue()) : 'Ongoing'}</span>
+                    ),
+                  },
+                  {
+                    id: 'activeDuration',
+                    header: 'Active Duration',
+                    accessorFn: (s) => Number(s.liveWorkSeconds ?? s.accumulatedWorkSeconds ?? 0),
+                    cell: ({ getValue }) => (
+                      <span className="font-mono text-slate-800">{formatHms(getValue())}</span>
+                    ),
+                  },
+                  {
+                    id: 'pausedDuration',
+                    header: 'Paused Duration',
+                    accessorFn: (s) => Number(s.livePauseSeconds ?? s.accumulatedPauseSeconds ?? 0),
+                    cell: ({ getValue }) => (
+                      <span className="font-mono text-slate-500">{formatHms(getValue())}</span>
+                    ),
+                  },
+                  {
+                    accessorKey: 'status',
+                    header: 'Status',
+                    cell: ({ row }) => <StatusBadge status={row.original.status} />,
+                  },
+                ]}
+              />
             </div>
           </>
         )}

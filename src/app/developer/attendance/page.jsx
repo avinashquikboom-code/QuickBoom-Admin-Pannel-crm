@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarCheck2,
   Clock,
@@ -26,6 +26,7 @@ import {
   fmtDate,
   inputCls,
 } from '@/components/developer/ui';
+import { DevDataTable } from '@/components/developer/DevDataTable';
 import {
   devApiGet,
   devApiPost,
@@ -247,29 +248,50 @@ export default function DeveloperAttendancePage() {
               </li>
             ))}
           </ul>
-          <div className="hidden overflow-x-auto sm:block">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="px-5 py-2.5">Date</th>
-                  <th className="px-5 py-2.5">Punch In</th>
-                  <th className="px-5 py-2.5">Punch Out</th>
-                  <th className="px-5 py-2.5">Working</th>
-                  <th className="px-5 py-2.5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {records.map((r, i) => (
-                  <tr key={r.id || i} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3 font-medium text-slate-900">{fmtDate(r.date)}</td>
-                    <td className="px-5 py-3 text-slate-600">{formatClock(r.punchIn || r.punchInTime || r.checkIn)}</td>
-                    <td className="px-5 py-3 text-slate-600">{formatClock(r.punchOut || r.punchOutTime || r.checkOut)}</td>
-                    <td className="px-5 py-3 text-slate-600">{r.workingHours ? `${Number(r.workingHours).toFixed(1)}h` : '—'}</td>
-                    <td className="px-5 py-3"><StatusBadge status={r.status || 'PRESENT'} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="hidden sm:block">
+            <DevDataTable
+              data={records}
+              pageSize={10}
+              columns={[
+                {
+                  accessorKey: 'date',
+                  header: 'Date',
+                  cell: ({ row }) => (
+                    <span className="font-medium text-slate-900">{fmtDate(row.original.date)}</span>
+                  ),
+                },
+                {
+                  id: 'punchIn',
+                  header: 'Punch In',
+                  accessorFn: (r) => r.punchIn || r.punchInTime || r.checkIn || '',
+                  cell: ({ getValue }) => (
+                    <span className="text-slate-600">{formatClock(getValue())}</span>
+                  ),
+                },
+                {
+                  id: 'punchOut',
+                  header: 'Punch Out',
+                  accessorFn: (r) => r.punchOut || r.punchOutTime || r.checkOut || '',
+                  cell: ({ getValue }) => (
+                    <span className="text-slate-600">{formatClock(getValue())}</span>
+                  ),
+                },
+                {
+                  accessorKey: 'workingHours',
+                  header: 'Working',
+                  cell: ({ row }) => (
+                    <span className="text-slate-600">
+                      {row.original.workingHours ? `${Number(row.original.workingHours).toFixed(1)}h` : '—'}
+                    </span>
+                  ),
+                },
+                {
+                  accessorKey: 'status',
+                  header: 'Status',
+                  cell: ({ row }) => <StatusBadge status={row.original.status || 'PRESENT'} />,
+                },
+              ]}
+            />
           </div>
           </>
         )}

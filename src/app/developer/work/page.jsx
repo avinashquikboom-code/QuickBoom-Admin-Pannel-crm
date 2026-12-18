@@ -26,6 +26,7 @@ import {
   priorityTone,
 } from '@/components/developer/ui';
 import { AttachmentManager } from '@/components/developer/AttachmentManager';
+import { DevDataTable } from '@/components/developer/DevDataTable';
 import { devApiGet, devApiPatch, devApiPost, extractList } from '@/lib/api/developer-client';
 
 const PAGE_SIZE = 12;
@@ -317,58 +318,115 @@ export default function UnifiedWorkManagementPage() {
 
       {/* Unified List */}
       <Card>
-        {pagedItems.length === 0 ? (
+        {filteredItems.length === 0 ? (
           <EmptyState icon={CheckSquare} title="No matching work items" text="Try adjusting filters or create a new task/issue." />
         ) : (
-          <ul className="divide-y divide-slate-100">
-            {pagedItems.map((item) => (
-              <li key={item.uid}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedItem({ kind: item.kind, raw: item.raw })}
-                  className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-left transition hover:bg-slate-50/80"
-                >
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <span
-                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                        item.kind === 'TASK' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
-                      }`}
-                    >
-                      {item.kind === 'TASK' ? <CheckSquare className="h-4 w-4" /> : <Bug className="h-4 w-4" />}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={item.kind === 'TASK' ? 'emerald' : 'amber'}>{item.kind === 'TASK' ? 'Task' : 'Issue'}</Badge>
-                        <span className="truncate text-sm font-semibold text-slate-900">{item.title}</span>
+          <>
+            <ul className="divide-y divide-slate-100 md:hidden">
+              {pagedItems.map((item) => (
+                <li key={item.uid}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedItem({ kind: item.kind, raw: item.raw })}
+                    className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-left transition hover:bg-slate-50/80"
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <span
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                          item.kind === 'TASK' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
+                        }`}
+                      >
+                        {item.kind === 'TASK' ? <CheckSquare className="h-4 w-4" /> : <Bug className="h-4 w-4" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone={item.kind === 'TASK' ? 'emerald' : 'amber'}>{item.kind === 'TASK' ? 'Task' : 'Issue'}</Badge>
+                          <span className="truncate text-sm font-semibold text-slate-900">{item.title}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {item.projectName} · {item.kind === 'TASK' ? 'Due' : 'Reported'} {fmtDate(item.date)}
+                        </p>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {item.projectName} · {item.kind === 'TASK' ? 'Due' : 'Reported'} {fmtDate(item.date)}
-                      </p>
                     </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {item.attachments.length > 0 && (
-                      <Badge tone="slate">
-                        <Paperclip className="mr-1 h-3 w-3" /> {item.attachments.length}
-                      </Badge>
-                    )}
-                    <Badge tone={priorityTone(item.priority)}>{pretty(item.priority)}</Badge>
-                    <StatusBadge status={item.status} />
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+                    <div className="flex shrink-0 items-center gap-2">
+                      {item.attachments.length > 0 && (
+                        <Badge tone="slate">
+                          <Paperclip className="mr-1 h-3 w-3" /> {item.attachments.length}
+                        </Badge>
+                      )}
+                      <Badge tone={priorityTone(item.priority)}>{pretty(item.priority)}</Badge>
+                      <StatusBadge status={item.status} />
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
 
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs text-slate-600">
-            <span>Page {page} of {totalPages}</span>
-            <div className="flex gap-2">
-              <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className={btn.ghost}>Prev</button>
-              <button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className={btn.ghost}>Next</button>
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs text-slate-600 md:hidden">
+                <span>Page {page} of {totalPages}</span>
+                <div className="flex gap-2">
+                  <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className={btn.ghost}>Prev</button>
+                  <button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className={btn.ghost}>Next</button>
+                </div>
+              </div>
+            )}
+
+            <div className="hidden md:block">
+              <DevDataTable
+                data={filteredItems}
+                pageSize={15}
+                onRowClick={(item) => setSelectedItem({ kind: item.kind, raw: item.raw })}
+                columns={[
+                  {
+                    accessorKey: 'kind',
+                    header: 'Type',
+                    cell: ({ row }) => (
+                      <Badge tone={row.original.kind === 'TASK' ? 'emerald' : 'amber'}>
+                        {row.original.kind === 'TASK' ? 'Task' : 'Issue'}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    accessorKey: 'title',
+                    header: 'Title',
+                    cell: ({ row }) => (
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-semibold text-slate-900">{row.original.title}</span>
+                        {row.original.attachments.length > 0 && (
+                          <Badge tone="slate">
+                            <Paperclip className="mr-1 h-3 w-3" /> {row.original.attachments.length}
+                          </Badge>
+                        )}
+                      </div>
+                    ),
+                  },
+                  {
+                    accessorKey: 'projectName',
+                    header: 'Project',
+                    cell: ({ row }) => <span className="text-slate-600">{row.original.projectName}</span>,
+                  },
+                  {
+                    accessorKey: 'date',
+                    header: 'Date',
+                    cell: ({ row }) => <span className="text-slate-600">{fmtDate(row.original.date)}</span>,
+                  },
+                  {
+                    accessorKey: 'priority',
+                    header: 'Priority',
+                    cell: ({ row }) => (
+                      <Badge tone={priorityTone(row.original.priority)}>{pretty(row.original.priority)}</Badge>
+                    ),
+                  },
+                  {
+                    accessorKey: 'status',
+                    header: 'Status',
+                    cell: ({ row }) => <StatusBadge status={row.original.status} />,
+                  },
+                ]}
+              />
             </div>
-          </div>
+          </>
         )}
       </Card>
 
