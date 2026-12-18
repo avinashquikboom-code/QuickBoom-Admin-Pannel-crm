@@ -48,6 +48,49 @@ function empFullName(emp) {
   return emp.fullName || [emp.firstName, emp.lastName].filter(Boolean).join(' ').trim() || emp.name || '';
 }
 
+function extractItems(raw, fallbackKeys = ['items', 'data', 'employees', 'projects', 'tasks']) {
+  if (Array.isArray(raw)) return raw.filter(Boolean);
+  if (raw && typeof raw === 'object') {
+    for (const k of fallbackKeys) {
+      if (Array.isArray(raw[k])) return raw[k].filter(Boolean);
+    }
+    if (raw.data && typeof raw.data === 'object') {
+      for (const k of fallbackKeys) {
+        if (Array.isArray(raw.data[k])) return raw.data[k].filter(Boolean);
+      }
+    }
+  }
+  return [];
+}
+
+class IssuesErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-xs text-rose-800">
+          <p className="font-semibold">Unable to render Issues &amp; Bugs</p>
+          <p className="mt-1 text-rose-600">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="mt-3 rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white hover:bg-rose-700"
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const SEVERITY_BADGE = {
   CRITICAL: 'bg-rose-100 text-rose-800 border-rose-300',
   HIGH: 'bg-orange-50 text-orange-800 border-orange-200',
@@ -171,6 +214,14 @@ function SearchableDropdown({
 }
 
 export default function ProjectIssuesPage() {
+  return (
+    <IssuesErrorBoundary>
+      <ProjectIssuesPageContent />
+    </IssuesErrorBoundary>
+  );
+}
+
+function ProjectIssuesPageContent() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
   const [issues, setIssues] = React.useState([]);
@@ -227,19 +278,18 @@ export default function ProjectIssuesPage() {
           page,
           limit: pageSize,
         }),
-        hrmProjectsApi.listProjects({ limit: 100 }),
+        hrmProjectsApi.listProjects({ limit: 100 }).catch(() => ({ items: [] })),
         hrmProjectsApi.getAvailableEmployees().catch(() => ({ items: [] })),
       ]);
-      const items = Array.isArray(issueRes) ? issueRes : issueRes?.items || [];
+      const items = extractItems(issueRes, ['items', 'data', 'issues']);
       setIssues(items);
       if (issueRes?.pagination) {
         setPagination(issueRes.pagination);
       } else {
         setPagination({ page: 1, limit: pageSize, total: items.length, totalPages: 1 });
       }
-      setProjects(projRes?.items || []);
-      const devList = Array.isArray(devRes) ? devRes : devRes?.items || devRes?.employees || [];
-      setDevelopers(devList);
+      setProjects(extractItems(projRes, ['items', 'data', 'projects']).filter((p) => p?.id != null));
+      setDevelopers(extractItems(devRes, ['items', 'employees', 'data']).filter((d) => d?.id != null));
     } catch (err) {
       setError(hrmError(err));
     } finally {
@@ -254,6 +304,16 @@ export default function ProjectIssuesPage() {
   React.useEffect(() => {
     setPage(1);
   }, [search, statusFilter, severityFilter, typeFilter, projectFilter, assigneeFilter, pageSize]);
+
+  const handleSelectionChange = React.useCallback((rows) => {
+    const next = Array.isArray(rows) ? rows : [];
+    setSelectedRows((prev) => {
+      if (prev.length === next.length && prev.every((r, i) => r?.id === next[i]?.id)) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
 
   // Load tasks when project changes in Create/Edit drawer
   React.useEffect(() => {
@@ -797,7 +857,7 @@ export default function ProjectIssuesPage() {
         isLoading={loading}
         enableRowSelection
         hideToolbar
-        onSelectionChange={setSelectedRows}
+        onSelectionChange={handleSelectionChange}
         selectionResetToken={selectionResetToken}
         emptyState={
           <div className="py-10 text-center text-xs text-slate-500">
