@@ -243,6 +243,11 @@ export const hrmProjectsApi = {
     return res.data;
   },
 
+  createIssue: async (payload) => {
+    const res = await api.post(`${BASE}/issues`, payload);
+    return res.data;
+  },
+
   updateIssue: async (issueId, payload) => {
     const res = await api.patch(`${BASE}/issues/${issueId}`, payload);
     return res.data;
@@ -250,6 +255,11 @@ export const hrmProjectsApi = {
 
   addIssueComment: async (issueId, payload) => {
     const res = await api.post(`${BASE}/issues/${issueId}/comments`, payload);
+    return res.data;
+  },
+
+  getSignedAttachmentUrl: async (key) => {
+    const res = await api.get(`${BASE}/attachments/signed-url`, { params: { key } });
     return res.data;
   },
 };

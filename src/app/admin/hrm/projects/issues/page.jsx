@@ -9,7 +9,10 @@ import {
   faComment,
   faExclamationTriangle,
   faMagnifyingGlass,
+  faPaperclip,
   faPaperPlane,
+  faPlus,
+  faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -37,6 +40,11 @@ function formatDate(v) {
     : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+function empFullName(emp) {
+  if (!emp) return '';
+  return emp.fullName || [emp.firstName, emp.lastName].filter(Boolean).join(' ').trim() || emp.name || '';
+}
+
 const SEVERITY_BADGE = {
   CRITICAL: 'bg-rose-100 text-rose-800 border-rose-300',
   HIGH: 'bg-orange-50 text-orange-800 border-orange-200',
@@ -46,17 +54,113 @@ const SEVERITY_BADGE = {
 
 const STATUS_BADGE = {
   OPEN: 'bg-rose-50 text-rose-700',
+  ASSIGNED: 'bg-indigo-50 text-indigo-700',
   IN_PROGRESS: 'bg-blue-50 text-blue-700',
+  FIXED: 'bg-emerald-50 text-emerald-700',
+  READY_FOR_TESTING: 'bg-amber-50 text-amber-700',
   RESOLVED: 'bg-emerald-50 text-emerald-700',
   CLOSED: 'bg-slate-100 text-slate-500',
   REOPENED: 'bg-amber-50 text-amber-800',
 };
+
+function SearchableDropdown({
+  value,
+  onChange,
+  options,
+  placeholder = 'Select…',
+  searchPlaceholder = 'Search…',
+  emptyText = 'No matches found',
+  disabled = false,
+  renderOption,
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [q, setQ] = React.useState('');
+  const containerRef = React.useRef(null);
+
+  React.useEffect(() => {
+    const onDocClick = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const selected = options.find((o) => String(o.value) === String(value));
+  const filtered = React.useMemo(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return options;
+    return options.filter((o) =>
+      `${o.label} ${o.sublabel || ''}`.toLowerCase().includes(term),
+    );
+  }, [options, q]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-9 w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-3 text-left text-xs text-slate-900 transition hover:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+      >
+        <span className="truncate">{selected ? selected.label : placeholder}</span>
+        <span className="ml-2 text-[10px] text-slate-400">▼</span>
+      </button>
+      {open && (
+        <div className="absolute z-50 mt-1 w-full rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+          <div className="relative mb-1.5">
+            <FontAwesomeIcon
+              icon={faMagnifyingGlass}
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-2.5 pl-7 text-xs outline-none focus:border-emerald-500 focus:bg-white"
+            />
+          </div>
+          <div className="max-h-52 overflow-y-auto">
+            {filtered.length === 0 ? (
+              <div className="px-2 py-3 text-center text-xs text-slate-400">{emptyText}</div>
+            ) : (
+              filtered.map((opt) => (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                    setQ('');
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-emerald-50 ${
+                    String(opt.value) === String(value) ? 'bg-emerald-50/80 font-semibold text-emerald-900' : 'text-slate-800'
+                  }`}
+                >
+                  {renderOption ? renderOption(opt) : (
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate">{opt.label}</div>
+                      {opt.sublabel && <div className="truncate text-[10px] text-slate-500">{opt.sublabel}</div>}
+                    </div>
+                  )}
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ProjectIssuesPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
   const [issues, setIssues] = React.useState([]);
   const [projects, setProjects] = React.useState([]);
+  const [developers, setDevelopers] = React.useState([]);
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState('ALL');
   const [severityFilter, setSeverityFilter] = React.useState('ALL');
@@ -68,12 +172,32 @@ export default function ProjectIssuesPage() {
   const [issueDetail, setIssueDetail] = React.useState(null);
   const [comment, setComment] = React.useState('');
   const [statusUpdate, setStatusUpdate] = React.useState('');
+  const [assigneeUpdate, setAssigneeUpdate] = React.useState('');
+  const [attachmentUrls, setAttachmentUrls] = React.useState({});
+
+  // Create Issue / Bug drawer
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [creating, setCreating] = React.useState(false);
+  const [uploadingAtt, setUploadingAtt] = React.useState(false);
+  const [projectTasks, setProjectTasks] = React.useState([]);
+  const [loadingTasks, setLoadingTasks] = React.useState(false);
+  const [form, setForm] = React.useState({
+    title: '',
+    description: '',
+    issueType: 'BUG',
+    projectId: '',
+    relatedTaskId: '',
+    severity: 'MEDIUM',
+    assignedToId: '',
+    notes: '',
+    attachments: [],
+  });
 
   const load = React.useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [issueRes, projRes] = await Promise.all([
+      const [issueRes, projRes, devRes] = await Promise.all([
         hrmProjectsApi.listIssues({
           search: search.trim() || undefined,
           status: statusFilter !== 'ALL' ? statusFilter : undefined,
@@ -81,9 +205,12 @@ export default function ProjectIssuesPage() {
           projectId: projectFilter !== 'ALL' ? Number(projectFilter) : undefined,
         }),
         hrmProjectsApi.listProjects({ limit: 100 }),
+        hrmProjectsApi.getAvailableEmployees().catch(() => ({ items: [] })),
       ]);
       setIssues(Array.isArray(issueRes) ? issueRes : issueRes?.items || []);
       setProjects(projRes?.items || []);
+      const devList = Array.isArray(devRes) ? devRes : devRes?.items || devRes?.employees || [];
+      setDevelopers(devList);
     } catch (err) {
       setError(hrmError(err));
     } finally {
@@ -95,28 +222,80 @@ export default function ProjectIssuesPage() {
     load();
   }, [load]);
 
+  // Load tasks when project changes in Create drawer
+  React.useEffect(() => {
+    if (!form.projectId) {
+      setProjectTasks([]);
+      return;
+    }
+    setLoadingTasks(true);
+    hrmProjectsApi
+      .listTasks({ projectId: Number(form.projectId), limit: 100 })
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res?.items || [];
+        setProjectTasks(list);
+      })
+      .catch(() => setProjectTasks([]))
+      .finally(() => setLoadingTasks(false));
+  }, [form.projectId]);
+
+  const resolveAttachmentUrls = async (atts) => {
+    if (!Array.isArray(atts) || atts.length === 0) return;
+    const next = {};
+    await Promise.all(
+      atts.map(async (a) => {
+        const k = a?.key || a?.url || a?.storageKey;
+        if (!k) return;
+        if (k.startsWith('http://') || k.startsWith('https://')) {
+          next[k] = k;
+          return;
+        }
+        try {
+          const res = await hrmProjectsApi.getSignedAttachmentUrl(k);
+          const url = res?.url || res?.data?.url;
+          if (url) next[k] = url;
+        } catch {
+          // ignore
+        }
+      }),
+    );
+    setAttachmentUrls((prev) => ({ ...prev, ...next }));
+  };
+
   const openIssueDetail = async (issue) => {
     setSelectedIssue(issue);
     setStatusUpdate(issue.status || '');
+    setAssigneeUpdate(issue.assignedToId ? String(issue.assignedToId) : '');
     setComment('');
     setDetailOpen(true);
     try {
       const detail = await hrmProjectsApi.getIssue(issue.id);
       setIssueDetail(detail);
+      setStatusUpdate(detail.status || '');
+      setAssigneeUpdate(detail.assignedToId ? String(detail.assignedToId) : '');
+      resolveAttachmentUrls(detail.attachmentsJson);
     } catch (err) {
       toast({ title: 'Failed to load issue', description: hrmError(err), variant: 'destructive' });
     }
   };
 
-  const handleStatusUpdate = async () => {
-    if (!selectedIssue || !statusUpdate || statusUpdate === selectedIssue.status) return;
+  const handleDetailSave = async () => {
+    if (!selectedIssue) return;
+    const payload = {};
+    if (statusUpdate && statusUpdate !== issueDetail?.status) payload.status = statusUpdate;
+    const nextAssignee = assigneeUpdate ? Number(assigneeUpdate) : null;
+    if (nextAssignee !== (issueDetail?.assignedToId ?? null)) {
+      payload.assignedToId = nextAssignee;
+    }
+    if (Object.keys(payload).length === 0) return;
+
     try {
-      await hrmProjectsApi.updateIssue(selectedIssue.id, { status: statusUpdate });
-      toast({ title: `Issue status updated to ${statusUpdate}` });
+      await hrmProjectsApi.updateIssue(selectedIssue.id, payload);
+      toast({ title: 'Issue updated successfully' });
       await load();
       const detail = await hrmProjectsApi.getIssue(selectedIssue.id);
       setIssueDetail(detail);
-      setSelectedIssue({ ...selectedIssue, status: statusUpdate });
+      setSelectedIssue(detail);
     } catch (err) {
       toast({ title: 'Update failed', description: hrmError(err), variant: 'destructive' });
     }
@@ -125,7 +304,7 @@ export default function ProjectIssuesPage() {
   const handleAddComment = async () => {
     if (!selectedIssue || !comment.trim()) return;
     try {
-      await hrmProjectsApi.addIssueComment(selectedIssue.id, { content: comment.trim() });
+      await hrmProjectsApi.addIssueComment(selectedIssue.id, { comment: comment.trim() });
       toast({ title: 'Comment added' });
       setComment('');
       const detail = await hrmProjectsApi.getIssue(selectedIssue.id);
@@ -135,16 +314,139 @@ export default function ProjectIssuesPage() {
     }
   };
 
-  const openCount = issues.filter((i) => i.status === 'OPEN' || i.status === 'REOPENED').length;
+  const handleAttachmentUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    setUploadingAtt(true);
+    try {
+      const uploaded = [];
+      for (const file of files) {
+        const res = await hrmProjectsApi.uploadAttachment(file);
+        const data = res?.data || res;
+        uploaded.push({
+          key: data.key || data.url,
+          url: data.url || data.key,
+          fileName: data.fileName || file.name,
+          mimeType: data.mimeType || file.type,
+          fileSize: data.fileSize || file.size,
+        });
+      }
+      setForm((prev) => ({ ...prev, attachments: [...prev.attachments, ...uploaded] }));
+      toast({ title: `${uploaded.length} file(s) attached` });
+    } catch (err) {
+      toast({ title: 'Attachment upload failed', description: hrmError(err), variant: 'destructive' });
+    } finally {
+      setUploadingAtt(false);
+    }
+  };
+
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.description.trim() || !form.projectId) {
+      toast({
+        title: 'Required fields missing',
+        description: 'Please enter Issue Title, Description, and select a Project.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    setCreating(true);
+    try {
+      await hrmProjectsApi.createIssue({
+        projectId: Number(form.projectId),
+        relatedTaskId: form.relatedTaskId ? Number(form.relatedTaskId) : undefined,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        issueType: form.issueType,
+        severity: form.severity,
+        priority: form.severity,
+        assignedToId: form.assignedToId ? Number(form.assignedToId) : undefined,
+        notes: form.notes.trim() || undefined,
+        attachmentsJson: form.attachments.length > 0 ? form.attachments : undefined,
+      });
+      toast({ title: 'Issue created and synchronized with Developer Portal & App' });
+      setCreateOpen(false);
+      setForm({
+        title: '',
+        description: '',
+        issueType: 'BUG',
+        projectId: '',
+        relatedTaskId: '',
+        severity: 'MEDIUM',
+        assignedToId: '',
+        notes: '',
+        attachments: [],
+      });
+      await load();
+    } catch (err) {
+      toast({ title: 'Failed to create issue', description: hrmError(err), variant: 'destructive' });
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const projectOptions = React.useMemo(
+    () =>
+      projects.map((p) => ({
+        value: String(p.id),
+        label: p.name,
+        sublabel: p.code || '',
+      })),
+    [projects],
+  );
+
+  const taskOptions = React.useMemo(
+    () => [
+      { value: '', label: 'None (Project-level issue)', sublabel: '' },
+      ...projectTasks.map((t) => ({
+        value: String(t.id),
+        label: `#${t.id} · ${t.title}`,
+        sublabel: `${t.status || 'TODO'} · ${t.priority || 'MEDIUM'}`,
+      })),
+    ],
+    [projectTasks],
+  );
+
+  const developerOptions = React.useMemo(
+    () => [
+      { value: '', label: 'Unassigned', sublabel: 'Assign later', name: 'Unassigned' },
+      ...developers.map((d) => {
+        const name = empFullName(d) || d.email || `Emp #${d.id}`;
+        const desig = d.designation?.name || d.designation || 'Developer';
+        const dept = d.department?.name || d.department || 'Development';
+        return {
+          value: String(d.id),
+          label: name,
+          sublabel: `${desig} · ${dept}`,
+          avatar: d.profileImage || d.avatarUrl || null,
+          name,
+        };
+      }),
+    ],
+    [developers],
+  );
+
+  const openCount = issues.filter((i) => ['OPEN', 'ASSIGNED', 'REOPENED'].includes(i.status)).length;
   const inProgressCount = issues.filter((i) => i.status === 'IN_PROGRESS').length;
-  const resolvedCount = issues.filter((i) => i.status === 'RESOLVED').length;
-  const criticalCount = issues.filter((i) => i.severity === 'CRITICAL' && i.status !== 'CLOSED' && i.status !== 'RESOLVED').length;
+  const resolvedCount = issues.filter((i) => ['FIXED', 'RESOLVED', 'CLOSED'].includes(i.status)).length;
+  const criticalCount = issues.filter((i) => i.severity === 'CRITICAL' && !['CLOSED', 'FIXED', 'RESOLVED'].includes(i.status)).length;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Issues & Bugs"
         description="Track, manage, and resolve project issues and bugs with severity levels and status workflows."
+        actions={
+          <Button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="bg-emerald-600 text-white hover:bg-emerald-700"
+          >
+            <FontAwesomeIcon icon={faPlus} className="mr-2 h-3.5 w-3.5" />
+            Create Issue / Bug
+          </Button>
+        }
       />
 
       <HrmNotice error={error} onRetry={load} />
@@ -158,96 +460,100 @@ export default function ProjectIssuesPage() {
           { label: 'Critical Active', value: criticalCount, icon: faExclamationTriangle, color: 'text-rose-700' },
         ].map((s) => (
           <div key={s.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center gap-2">
-              <FontAwesomeIcon icon={s.icon} className={`h-3.5 w-3.5 ${s.color}`} />
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{s.label}</span>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{s.label}</span>
+              <FontAwesomeIcon icon={s.icon} className={`h-4 w-4 ${s.color}`} />
             </div>
-            <div className={`mt-1 text-xl font-bold ${s.color}`}>{s.value}</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900">{s.value}</div>
           </div>
         ))}
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[200px]">
-          <FontAwesomeIcon icon={faMagnifyingGlass} className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+          <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search issue title, description..."
-            className="h-9 pl-8 text-xs"
+            placeholder="Search issues..."
+            className="h-9 pl-9 text-xs"
           />
         </div>
         <Select value={projectFilter} onValueChange={setProjectFilter}>
-          <SelectTrigger className="h-9 w-48 text-xs"><SelectValue placeholder="All Projects" /></SelectTrigger>
+          <SelectTrigger className="h-9 w-44 text-xs"><SelectValue placeholder="All Projects" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Projects</SelectItem>
             {projects.map((p) => (
-              <SelectItem key={p.id} value={String(p.id)}>{p.name} ({p.code})</SelectItem>
+              <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={severityFilter} onValueChange={setSeverityFilter}>
+          <SelectTrigger className="h-9 w-36 text-xs"><SelectValue placeholder="All Severities" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All Severities</SelectItem>
+            {['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((s) => (
+              <SelectItem key={s} value={s}>{s}</SelectItem>
             ))}
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-9 w-36 text-xs"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-9 w-40 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="ALL">All Status</SelectItem>
-            <SelectItem value="OPEN">Open</SelectItem>
-            <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
-            <SelectItem value="RESOLVED">Resolved</SelectItem>
-            <SelectItem value="CLOSED">Closed</SelectItem>
-            <SelectItem value="REOPENED">Reopened</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={severityFilter} onValueChange={setSeverityFilter}>
-          <SelectTrigger className="h-9 w-36 text-xs"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ALL">All Severity</SelectItem>
-            <SelectItem value="CRITICAL">Critical</SelectItem>
-            <SelectItem value="HIGH">High</SelectItem>
-            <SelectItem value="MEDIUM">Medium</SelectItem>
-            <SelectItem value="LOW">Low</SelectItem>
+            <SelectItem value="ALL">All Statuses</SelectItem>
+            {['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'FIXED', 'READY_FOR_TESTING', 'REOPENED', 'CLOSED'].map((s) => (
+              <SelectItem key={s} value={s}>{s.replace(/_/g, ' ')}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
 
-      {/* Issues Table */}
+      {/* Table */}
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50/80">
-            <tr>
-              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Issue</th>
-              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Project</th>
-              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Severity</th>
-              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</th>
-              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Reporter</th>
-              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Assigned To</th>
-              <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Created</th>
-              <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Action</th>
+          <thead>
+            <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <th className="px-4 py-3">Issue</th>
+              <th className="px-4 py-3">Project / Task</th>
+              <th className="px-4 py-3">Severity</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Reporter</th>
+              <th className="px-4 py-3">Assigned To</th>
+              <th className="px-4 py-3">Created</th>
+              <th className="px-4 py-3 text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">Loading issues...</td></tr>
+              <tr>
+                <td colSpan={8} className="px-4 py-12 text-center text-slate-500">Loading issues...</td>
+              </tr>
             ) : issues.length === 0 ? (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-500">No issues found matching your filters.</td></tr>
+              <tr>
+                <td colSpan={8} className="px-4 py-12 text-center text-slate-500">No issues match your filters.</td>
+              </tr>
             ) : (
               issues.map((issue) => (
-                <tr key={issue.id} className="hover:bg-slate-50/70 transition-colors cursor-pointer" onClick={() => openIssueDetail(issue)}>
+                <tr key={issue.id} className="hover:bg-slate-50/60 cursor-pointer" onClick={() => openIssueDetail(issue)}>
                   <td className="px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <FontAwesomeIcon icon={faBug} className="h-3.5 w-3.5 text-slate-400" />
+                    <div className="flex items-start gap-2">
+                      <FontAwesomeIcon icon={faBug} className="h-3.5 w-3.5 text-rose-500 mt-0.5 shrink-0" />
                       <div>
-                        <div className="font-semibold text-slate-900">{issue.title}</div>
-                        {issue.description && (
-                          <div className="text-[11px] text-slate-500 truncate max-w-xs">{issue.description}</div>
-                        )}
+                        <div className="font-semibold text-slate-900">#{issue.id} · {issue.title}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {(issue.issueType || 'BUG').replace(/_/g, ' ')} · {(issue._count?.comments || 0)} comments
+                        </div>
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
-                      {issue.project?.code || issue.projectCode || '—'}
-                    </span>
+                    <div className="font-medium text-slate-700">{issue.project?.name || '—'}</div>
+                    {issue.relatedTask && (
+                      <div className="text-[10px] text-emerald-700">
+                        Task #{issue.relatedTask.id}: {issue.relatedTask.title}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${SEVERITY_BADGE[issue.severity] || SEVERITY_BADGE.LOW}`}>
@@ -256,14 +562,14 @@ export default function ProjectIssuesPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[issue.status] || STATUS_BADGE.OPEN}`}>
-                      {issue.status?.replace('_', ' ') || 'OPEN'}
+                      {issue.status?.replace(/_/g, ' ') || 'OPEN'}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-slate-700">
-                    {issue.reporter?.fullName || issue.reporterName || '—'}
+                    {issue.reportedByName || issue.reporter?.fullName || '—'}
                   </td>
                   <td className="px-4 py-3 text-slate-700">
-                    {issue.assignee?.fullName || issue.assigneeName || 'Unassigned'}
+                    {empFullName(issue.assignedTo) || empFullName(issue.assignee) || 'Unassigned'}
                   </td>
                   <td className="px-4 py-3 text-slate-500">{formatDate(issue.createdAt)}</td>
                   <td className="px-4 py-3 text-right">
@@ -286,14 +592,175 @@ export default function ProjectIssuesPage() {
         </table>
       </div>
 
+      {/* Create Issue / Bug Right-Side Drawer */}
+      <FormDrawer
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        title="Create Issue / Bug"
+        description="Report an issue or bug and assign it to an active Development Department developer."
+        onSubmit={handleCreateSubmit}
+        submitLabel={creating ? 'Creating…' : 'Create & Assign Issue'}
+        loading={creating}
+      >
+        <div className="space-y-4">
+          <DrawerFormField label="Issue Title *">
+            <Input
+              required
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="e.g., Login button unresponsive on mobile"
+              className="h-9 text-xs"
+            />
+          </DrawerFormField>
+
+          <DrawerFormField label="Description *">
+            <Textarea
+              required
+              rows={3}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Describe the issue, expected vs actual behavior..."
+              className="text-xs"
+            />
+          </DrawerFormField>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <DrawerFormField label="Issue Type">
+              <Select value={form.issueType} onValueChange={(v) => setForm({ ...form, issueType: v })}>
+                <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="BUG">Bug</SelectItem>
+                  <SelectItem value="TECHNICAL_ISSUE">Technical Issue</SelectItem>
+                  <SelectItem value="FEATURE_REQUEST">Feature Request</SelectItem>
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
+
+            <DrawerFormField label="Severity">
+              <Select value={form.severity} onValueChange={(v) => setForm({ ...form, severity: v })}>
+                <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="LOW">Low</SelectItem>
+                  <SelectItem value="MEDIUM">Medium</SelectItem>
+                  <SelectItem value="HIGH">High</SelectItem>
+                  <SelectItem value="CRITICAL">Critical</SelectItem>
+                </SelectContent>
+              </Select>
+            </DrawerFormField>
+          </div>
+
+          <DrawerFormField label="Project *">
+            <SearchableDropdown
+              value={form.projectId}
+              onChange={(v) => setForm({ ...form, projectId: v, relatedTaskId: '' })}
+              options={projectOptions}
+              placeholder="Search and select project..."
+              searchPlaceholder="Search project name or code..."
+            />
+          </DrawerFormField>
+
+          <DrawerFormField label="Related Task (Optional)">
+            <SearchableDropdown
+              value={form.relatedTaskId}
+              onChange={(v) => setForm({ ...form, relatedTaskId: v })}
+              options={taskOptions}
+              disabled={!form.projectId || loadingTasks}
+              placeholder={
+                !form.projectId
+                  ? 'Select a project first...'
+                  : loadingTasks
+                    ? 'Loading project tasks...'
+                    : 'Link to an existing task...'
+              }
+              searchPlaceholder="Search task title or #ID..."
+            />
+          </DrawerFormField>
+
+          <DrawerFormField label="Assign Developer (Development Dept)">
+            <SearchableDropdown
+              value={form.assignedToId}
+              onChange={(v) => setForm({ ...form, assignedToId: v })}
+              options={developerOptions}
+              placeholder="Search active developer..."
+              searchPlaceholder="Search developer name..."
+              renderOption={(opt) => (
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[10px] font-bold text-emerald-800">
+                    {opt.avatar ? (
+                      <img src={opt.avatar} alt={opt.name} className="h-7 w-7 rounded-full object-cover" />
+                    ) : (
+                      (opt.name || 'U').slice(0, 2).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{opt.label}</div>
+                    {opt.sublabel && <div className="truncate text-[10px] text-slate-500">{opt.sublabel}</div>}
+                  </div>
+                </div>
+              )}
+            />
+          </DrawerFormField>
+
+          <DrawerFormField label="Attachments (Screenshots, Docs, Logs)">
+            <div className="space-y-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                <FontAwesomeIcon icon={faPaperclip} className="h-3.5 w-3.5 text-slate-500" />
+                {uploadingAtt ? 'Uploading…' : 'Upload Attachment'}
+                <input
+                  type="file"
+                  multiple
+                  disabled={uploadingAtt}
+                  onChange={handleAttachmentUpload}
+                  className="hidden"
+                />
+              </label>
+              {form.attachments.length > 0 && (
+                <div className="space-y-1.5">
+                  {form.attachments.map((att, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="truncate text-slate-700">{att.fileName}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            attachments: prev.attachments.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="ml-2 text-slate-400 hover:text-rose-600"
+                      >
+                        <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </DrawerFormField>
+
+          <DrawerFormField label="Additional Notes (Optional)">
+            <Textarea
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder="Any extra context or environment notes..."
+              className="text-xs"
+            />
+          </DrawerFormField>
+        </div>
+      </FormDrawer>
+
       {/* Issue Detail Drawer */}
       <FormDrawer
         open={detailOpen}
         onOpenChange={setDetailOpen}
         title={selectedIssue?.title || 'Issue Detail'}
         description={`${selectedIssue?.project?.name || ''} · ${selectedIssue?.severity || ''} severity`}
-        onSubmit={(e) => { e.preventDefault(); handleStatusUpdate(); }}
-        submitLabel="Update Status"
+        onSubmit={(e) => { e.preventDefault(); handleDetailSave(); }}
+        submitLabel="Save Changes"
       >
         {issueDetail ? (
           <div className="space-y-5">
@@ -302,7 +769,7 @@ export default function ProjectIssuesPage() {
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</span>
                 <div className={`mt-0.5 inline-flex rounded-md px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[issueDetail.status] || ''}`}>
-                  {issueDetail.status?.replace('_', ' ')}
+                  {issueDetail.status?.replace(/_/g, ' ')}
                 </div>
               </div>
               <div>
@@ -313,12 +780,24 @@ export default function ProjectIssuesPage() {
               </div>
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Reporter</span>
-                <div className="mt-0.5 font-medium text-slate-900">{issueDetail.reporter?.fullName || '—'}</div>
+                <div className="mt-0.5 font-medium text-slate-900">
+                  {issueDetail.reportedByName || issueDetail.reporter?.fullName || '—'}
+                </div>
               </div>
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Assigned To</span>
-                <div className="mt-0.5 font-medium text-slate-900">{issueDetail.assignee?.fullName || 'Unassigned'}</div>
+                <div className="mt-0.5 font-medium text-slate-900">
+                  {empFullName(issueDetail.assignedTo) || empFullName(issueDetail.assignee) || 'Unassigned'}
+                </div>
               </div>
+              {issueDetail.relatedTask && (
+                <div className="col-span-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Linked Task</span>
+                  <div className="mt-0.5 font-medium text-emerald-700">
+                    #{issueDetail.relatedTask.id} · {issueDetail.relatedTask.title} ({issueDetail.relatedTask.status})
+                  </div>
+                </div>
+              )}
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Created</span>
                 <div className="mt-0.5 text-slate-700">{formatDate(issueDetail.createdAt)}</div>
@@ -337,13 +816,51 @@ export default function ProjectIssuesPage() {
               </div>
             )}
 
+            {/* Attachments */}
+            {Array.isArray(issueDetail.attachmentsJson) && issueDetail.attachmentsJson.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white p-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  Attachments ({issueDetail.attachmentsJson.length})
+                </div>
+                <div className="space-y-1.5">
+                  {issueDetail.attachmentsJson.map((att, idx) => {
+                    const k = att?.key || att?.url || att?.storageKey;
+                    const signed = attachmentUrls[k];
+                    return (
+                      <div key={idx} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1.5 text-xs">
+                        <span className="truncate text-slate-700">{att?.fileName || `Attachment ${idx + 1}`}</span>
+                        {signed ? (
+                          <a href={signed} target="_blank" rel="noreferrer" className="ml-2 font-semibold text-emerald-700 hover:underline">
+                            Open
+                          </a>
+                        ) : (
+                          <span className="ml-2 text-[10px] text-slate-400">Loading…</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Reassign Developer */}
+            <DrawerFormField label="Assign / Reassign Developer">
+              <SearchableDropdown
+                value={assigneeUpdate}
+                onChange={setAssigneeUpdate}
+                options={developerOptions}
+                placeholder="Select developer..."
+                searchPlaceholder="Search developer..."
+              />
+            </DrawerFormField>
+
             {/* Status Update */}
             <DrawerFormField label="Change Status">
               <Select value={statusUpdate} onValueChange={setStatusUpdate}>
                 <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED', 'REOPENED'].map((s) => (
-                    <SelectItem key={s} value={s}>{s.replace('_', ' ')}</SelectItem>
+                  {['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'FIXED', 'READY_FOR_TESTING', 'REOPENED', 'CLOSED'].map((s) => (
+                    <SelectItem key={s} value={s}>{s.replace(/_/g, ' ')}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -367,7 +884,7 @@ export default function ProjectIssuesPage() {
                         <span className="font-semibold text-slate-900">{c.author?.fullName || c.authorName || 'Unknown'}</span>
                         <span className="text-[10px] text-slate-500">{formatDate(c.createdAt)}</span>
                       </div>
-                      <div className="text-slate-700 whitespace-pre-wrap">{c.content}</div>
+                      <div className="text-slate-700 whitespace-pre-wrap">{c.comment || c.content}</div>
                     </div>
                   ))
                 )}
