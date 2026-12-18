@@ -587,8 +587,8 @@ function ProjectIssuesPageContent() {
         id: 'issue',
         accessorFn: (row) => `#${row.id} ${row.title}`,
         header: 'Issue ID / Title',
-        cell: ({ row }) => {
-          const issue = row.original;
+        cell: (issue) => {
+          if (!issue) return null;
           return (
             <div
               className="flex cursor-pointer items-start gap-2 min-w-[200px]"
@@ -613,9 +613,9 @@ function ProjectIssuesPageContent() {
       {
         accessorKey: 'issueType',
         header: 'Issue Type',
-        cell: ({ row }) => (
+        cell: (issue) => (
           <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 whitespace-nowrap">
-            {(row.original.issueType || 'BUG').replace(/_/g, ' ')}
+            {(issue?.issueType || 'BUG').replace(/_/g, ' ')}
           </span>
         ),
       },
@@ -623,9 +623,9 @@ function ProjectIssuesPageContent() {
         id: 'project',
         accessorFn: (row) => row.project?.name || '',
         header: 'Project',
-        cell: ({ row }) => (
+        cell: (issue) => (
           <span className="font-medium text-slate-700 whitespace-nowrap">
-            {row.original.project?.name || '—'}
+            {issue?.project?.name || '—'}
           </span>
         ),
       },
@@ -633,10 +633,10 @@ function ProjectIssuesPageContent() {
         id: 'relatedTask',
         accessorFn: (row) => (row.relatedTask ? `#${row.relatedTask.id} ${row.relatedTask.title}` : ''),
         header: 'Related Task',
-        cell: ({ row }) =>
-          row.original.relatedTask ? (
+        cell: (issue) =>
+          issue?.relatedTask ? (
             <span className="inline-flex max-w-[180px] truncate rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
-              #{row.original.relatedTask.id} · {row.original.relatedTask.title}
+              #{issue.relatedTask.id} · {issue.relatedTask.title}
             </span>
           ) : (
             <span className="text-slate-400">—</span>
@@ -645,26 +645,26 @@ function ProjectIssuesPageContent() {
       {
         accessorKey: 'severity',
         header: 'Severity',
-        cell: ({ row }) => (
+        cell: (issue) => (
           <span
             className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
-              SEVERITY_BADGE[row.original.severity] || SEVERITY_BADGE.LOW
+              SEVERITY_BADGE[issue?.severity] || SEVERITY_BADGE.LOW
             }`}
           >
-            {row.original.severity || 'LOW'}
+            {issue?.severity || 'LOW'}
           </span>
         ),
       },
       {
         accessorKey: 'status',
         header: 'Status',
-        cell: ({ row }) => (
+        cell: (issue) => (
           <span
             className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
-              STATUS_BADGE[row.original.status] || STATUS_BADGE.OPEN
+              STATUS_BADGE[issue?.status] || STATUS_BADGE.OPEN
             }`}
           >
-            {row.original.status?.replace(/_/g, ' ') || 'OPEN'}
+            {issue?.status?.replace(/_/g, ' ') || 'OPEN'}
           </span>
         ),
       },
@@ -672,9 +672,9 @@ function ProjectIssuesPageContent() {
         id: 'reporter',
         accessorFn: (row) => row.reportedByName || row.reporter?.fullName || '',
         header: 'Reporter',
-        cell: ({ row }) => (
+        cell: (issue) => (
           <span className="text-slate-700 whitespace-nowrap">
-            {row.original.reportedByName || row.original.reporter?.fullName || '—'}
+            {issue?.reportedByName || issue?.reporter?.fullName || '—'}
           </span>
         ),
       },
@@ -682,31 +682,31 @@ function ProjectIssuesPageContent() {
         id: 'assignedTo',
         accessorFn: (row) => empFullName(row.assignedTo) || empFullName(row.assignee) || 'Unassigned',
         header: 'Assigned Developer',
-        cell: ({ row }) => (
+        cell: (issue) => (
           <span className="text-slate-700 whitespace-nowrap">
-            {empFullName(row.original.assignedTo) || empFullName(row.original.assignee) || 'Unassigned'}
+            {empFullName(issue?.assignedTo) || empFullName(issue?.assignee) || 'Unassigned'}
           </span>
         ),
       },
       {
         accessorKey: 'createdAt',
         header: 'Created Date',
-        cell: ({ row }) => (
-          <span className="text-slate-500 whitespace-nowrap">{formatDate(row.original.createdAt)}</span>
+        cell: (issue) => (
+          <span className="text-slate-500 whitespace-nowrap">{formatDate(issue?.createdAt)}</span>
         ),
       },
       {
         id: 'actions',
         header: 'Actions',
         enableSorting: false,
-        cell: ({ row }) => (
+        cell: (issue) => (
           <div className="flex items-center justify-end gap-1.5">
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="h-7 px-2 text-[11px]"
-              onClick={() => openIssueDetail(row.original)}
+              onClick={() => openIssueDetail(issue)}
             >
               <FontAwesomeIcon icon={faEye} className="mr-1 h-3 w-3" />
               View
@@ -716,7 +716,7 @@ function ProjectIssuesPageContent() {
               variant="outline"
               size="sm"
               className="h-7 border-emerald-200 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50"
-              onClick={() => openEditDrawer(row.original)}
+              onClick={() => openEditDrawer(issue)}
             >
               <FontAwesomeIcon icon={faPenToSquare} className="mr-1 h-3 w-3" />
               Edit
