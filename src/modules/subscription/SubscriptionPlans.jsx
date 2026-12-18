@@ -93,6 +93,7 @@ export function SubscriptionPlans() {
   const [search, setSearch] = React.useState('');
   const [query, setQuery] = React.useState('');
   const [status, setStatus] = React.useState('all');
+  const [visibility, setVisibility] = React.useState('all');
   const [sort, setSort] = React.useState('name');
   const [viewMode, setViewMode] = React.useState('grid'); // 'grid' | 'table'
   const [page, setPage] = React.useState(1);
@@ -132,6 +133,7 @@ export function SubscriptionPlans() {
           management: true,
           search: query,
           status,
+          visibility,
           sort,
           page,
           limit,
@@ -163,7 +165,7 @@ export function SubscriptionPlans() {
     return () => {
       active = false;
     };
-  }, [query, status, sort, page, limit, revision]);
+  }, [query, status, visibility, sort, page, limit, revision]);
 
   const refresh = () => setRevision((n) => n + 1);
 
@@ -178,8 +180,18 @@ export function SubscriptionPlans() {
             ...plan,
             features: featuresOf(plan).join('\n'),
             isActive: plan.isActive !== false,
+            showOnCustomerApp: plan.showOnCustomerApp !== false,
+            showOnWebsite: plan.showOnWebsite !== false,
+            isDefaultCustomerApp: Boolean(plan.isDefaultCustomerApp),
+            isDefaultWebsite: Boolean(plan.isDefaultWebsite),
           }
-        : { ...initialForm }
+        : {
+            ...initialForm,
+            showOnCustomerApp: true,
+            showOnWebsite: true,
+            isDefaultCustomerApp: false,
+            isDefaultWebsite: false,
+          }
     );
   };
 
@@ -233,6 +245,11 @@ export function SubscriptionPlans() {
         .split('\n')
         .map((x) => x.trim())
         .filter(Boolean),
+      isActive: form.isActive !== false,
+      showOnCustomerApp: form.showOnCustomerApp !== false,
+      showOnWebsite: form.showOnWebsite !== false,
+      isDefaultCustomerApp: Boolean(form.isDefaultCustomerApp),
+      isDefaultWebsite: Boolean(form.isDefaultWebsite),
     };
 
     setBusy(true);
@@ -279,6 +296,19 @@ export function SubscriptionPlans() {
     try {
       await api.patch(`/admin/plans/${plan.id}/status`, { isActive: !plan.isActive });
       toast.success(`Plan ${plan.isActive ? 'deactivated' : 'activated'} successfully`);
+      refresh();
+    } catch (err) {
+      toast.error(billingError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateVisibility = async (plan, patch) => {
+    setBusy(true);
+    try {
+      await api.patch(`/admin/plans/${plan.id}/visibility`, patch);
+      toast.success(`Updated visibility settings for ${plan.name}`);
       refresh();
     } catch (err) {
       toast.error(billingError(err));
@@ -537,8 +567,23 @@ export function SubscriptionPlans() {
             })}
           </div>
 
-          {/* View Mode Toggle */}
-          <div className="hidden sm:flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+          {/* Visibility Filter + View Mode Toggle */}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={visibility}
+              onChange={(e) => {
+                setVisibility(e.target.value);
+                setPage(1);
+              }}
+              className="h-8 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              aria-label="Filter by visibility"
+            >
+              <option value="all">All Visibility</option>
+              <option value="app_visible">App Visible</option>
+              <option value="website_visible">Website Visible</option>
+              <option value="default">Default Plans</option>
+            </select>
+            <div className="hidden sm:flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
             <button
               type="button"
               onClick={() => setViewMode('grid')}
@@ -565,6 +610,7 @@ export function SubscriptionPlans() {
               <FontAwesomeIcon icon={faList} className="text-xs" />
               <span>Table</span>
             </button>
+            </div>
           </div>
         </div>
 
@@ -832,6 +878,67 @@ export function SubscriptionPlans() {
                     </div>
                   </div>
 
+                  {!isArchived && (
+                    <div className="mb-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between font-bold text-slate-600 uppercase tracking-wider text-[10px]">
+                        <span>Visibility &amp; Default</span>
+                        <span className={isActive ? 'text-emerald-700' : 'text-amber-700'}>
+                          {isActive ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={plan.showOnCustomerApp !== false}
+                            onChange={(e) =>
+                              updateVisibility(plan, { showOnCustomerApp: e.target.checked })
+                            }
+                            className="h-3.5 w-3.5 rounded accent-emerald-600"
+                          />
+                          <span>Customer App</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={plan.showOnWebsite !== false}
+                            onChange={(e) =>
+                              updateVisibility(plan, { showOnWebsite: e.target.checked })
+                            }
+                            className="h-3.5 w-3.5 rounded accent-emerald-600"
+                          />
+                          <span>Website</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                          <input
+                            type="checkbox"
+                            disabled={busy || !isActive || plan.showOnCustomerApp === false}
+                            checked={Boolean(plan.isDefaultCustomerApp)}
+                            onChange={(e) =>
+                              updateVisibility(plan, { isDefaultCustomerApp: e.target.checked })
+                            }
+                            className="h-3.5 w-3.5 rounded accent-emerald-600"
+                          />
+                          <span>Default (App)</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                          <input
+                            type="checkbox"
+                            disabled={busy || !isActive || plan.showOnWebsite === false}
+                            checked={Boolean(plan.isDefaultWebsite)}
+                            onChange={(e) =>
+                              updateVisibility(plan, { isDefaultWebsite: e.target.checked })
+                            }
+                            className="h-3.5 w-3.5 rounded accent-emerald-600"
+                          />
+                          <span>Default (Web)</span>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-2">
                     <Button
                       size="sm"
@@ -914,6 +1021,7 @@ export function SubscriptionPlans() {
                   <th className="py-3 px-4">Yearly</th>
                   <th className="py-3 px-4">Quotas (Seats / Leads)</th>
                   <th className="py-3 px-4 text-center">Subscribers</th>
+                  <th className="py-3 px-4">Visibility &amp; Default</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -967,6 +1075,44 @@ export function SubscriptionPlans() {
                       </td>
                       <td className="py-3 px-4 text-center font-bold text-slate-800">
                         {plan.subscriberCount ?? 0}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-col gap-1 text-[11px]">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              disabled={busy || isArchived}
+                              checked={plan.showOnCustomerApp !== false}
+                              onChange={(e) =>
+                                updateVisibility(plan, { showOnCustomerApp: e.target.checked })
+                              }
+                              className="h-3.5 w-3.5 rounded accent-emerald-600"
+                            />
+                            <span>App</span>
+                            {plan.isDefaultCustomerApp && (
+                              <span className="rounded bg-emerald-100 px-1 text-[9px] font-bold text-emerald-800">
+                                DEFAULT
+                              </span>
+                            )}
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              disabled={busy || isArchived}
+                              checked={plan.showOnWebsite !== false}
+                              onChange={(e) =>
+                                updateVisibility(plan, { showOnWebsite: e.target.checked })
+                              }
+                              className="h-3.5 w-3.5 rounded accent-emerald-600"
+                            />
+                            <span>Web</span>
+                            {plan.isDefaultWebsite && (
+                              <span className="rounded bg-sky-100 px-1 text-[9px] font-bold text-sky-800">
+                                DEFAULT
+                              </span>
+                            )}
+                          </label>
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <span
@@ -1261,7 +1407,63 @@ export function SubscriptionPlans() {
               </div>
             </section>
 
-            {/* Section 4: Included Features */}
+            {/* Section 4: Platform Visibility & Default Plan */}
+            <section className="space-y-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 border-b border-emerald-100 pb-1">
+                Visibility &amp; Default Plan
+              </h4>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.showOnCustomerApp !== false}
+                    onChange={(e) => updateField('showOnCustomerApp', e.target.checked)}
+                    className="h-4 w-4 rounded accent-emerald-600"
+                  />
+                  <span className="font-medium text-slate-800">Show on Customer App</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.showOnWebsite !== false}
+                    onChange={(e) => updateField('showOnWebsite', e.target.checked)}
+                    className="h-4 w-4 rounded accent-emerald-600"
+                  />
+                  <span className="font-medium text-slate-800">Show on Website</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={form.isActive === false || form.showOnCustomerApp === false}
+                    checked={Boolean(form.isDefaultCustomerApp)}
+                    onChange={(e) => updateField('isDefaultCustomerApp', e.target.checked)}
+                    className="h-4 w-4 rounded accent-emerald-600"
+                  />
+                  <span className="font-medium text-slate-800">Set as Default (Customer App)</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={form.isActive === false || form.showOnWebsite === false}
+                    checked={Boolean(form.isDefaultWebsite)}
+                    onChange={(e) => updateField('isDefaultWebsite', e.target.checked)}
+                    className="h-4 w-4 rounded accent-emerald-600"
+                  />
+                  <span className="font-medium text-slate-800">Set as Default (Website)</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={form.isActive !== false}
+                    onChange={(e) => updateField('isActive', e.target.checked)}
+                    className="h-4 w-4 rounded accent-emerald-600"
+                  />
+                  <span className="font-medium text-slate-800">Plan Active (Enable for purchase)</span>
+                </label>
+              </div>
+            </section>
+
+            {/* Section 5: Included Features */}
             <section className="space-y-2">
               <div className="flex items-center justify-between border-b border-emerald-100 pb-1">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
