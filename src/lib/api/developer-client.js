@@ -89,6 +89,51 @@ export const devApiGet = (path) => devApiRequest('GET', path);
 export const devApiPost = (path, payload = {}) => devApiRequest('POST', path, payload);
 export const devApiPatch = (path, payload = {}) => devApiRequest('PATCH', path, payload);
 
+export async function getDevAuthContext() {
+  let token = await fetchDevSessionToken();
+  if (!token) token = await refreshDevToken();
+  return {
+    apiBase: API_BASE,
+    wsBase: API_BASE.replace(/\/api\/v1$/, ''),
+    token,
+  };
+}
+
+export async function devApiUpload(path, formData) {
+  let token = await fetchDevSessionToken();
+  if (!token) token = await refreshDevToken();
+  if (!token) {
+    const err = new Error('Developer session expired. Please sign in again.');
+    err.status = 401;
+    throw err;
+  }
+  let res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    body: formData,
+    cache: 'no-store',
+  });
+  if (res.status === 401) {
+    const refreshed = await refreshDevToken();
+    if (refreshed) {
+      res = await fetch(`${API_BASE}${path}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${refreshed}`, Accept: 'application/json' },
+        body: formData,
+        cache: 'no-store',
+      });
+    }
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = Array.isArray(body?.message) ? body.message[0] : body?.message || 'Upload failed.';
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return body?.data !== undefined ? body.data : body;
+}
+
 /**
  * Normalizes GET /attendance/me response across nested `status` and `todayAttendance`.
  */
