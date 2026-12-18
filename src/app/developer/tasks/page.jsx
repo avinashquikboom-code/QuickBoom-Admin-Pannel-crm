@@ -1,15 +1,40 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Search } from 'lucide-react';
+import { CheckSquare, Search } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { devApiGet, extractList } from '@/lib/api/developer-client';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  LoadingState,
+  Page,
+  PageHeader,
+  Segmented,
+  StatCard,
+  StatusBadge,
+  fmtDate,
+  inputCls,
+  priorityTone,
+  pretty,
+} from '@/components/developer/ui';
 
 const TASK_VIEWS = [
   { id: 'all', label: 'All Tasks', path: '/dev-app/tasks' },
   { id: 'assigned', label: 'Assigned to Me', path: '/dev-app/tasks/assigned-to-me' },
   { id: 'created', label: 'Created by Me', path: '/dev-app/tasks/created-by-me' },
   { id: 'transferred-to', label: 'Transferred to Me', path: '/dev-app/tasks/transferred-to-me' },
+];
+
+const STATUSES = [
+  { id: '', label: 'All' },
+  { id: 'TODO', label: 'To Do' },
+  { id: 'IN_PROGRESS', label: 'In Progress' },
+  { id: 'IN_REVIEW', label: 'In Review' },
+  { id: 'TESTING', label: 'Testing' },
+  { id: 'COMPLETED', label: 'Completed' },
+  { id: 'BLOCKED', label: 'Blocked' },
 ];
 
 export default function DeveloperTasksPage() {
@@ -36,6 +61,8 @@ export default function DeveloperTasksPage() {
     loadTasks();
   }, [loadTasks]);
 
+  const count = (st) => tasks.filter((t) => String(t.status || '').toUpperCase() === st).length;
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((t) => {
@@ -48,78 +75,78 @@ export default function DeveloperTasksPage() {
     });
   }, [tasks, search, statusFilter]);
 
+  const isOverdue = (t) =>
+    t.dueDate && new Date(t.dueDate) < new Date() && !['COMPLETED', 'DONE'].includes(String(t.status).toUpperCase());
+
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      <div className="flex flex-wrap gap-2">
-        {TASK_VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            onClick={() => setView(v.id)}
-            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-              view === v.id
-                ? 'bg-[#04913c] text-white'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {v.label}
-          </button>
-        ))}
+    <Page>
+      <PageHeader eyebrow="Tasks" title="My Tasks" subtitle="Everything assigned to, created by or transferred to you." />
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Total" value={tasks.length} icon={CheckSquare} tone="slate" />
+        <StatCard label="In Progress" value={count('IN_PROGRESS')} icon={CheckSquare} tone="amber" />
+        <StatCard label="Completed" value={count('COMPLETED')} icon={CheckSquare} />
+        <StatCard label="Blocked" value={count('BLOCKED')} icon={CheckSquare} tone="rose" />
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search tasks or project..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-[#04913c] focus:bg-white"
-          />
-        </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
-        >
-          <option value="">All Statuses</option>
-          <option value="TODO">To Do</option>
-          <option value="IN_PROGRESS">In Progress</option>
-          <option value="IN_REVIEW">In Review</option>
-          <option value="TESTING">Testing</option>
-          <option value="COMPLETED">Completed</option>
-          <option value="BLOCKED">Blocked</option>
-        </select>
-      </div>
+      <Segmented options={TASK_VIEWS} value={view} onChange={setView} />
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        {loading ? (
-          <div className="flex items-center justify-center py-16 text-slate-500">
-            <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#04913c]" />
-            Loading tasks...
+      <Card>
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search tasks or project…"
+              className={`${inputCls} pl-9`}
+            />
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="py-16 text-center text-sm text-slate-500">No tasks found.</div>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {filtered.map((t) => (
-              <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-slate-50">
-                <div>
-                  <div className="font-semibold text-slate-900">{t.title}</div>
-                  <div className="mt-0.5 text-xs text-slate-500">
-                    {t.project?.name || 'General'} • Priority: {t.priority || 'MEDIUM'} •{' '}
-                    {t.dueDate ? `Due ${new Date(t.dueDate).toLocaleDateString()}` : 'No due date'}
-                  </div>
-                </div>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700">
-                  {t.status}
-                </span>
-              </div>
+          <div className="flex flex-wrap gap-1.5">
+            {STATUSES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setStatusFilter(s.id)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  statusFilter === s.id
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {s.label}
+              </button>
             ))}
           </div>
+        </div>
+
+        {loading ? (
+          <LoadingState label="Loading tasks…" />
+        ) : filtered.length === 0 ? (
+          <EmptyState icon={CheckSquare} title="No tasks found" text="Adjust your filters or check another view." />
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {filtered.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50/70">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-slate-900">{t.title}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    <span>{t.project?.name || 'General'}</span>
+                    <span className={isOverdue(t) ? 'font-semibold text-rose-600' : ''}>
+                      {t.dueDate ? `Due ${fmtDate(t.dueDate)}${isOverdue(t) ? ' · Overdue' : ''}` : 'No due date'}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge tone={priorityTone(t.priority)}>{pretty(t.priority || 'MEDIUM')}</Badge>
+                  <StatusBadge status={t.status} />
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
-    </div>
+      </Card>
+    </Page>
   );
 }

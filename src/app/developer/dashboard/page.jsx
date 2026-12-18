@@ -22,6 +22,19 @@ import {
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import {
+  Badge,
+  Card,
+  CardHeader,
+  EmptyState,
+  LoadingState,
+  Page,
+  StatCard,
+  StatusBadge,
+  btn,
+  fmtDate,
+  pretty,
+} from '@/components/developer/ui';
+import {
   devApiGet,
   devApiPost,
   extractList,
@@ -167,372 +180,222 @@ export default function DeveloperHomePage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-24 text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#04913c]" />
-        Loading Home...
-      </div>
-    );
-  }
+  if (loading) return <LoadingState label="Loading your workspace…" />;
 
   const fullName = profile
     ? [profile.firstName, profile.lastName].filter(Boolean).join(' ') || 'Developer'
     : 'Developer';
   const wsStatus = String(workSession?.status || 'NONE').toUpperCase();
-
   const punchInVal = attendance?.punchInTime;
   const punchOutVal = attendance?.punchOutTime;
   const punchedIn = Boolean(attendance?.isPunchedIn);
   const checkedOut = Boolean(attendance?.isCheckedOut);
   const onBreak = Boolean(attendance?.isOnBreak);
+  const openTasks = tasks.filter((t) => !['COMPLETED', 'DONE'].includes(String(t.status).toUpperCase()));
+  const doneTasks = tasks.length - openTasks.length;
+  const donePct = tasks.length ? Math.round((doneTasks / tasks.length) * 100) : 0;
+  const attLabel = checkedOut ? 'Punched Out' : onBreak ? 'On Break' : punchedIn ? 'Punched In' : 'Not Punched In';
+  const attTone = checkedOut ? 'slate' : onBreak ? 'amber' : punchedIn ? 'emerald' : 'rose';
+  const wsRunning = wsStatus === 'ACTIVE' || wsStatus === 'WORKING';
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <Page>
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
+          <span className="flex-1">{error}</span>
+          <button type="button" onClick={loadHome} className="text-xs font-semibold underline">
+            Retry
+          </button>
         </div>
       )}
 
-      {/* Home Greeting Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#04913c] to-[#0b7a36] p-6 text-white shadow-sm">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
-            {getGreeting()}
-          </p>
-          <h2 className="mt-1 text-2xl font-bold">{fullName}</h2>
-          <p className="mt-1 text-xs text-emerald-100">
-            {profile?.designation?.name || 'Developer'} • {profile?.department?.name || 'Development Department'} • {profile?.employeeCode || ''}
-          </p>
+      {/* Greeting */}
+      <Card className="relative overflow-hidden p-6">
+        <div aria-hidden className="absolute inset-y-0 left-0 w-1 bg-emerald-600" />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-20 -right-16 size-60 rounded-full bg-emerald-100/70 blur-2xl"
+        />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium text-emerald-600">{getGreeting()} 👋</p>
+            <h2 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">{fullName}</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {profile?.designation?.name || 'Developer'} · {profile?.department?.name || 'Development Department'}
+              {profile?.employeeCode ? ` · ${profile.employeeCode}` : ''}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge tone={attTone} dot>
+              {attLabel}
+            </Badge>
+            <button type="button" onClick={loadHome} className={btn.ghost}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={loadHome}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-xs hover:bg-white/25"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
-        </button>
+      </Card>
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Open Tasks" value={openTasks.length} icon={CheckSquare} href="/developer/tasks" hint={`${doneTasks} completed`} />
+        <StatCard label="Projects" value={projects.length} icon={FolderKanban} tone="sky" href="/developer/projects" hint="Assigned to you" />
+        <StatCard label="Issues & Bugs" value={issues.length} icon={Bug} tone="amber" href="/developer/issues" hint="Reported" />
+        <StatCard label="Task Progress" value={`${donePct}%`} icon={CheckCircle2} tone="violet" hint={`${doneTasks} of ${tasks.length} done`} />
       </div>
 
-      {/* Punch In / Punch Out & Work Session Cards */}
+      {/* Attendance + Work session */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {/* Punch In / Out Attendance Card */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-[#04913c]">
-                <CalendarCheck2 className="h-5 w-5" />
+        <Card>
+          <CardHeader
+            icon={CalendarCheck2}
+            title="Today's Attendance"
+            subtitle={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short' })}
+            action={<Badge tone={attTone} dot>{attLabel}</Badge>}
+          />
+          <div className="space-y-4 p-5">
+            <div className="grid grid-cols-2 divide-x divide-slate-100 rounded-lg border border-slate-100 bg-slate-50/60 py-3 text-center">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">Punch In</div>
+                <div className="mt-0.5 text-lg font-bold text-slate-900">{formatClock(punchInVal)}</div>
               </div>
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Today&apos;s Attendance</h3>
-                <p className="text-xs text-slate-500">
-                  {new Date().toLocaleDateString('en-IN', {
-                    weekday: 'short',
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                  })}
-                </p>
+                <div className="text-[11px] font-medium text-slate-500">Punch Out</div>
+                <div className="mt-0.5 text-lg font-bold text-slate-900">{formatClock(punchOutVal)}</div>
               </div>
             </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                checkedOut
-                  ? 'bg-slate-100 text-slate-700'
-                  : onBreak
-                    ? 'bg-amber-100 text-amber-800'
-                    : punchedIn
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-rose-50 text-rose-700'
-              }`}
-            >
-              {checkedOut
-                ? 'Punched Out'
-                : onBreak
-                  ? 'On Break'
-                  : punchedIn
-                    ? 'Punched In'
-                    : 'Not Punched In'}
-            </span>
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-center">
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Punch In
-              </div>
-              <div className="mt-0.5 text-base font-bold text-slate-900">
-                {formatClock(punchInVal)}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Punch Out
-              </div>
-              <div className="mt-0.5 text-base font-bold text-slate-900">
-                {formatClock(punchOutVal)}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-2">
-            {!punchedIn && (
-              <button
-                type="button"
-                disabled={punchBusy}
-                onClick={() => handlePunch('check-in')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#04913c] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#037831] disabled:opacity-50"
-              >
-                {punchBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
-                Punch In
-              </button>
-            )}
-            {punchedIn && !checkedOut && (
-              <>
-                {!onBreak ? (
-                  <button
-                    type="button"
-                    disabled={punchBusy}
-                    onClick={() => handleBreak('start')}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                  >
-                    <Coffee className="h-4 w-4" />
-                    Start Break
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={punchBusy}
-                    onClick={() => handleBreak('end')}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-amber-700"
-                  >
-                    <Coffee className="h-4 w-4" />
-                    End Break
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={punchBusy}
-                  onClick={() => handlePunch('check-out')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
-                >
-                  <LogOut className="h-4 w-4 text-white" />
-                  Punch Out
+            <div className="flex flex-wrap gap-2">
+              {!punchedIn && (
+                <button type="button" disabled={punchBusy} onClick={() => handlePunch('check-in')} className={`${btn.primary} flex-1 py-2.5`}>
+                  {punchBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
+                  Punch In
                 </button>
-              </>
-            )}
-            {checkedOut && (
-              <div className="w-full rounded-xl bg-emerald-50 py-2 text-center text-xs font-semibold text-[#04913c]">
-                Attendance completed for today
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Work Session Card */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-[#04913c]">
-                <Clock className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Work Session</h3>
-                <p className="text-xs text-slate-500">
-                  {workSession?.startedAt
-                    ? `Started at ${formatClock(workSession.startedAt)}`
-                    : 'Start your work session to track active development time'}
-                </p>
-              </div>
+              )}
+              {punchedIn && !checkedOut && (
+                <>
+                  <button type="button" disabled={punchBusy} onClick={() => handleBreak(onBreak ? 'end' : 'start')} className={`${btn.warn} py-2.5`}>
+                    <Coffee className="h-4 w-4" />
+                    {onBreak ? 'End Break' : 'Start Break'}
+                  </button>
+                  <button type="button" disabled={punchBusy} onClick={() => handlePunch('check-out')} className={`${btn.danger} flex-1 py-2.5`}>
+                    <LogOut className="h-4 w-4" />
+                    Punch Out
+                  </button>
+                </>
+              )}
+              {checkedOut && (
+                <div className="w-full rounded-lg bg-emerald-50 py-2.5 text-center text-xs font-semibold text-emerald-700">
+                  ✓ Attendance completed for today
+                </div>
+              )}
             </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                wsStatus === 'ACTIVE' || wsStatus === 'WORKING'
-                  ? 'bg-emerald-100 text-emerald-700'
-                  : wsStatus === 'PAUSED'
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {wsStatus === 'NONE' ? 'Not Started' : wsStatus}
-            </span>
           </div>
+        </Card>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2 pt-2">
+        <Card>
+          <CardHeader
+            icon={Clock}
+            title="Work Session"
+            subtitle={workSession?.startedAt ? `Started at ${formatClock(workSession.startedAt)}` : 'Track your active development time'}
+            action={
+              <Badge tone={wsRunning ? 'emerald' : wsStatus === 'PAUSED' ? 'amber' : 'slate'} dot>
+                {wsStatus === 'NONE' ? 'Not Started' : pretty(wsStatus)}
+              </Badge>
+            }
+          />
+          <div className="flex min-h-[152px] flex-col justify-end gap-2 p-5">
             {(wsStatus === 'NONE' || wsStatus === 'COMPLETED') && (
-              <button
-                type="button"
-                disabled={sessionBusy}
-                onClick={() => handleWorkAction('start')}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#04913c] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#037831] disabled:opacity-50"
-              >
-                <Play className="h-4 w-4 text-white" />
-                Start Work Session
-              </button>
-            )}
-            {(wsStatus === 'ACTIVE' || wsStatus === 'WORKING') && (
               <>
-                <button
-                  type="button"
-                  disabled={sessionBusy}
-                  onClick={() => handleWorkAction('pause')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                >
-                  <Pause className="h-4 w-4" />
-                  Pause Work
-                </button>
-                <button
-                  type="button"
-                  disabled={sessionBusy}
-                  onClick={() => handleWorkAction('complete')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
-                >
-                  <Square className="h-4 w-4" />
-                  Complete Work
+                <p className="mb-auto text-sm text-slate-500">
+                  No session running. Start one when you begin working so your hours are logged.
+                </p>
+                <button type="button" disabled={sessionBusy} onClick={() => handleWorkAction('start')} className={`${btn.primary} w-full py-2.5`}>
+                  <Play className="h-4 w-4" />
+                  Start Work Session
                 </button>
               </>
+            )}
+            {wsRunning && (
+              <div className="flex gap-2">
+                <button type="button" disabled={sessionBusy} onClick={() => handleWorkAction('pause')} className={`${btn.warn} flex-1 py-2.5`}>
+                  <Pause className="h-4 w-4" />
+                  Pause
+                </button>
+                <button type="button" disabled={sessionBusy} onClick={() => handleWorkAction('complete')} className={`${btn.dark} flex-1 py-2.5`}>
+                  <Square className="h-4 w-4" />
+                  Complete
+                </button>
+              </div>
             )}
             {wsStatus === 'PAUSED' && (
-              <>
-                <button
-                  type="button"
-                  disabled={sessionBusy}
-                  onClick={() => handleWorkAction('resume')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#04913c] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#037831]"
-                >
+              <div className="flex gap-2">
+                <button type="button" disabled={sessionBusy} onClick={() => handleWorkAction('resume')} className={`${btn.primary} flex-1 py-2.5`}>
                   <Play className="h-4 w-4" />
-                  Resume Work
+                  Resume
                 </button>
-                <button
-                  type="button"
-                  disabled={sessionBusy}
-                  onClick={() => handleWorkAction('complete')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
-                >
+                <button type="button" disabled={sessionBusy} onClick={() => handleWorkAction('complete')} className={`${btn.dark} flex-1 py-2.5`}>
                   <CheckCircle2 className="h-4 w-4" />
-                  Complete Work
+                  Complete
                 </button>
-              </>
+              </div>
             )}
           </div>
-        </div>
+        </Card>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Link
-          href="/developer/tasks"
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-emerald-400"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>My Tasks</span>
-            <CheckSquare className="h-4 w-4 text-[#04913c]" />
-          </div>
-          <div className="mt-2 text-3xl font-bold text-slate-900">{tasks.length}</div>
-          <div className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#04913c]">
-            View Tasks <ArrowRight className="h-3 w-3" />
-          </div>
-        </Link>
-
-        <Link
-          href="/developer/projects"
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-emerald-400"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Assigned Projects</span>
-            <FolderKanban className="h-4 w-4 text-[#04913c]" />
-          </div>
-          <div className="mt-2 text-3xl font-bold text-slate-900">{projects.length}</div>
-          <div className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#04913c]">
-            Open Projects <ArrowRight className="h-3 w-3" />
-          </div>
-        </Link>
-
-        <Link
-          href="/developer/issues"
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-emerald-400"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Issues &amp; Bugs</span>
-            <Bug className="h-4 w-4 text-amber-600" />
-          </div>
-          <div className="mt-2 text-3xl font-bold text-slate-900">{issues.length}</div>
-          <div className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#04913c]">
-            View Issues <ArrowRight className="h-3 w-3" />
-          </div>
-        </Link>
-      </div>
-
-      {/* Recent Attendance Log & Recent Tasks */}
+      {/* Lists */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">My Attendance Log</h3>
-            <Link href="/developer/attendance" className="text-xs font-semibold text-[#04913c] hover:underline">
-              See all
-            </Link>
-          </div>
-          {attendanceHistory.length === 0 ? (
-            <p className="text-xs text-slate-500">No attendance records for this month yet.</p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {attendanceHistory.slice(0, 5).map((row, idx) => (
-                <div key={row.id || idx} className="flex items-center justify-between py-2.5 text-sm">
-                  <div>
-                    <div className="font-semibold text-slate-900">
-                      {row.date
-                        ? new Date(row.date).toLocaleDateString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })
-                        : 'Today'}
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      In: {formatClock(row.punchInTime || row.checkIn || row.punchIn)} • Out:{' '}
-                      {formatClock(row.punchOutTime || row.checkOut || row.punchOut)}
-                    </div>
-                  </div>
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#04913c]">
-                    {row.status || 'PRESENT'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">Recent Tasks</h3>
-            <Link href="/developer/tasks" className="text-xs font-semibold text-[#04913c] hover:underline">
-              See all
-            </Link>
-          </div>
+        <Card>
+          <CardHeader
+            title="Recent Tasks"
+            action={<Link href="/developer/tasks" className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline">See all <ArrowRight className="h-3 w-3" /></Link>}
+          />
           {tasks.length === 0 ? (
-            <p className="text-xs text-slate-500">No tasks assigned yet.</p>
+            <EmptyState icon={CheckSquare} title="No tasks yet" text="Tasks assigned to you will show up here." />
           ) : (
-            <div className="divide-y divide-slate-100">
+            <ul className="divide-y divide-slate-100">
               {tasks.slice(0, 5).map((t) => (
-                <div key={t.id} className="flex items-center justify-between py-2.5 text-sm">
-                  <div className="min-w-0 pr-3">
-                    <div className="truncate font-semibold text-slate-900">{t.title}</div>
-                    <div className="text-xs text-slate-500">
-                      {t.project?.name || 'General'} • {t.priority || 'MEDIUM'}
-                    </div>
+                <li key={t.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-slate-900">{t.title}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {t.project?.name || 'General'} · Due {fmtDate(t.dueDate)}
+                    </p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                    {t.status}
-                  </span>
-                </div>
+                  <StatusBadge status={t.status} />
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </section>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Attendance Log"
+            action={<Link href="/developer/attendance" className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline">See all <ArrowRight className="h-3 w-3" /></Link>}
+          />
+          {attendanceHistory.length === 0 ? (
+            <EmptyState icon={CalendarCheck2} title="No records this month" text="Your punches will be listed here." />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {attendanceHistory.slice(0, 5).map((row, idx) => (
+                <li key={row.id || idx} className="flex items-center justify-between gap-3 px-5 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-slate-900">{row.date ? fmtDate(row.date) : 'Today'}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      In {formatClock(row.punchInTime || row.checkIn || row.punchIn)} · Out{' '}
+                      {formatClock(row.punchOutTime || row.checkOut || row.punchOut)}
+                    </p>
+                  </div>
+                  <StatusBadge status={row.status || 'PRESENT'} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
       </div>
-    </div>
+    </Page>
   );
 }

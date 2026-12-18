@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2, LogOut, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
+import { Avatar, Card, CardHeader, LoadingState, Page, PageHeader, btn } from '@/components/developer/ui';
 import { clearCachedDevToken, devApiGet } from '@/lib/api/developer-client';
 import { logoutDeveloper } from '@/lib/auth/developer-login';
 
@@ -26,69 +27,58 @@ export default function DeveloperProfilePage() {
     router.replace('/login?mode=developer');
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#04913c]" />
-        Loading profile...
-      </div>
-    );
-  }
+  if (loading) return <LoadingState label="Loading profile…" />;
+
+  const fullName = [profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || 'Developer';
+  const fields = [
+    { label: 'Employee Code', value: profile?.employeeCode || '—' },
+    { label: 'Email', value: profile?.email || '—' },
+    { label: 'Department', value: profile?.department?.name || 'Development' },
+    { label: 'Designation', value: profile?.designation?.name || 'Developer' },
+  ];
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-[#04913c]">
-            <UserCircle2 className="h-8 w-8" />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-slate-900">
-              {[profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || 'Developer'}
-            </h2>
-            <p className="text-xs text-slate-500">{profile?.email}</p>
-          </div>
-        </div>
+    <Page className="max-w-3xl">
+      <PageHeader eyebrow="Profile" title="My Profile" subtitle="Your account details in the developer portal." />
 
-        <dl className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
-          <div>
-            <dt className="text-xs font-medium text-slate-500">Employee Code</dt>
-            <dd className="mt-0.5 text-sm font-semibold text-slate-900">
-              {profile?.employeeCode || '—'}
-            </dd>
+      <Card className="overflow-hidden">
+        <div className="h-24 bg-gradient-to-r from-emerald-600 to-emerald-400" />
+        <div className="px-6 pb-6">
+          <div className="-mt-9 flex flex-wrap items-end justify-between gap-3">
+            <div className="rounded-2xl ring-4 ring-white">
+              <Avatar name={fullName} size="lg" />
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/15">
+              <ShieldCheck className="h-3.5 w-3.5" /> Authorized Developer
+            </span>
           </div>
-          <div>
-            <dt className="text-xs font-medium text-slate-500">Department</dt>
-            <dd className="mt-0.5 text-sm font-semibold text-slate-900">
-              {profile?.department?.name || 'Development'}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-slate-500">Designation</dt>
-            <dd className="mt-0.5 text-sm font-semibold text-slate-900">
-              {profile?.designation?.name || 'Developer'}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-slate-500">Access Status</dt>
-            <dd className="mt-0.5 inline-flex items-center gap-1 text-sm font-semibold text-[#04913c]">
-              <ShieldCheck className="h-4 w-4" />
-              Authorized Developer
-            </dd>
-          </div>
+          <h2 className="mt-3 text-xl font-bold text-slate-900">{fullName}</h2>
+          <p className="text-sm text-slate-500">{profile?.designation?.name || 'Developer'}</p>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader icon={UserCircle2} title="Account Details" />
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
+          {fields.map((f) => (
+            <div key={f.label}>
+              <dt className="text-xs font-medium text-slate-500">{f.label}</dt>
+              <dd className="mt-1 break-words text-sm font-semibold text-slate-900">{f.value}</dd>
+            </div>
+          ))}
         </dl>
+      </Card>
 
-        <div className="mt-6 border-t border-slate-100 pt-5">
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-700"
-          >
-            <LogOut className="h-4 w-4" />
-            Sign Out
-          </button>
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <div>
+          <p className="text-sm font-semibold text-slate-900">Sign out</p>
+          <p className="text-xs text-slate-500">End your session on this device.</p>
         </div>
-      </div>
-    </div>
+        <button type="button" onClick={handleLogout} className={btn.danger}>
+          <LogOut className="h-4 w-4" />
+          Sign Out
+        </button>
+      </Card>
+    </Page>
   );
 }

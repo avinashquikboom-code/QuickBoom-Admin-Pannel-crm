@@ -1,14 +1,29 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Bug, CheckCircle2, CircleDot, Flame, Search } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { devApiGet, extractList } from '@/lib/api/developer-client';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  LoadingState,
+  Page,
+  PageHeader,
+  StatCard,
+  StatusBadge,
+  fmtDate,
+  inputCls,
+  priorityTone,
+  pretty,
+} from '@/components/developer/ui';
 
 export default function DeveloperIssuesPage() {
   const [issues, setIssues] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     Promise.all([
@@ -23,55 +38,65 @@ export default function DeveloperIssuesPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#04913c]" />
-        Loading issues...
-      </div>
-    );
-  }
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q
+      ? issues.filter((i) => `${i.title} ${i.issueCode} ${i.project?.name}`.toLowerCase().includes(q))
+      : issues;
+  }, [issues, search]);
+
+  if (loading) return <LoadingState label="Loading issues…" />;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      {stats && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            { label: 'Total', val: stats.total ?? issues.length },
-            { label: 'Open', val: stats.open ?? 0 },
-            { label: 'In Progress', val: stats.inProgress ?? 0 },
-            { label: 'Critical', val: stats.critical ?? 0 },
-          ].map((k) => (
-            <div key={k.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="text-xs font-semibold text-slate-500">{k.label}</div>
-              <div className="mt-1 text-2xl font-bold text-slate-900">{k.val}</div>
-            </div>
-          ))}
-        </div>
-      )}
+    <Page>
+      <PageHeader eyebrow="Issues" title="Issues & Bugs" subtitle="Track bugs and problems reported across your projects." />
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        {issues.length === 0 ? (
-          <div className="py-16 text-center text-sm text-slate-500">No issues reported.</div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Total" value={stats?.total ?? issues.length} icon={Bug} tone="slate" />
+        <StatCard label="Open" value={stats?.open ?? 0} icon={CircleDot} tone="sky" />
+        <StatCard label="In Progress" value={stats?.inProgress ?? 0} icon={CheckCircle2} tone="amber" />
+        <StatCard label="Critical" value={stats?.critical ?? 0} icon={Flame} tone="rose" />
+      </div>
+
+      <Card>
+        <div className="border-b border-slate-100 p-4">
+          <div className="relative max-w-sm">
+            <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by title, code or project…"
+              className={`${inputCls} pl-9`}
+            />
+          </div>
+        </div>
+        {filtered.length === 0 ? (
+          <EmptyState icon={Bug} title="No issues found" text="Great news — nothing is reported right now." />
         ) : (
-          <div className="divide-y divide-slate-100">
-            {issues.map((iss) => (
-              <div key={iss.id} className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-slate-50">
-                <div>
-                  <div className="font-semibold text-slate-900">{iss.title}</div>
-                  <div className="mt-0.5 text-xs text-slate-500">
-                    {iss.issueCode || `#${iss.id}`} • {iss.project?.name || 'General'} • Severity:{' '}
-                    {iss.severity || 'MEDIUM'}
+          <ul className="divide-y divide-slate-100">
+            {filtered.map((iss) => (
+              <li key={iss.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50/70">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                    <Bug className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-900">{iss.title}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      <span className="font-mono">{iss.issueCode || `#${iss.id}`}</span> · {iss.project?.name || 'General'}
+                      {iss.createdAt ? ` · ${fmtDate(iss.createdAt)}` : ''}
+                    </p>
                   </div>
                 </div>
-                <span className="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-700">
-                  {iss.status}
-                </span>
-              </div>
+                <div className="flex items-center gap-2">
+                  <Badge tone={priorityTone(iss.severity)}>{pretty(iss.severity || 'MEDIUM')}</Badge>
+                  <StatusBadge status={iss.status} />
+                </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </div>
-    </div>
+      </Card>
+    </Page>
   );
 }
