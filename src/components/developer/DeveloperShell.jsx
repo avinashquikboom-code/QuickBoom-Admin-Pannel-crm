@@ -180,6 +180,8 @@ export default function DeveloperShell({ children }) {
     </div>
   );
 
+  const isChatRoute = pathname === '/developer/chat' || pathname?.startsWith('/developer/chat/');
+
   return (
     <WorkSessionProvider>
     <div className="flex h-dvh w-full overflow-hidden bg-[#f6f8f7] text-slate-900">
@@ -232,12 +234,18 @@ export default function DeveloperShell({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24 [overscroll-behavior-y:contain] [-webkit-overflow-scrolling:touch]">
+        <main
+          className={
+            isChatRoute
+              ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0 sm:p-4 lg:p-6'
+              : 'flex-1 overflow-y-auto overflow-x-hidden p-3 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24 [overscroll-behavior-y:contain] [-webkit-overflow-scrolling:touch]'
+          }
+        >
           {children}
         </main>
       </div>
 
-      {!(pathname === '/developer/chat' || pathname?.startsWith('/developer/chat/')) && (
+      {!isChatRoute && (
         <Link
           href="/developer/chat"
           title="Team Chat"
