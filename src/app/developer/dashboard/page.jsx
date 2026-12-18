@@ -45,6 +45,7 @@ import {
   monthDateRange,
   normalizeAttendanceMe,
 } from '@/lib/api/developer-client';
+import { useWorkSession } from '@/components/developer/WorkSessionContext';
 
 function getGreeting() {
   const hr = new Date().getHours();
@@ -147,7 +148,7 @@ function DashboardSkeleton() {
   return (
     <Page>
       <div className="h-32 animate-pulse rounded-xl border border-slate-200 bg-white p-6" />
-      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3 lg:[grid-template-columns:repeat(5,minmax(0,1fr))]">
         {[0, 1, 2, 3, 4].map((i) => (
           <div key={i} className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white" />
         ))}
@@ -166,11 +167,20 @@ function DashboardSkeleton() {
 }
 
 export default function DeveloperHomePage() {
+  const {
+    session: workSession,
+    history: workSessionHistory,
+    status: wsStatus,
+    isRunning: wsRunning,
+    busy: sessionBusy,
+    formattedWorkTime: liveSessionDuration,
+    refresh: refreshWorkSession,
+    performAction: performWorkAction,
+  } = useWorkSession();
+
   const [profile, setProfile] = useState(null);
   const [attendance, setAttendance] = useState(null);
   const [attendanceHistory, setAttendanceHistory] = useState([]);
-  const [workSession, setWorkSession] = useState(null);
-  const [workSessionHistory, setWorkSessionHistory] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
   const [issues, setIssues] = useState([]);
@@ -178,7 +188,6 @@ export default function DeveloperHomePage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [punchBusy, setPunchBusy] = useState(false);
-  const [sessionBusy, setSessionBusy] = useState(false);
   const [error, setError] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -196,8 +205,6 @@ export default function DeveloperHomePage() {
         meRes,
         attRes,
         attHistRes,
-        wsRes,
-        wsHistRes,
         tasksRes,
         projectsRes,
         issuesRes,
@@ -208,8 +215,6 @@ export default function DeveloperHomePage() {
         devApiGet(
           `/attendance/history?dateFrom=${dateFrom}&dateTo=${dateTo}&limit=31`,
         ).catch(() => ({ items: [] })),
-        devApiGet('/dev-app/work-sessions/current').catch(() => null),
-        devApiGet('/dev-app/work-sessions/history').catch(() => ({ items: [] })),
         devApiGet('/dev-app/tasks').catch(() => ({ items: [] })),
         devApiGet('/dev-app/projects').catch(() => ({ items: [] })),
         devApiGet('/dev-app/issues').catch(() => ({ items: [] })),
@@ -218,34 +223,31 @@ export default function DeveloperHomePage() {
       setProfile(meRes);
       setAttendance(normalizeAttendanceMe(attRes));
       setAttendanceHistory(extractList(attHistRes, ['items', 'records', 'data']));
-      setWorkSession(wsRes?.session || wsRes || null);
-      setWorkSessionHistory(extractList(wsHistRes, ['items', 'sessions', 'data']));
       setTasks(extractList(tasksRes, ['items', 'tasks', 'data']));
       setProjects(extractList(projectsRes, ['items', 'projects', 'data']));
       setIssues(extractList(issuesRes, ['items', 'issues', 'data']));
       setActivities(extractList(actRes, ['items', 'activities', 'data']));
+      if (isRefresh) await refreshWorkSession();
     } catch (err) {
       setError(err?.message || 'Unable to load Developer Dashboard.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [refreshWorkSession]);
 
   useEffect(() => {
     loadHome(false);
   }, [loadHome]);
 
-  const wsStatus = String(workSession?.status || 'NONE').toUpperCase();
-  const wsRunning = wsStatus === 'ACTIVE' || wsStatus === 'WORKING';
   const punchedIn = Boolean(attendance?.isPunchedIn);
   const checkedOut = Boolean(attendance?.isCheckedOut);
 
   useEffect(() => {
-    if (!wsRunning && !(punchedIn && !checkedOut)) return undefined;
+    if (!(punchedIn && !checkedOut)) return undefined;
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [wsRunning, punchedIn, checkedOut]);
+  }, [punchedIn, checkedOut]);
 
   const handlePunch = async (type) => {
     if (punchBusy) return;
@@ -287,17 +289,7 @@ export default function DeveloperHomePage() {
   };
 
   const handleWorkAction = async (action) => {
-    if (sessionBusy) return;
-    setSessionBusy(true);
-    try {
-      await devApiPost(`/dev-app/work-sessions/${action}`, {});
-      toast.success(`Work session ${action}ed`);
-      await loadHome(true);
-    } catch (err) {
-      toast.error(err?.message || `Could not ${action} work session`);
-    } finally {
-      setSessionBusy(false);
-    }
+    await performWorkAction(action);
   };
 
   const kpis = useMemo(() => {
@@ -393,7 +385,6 @@ export default function DeveloperHomePage() {
   const attLabel = checkedOut ? 'Punched Out' : onBreak ? 'On Break' : punchedIn ? 'Punched In' : 'Not Punched In';
   const attTone = checkedOut ? 'slate' : onBreak ? 'amber' : punchedIn ? 'emerald' : 'rose';
   const attDuration = computeAttendanceDuration(punchInVal, punchOutVal, nowMs);
-  const liveSessionDuration = formatDuration(computeSessionSeconds(workSession, nowMs));
 
   return (
     <Page>
@@ -461,17 +452,19 @@ export default function DeveloperHomePage() {
       </Card>
 
       {/* 2. Five KPI Cards */}
-      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-5">
-        <Link href="/developer/tasks" className="block">
-          <Card className="h-full p-4 transition hover:border-emerald-300 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">My Tasks</span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                <CheckSquare className="h-4 w-4" />
-              </span>
+      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3 lg:[grid-template-columns:repeat(5,minmax(0,1fr))]">
+        <Link href="/developer/tasks" className="block min-w-0">
+          <Card className="flex h-full min-w-0 flex-col justify-between p-3.5 transition hover:border-emerald-300 hover:shadow-md">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">My Tasks</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                  <CheckSquare className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 text-2xl font-bold text-slate-900">{kpis.taskCounts.total}</div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{kpis.taskCounts.total}</div>
-            <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-slate-500">
+            <div className="mt-2 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
               <span>Done: <strong className="text-emerald-700">{kpis.taskCounts.completed}</strong></span>
               <span>Active: <strong className="text-sky-700">{kpis.taskCounts.inProgress}</strong></span>
               <span>Pending: <strong className="text-amber-700">{kpis.taskCounts.pending}</strong></span>
@@ -480,16 +473,18 @@ export default function DeveloperHomePage() {
           </Card>
         </Link>
 
-        <Link href="/developer/issues" className="block">
-          <Card className="h-full p-4 transition hover:border-amber-300 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Issues & Bugs</span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                <Bug className="h-4 w-4" />
-              </span>
+        <Link href="/developer/issues" className="block min-w-0">
+          <Card className="flex h-full min-w-0 flex-col justify-between p-3.5 transition hover:border-amber-300 hover:shadow-md">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">Issues & Bugs</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                  <Bug className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 text-2xl font-bold text-slate-900">{kpis.issueCounts.total}</div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{kpis.issueCounts.total}</div>
-            <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-slate-500">
+            <div className="mt-2 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
               <span>Open: <strong className="text-rose-700">{kpis.issueCounts.open}</strong></span>
               <span>Active: <strong className="text-amber-700">{kpis.issueCounts.inProgress}</strong></span>
               <span>Resolved: <strong className="text-emerald-700">{kpis.issueCounts.resolved}</strong></span>
@@ -497,58 +492,64 @@ export default function DeveloperHomePage() {
           </Card>
         </Link>
 
-        <Link href="/developer/projects" className="block">
-          <Card className="h-full p-4 transition hover:border-sky-300 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Projects</span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
-                <FolderKanban className="h-4 w-4" />
-              </span>
+        <Link href="/developer/projects" className="block min-w-0">
+          <Card className="flex h-full min-w-0 flex-col justify-between p-3.5 transition hover:border-sky-300 hover:shadow-md">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">Projects</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
+                  <FolderKanban className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 text-2xl font-bold text-slate-900">{kpis.projectCounts.total}</div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{kpis.projectCounts.total}</div>
-            <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-slate-500">
+            <div className="mt-2 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
               <span>Active: <strong className="text-emerald-700">{kpis.projectCounts.active}</strong></span>
-              <span>On Hold: <strong className="text-amber-700">{kpis.projectCounts.onHold}</strong></span>
+              <span>Hold: <strong className="text-amber-700">{kpis.projectCounts.onHold}</strong></span>
               <span>Done: <strong className="text-slate-700">{kpis.projectCounts.completed}</strong></span>
             </div>
           </Card>
         </Link>
 
-        <Link href="/developer/tasks" className="block">
-          <Card className="h-full p-4 transition hover:border-emerald-300 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Task Completion</span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                <CheckCircle2 className="h-4 w-4" />
-              </span>
+        <Link href="/developer/tasks" className="block min-w-0">
+          <Card className="flex h-full min-w-0 flex-col justify-between p-3.5 transition hover:border-emerald-300 hover:shadow-md">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">Task Completion</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-2xl font-bold text-slate-900">{kpis.taskCompletionPct}%</span>
+                <span className="shrink-0 text-xs font-medium text-slate-500">
+                  {kpis.taskCounts.completed} / {kpis.taskCounts.total}
+                </span>
+              </div>
             </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-slate-900">{kpis.taskCompletionPct}%</span>
-              <span className="text-xs font-medium text-slate-500">
-                {kpis.taskCounts.completed} / {kpis.taskCounts.total}
-              </span>
-            </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
               <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${kpis.taskCompletionPct}%` }} />
             </div>
           </Card>
         </Link>
 
-        <Link href="/developer/issues" className="block">
-          <Card className="h-full p-4 transition hover:border-violet-300 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Issue Resolution</span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
-                <BarChart3 className="h-4 w-4" />
-              </span>
+        <Link href="/developer/issues" className="block min-w-0">
+          <Card className="flex h-full min-w-0 flex-col justify-between p-3.5 transition hover:border-violet-300 hover:shadow-md">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">Issue Resolution</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+                  <BarChart3 className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-2xl font-bold text-slate-900">{kpis.issueResolutionPct}%</span>
+                <span className="shrink-0 text-xs font-medium text-slate-500">
+                  {kpis.issueCounts.resolved} / {kpis.issueCounts.total}
+                </span>
+              </div>
             </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-slate-900">{kpis.issueResolutionPct}%</span>
-              <span className="text-xs font-medium text-slate-500">
-                {kpis.issueCounts.resolved} / {kpis.issueCounts.total}
-              </span>
-            </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
               <div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${kpis.issueResolutionPct}%` }} />
             </div>
           </Card>
@@ -613,9 +614,9 @@ export default function DeveloperHomePage() {
             title="Work Session"
             subtitle={
               workSession?.project?.name
-                ? `${workSession.project.name} · Started ${formatClock(workSession.startedAt)}`
-                : workSession?.startedAt
-                  ? `Started at ${formatClock(workSession.startedAt)}`
+                ? `${workSession.project.name} · Started ${formatClock(workSession.startTime || workSession.startedAt)}`
+                : (workSession?.startTime || workSession?.startedAt)
+                  ? `Started at ${formatClock(workSession.startTime || workSession.startedAt)}`
                   : 'Track your active development time'
             }
             action={
