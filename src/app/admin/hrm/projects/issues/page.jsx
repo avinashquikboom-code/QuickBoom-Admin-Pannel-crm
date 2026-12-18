@@ -14,6 +14,7 @@ import {
   faPaperPlane,
   faPenToSquare,
   faPlus,
+  faTrash,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
@@ -239,9 +240,11 @@ function ProjectIssuesPageContent() {
   const [pageSize, setPageSize] = React.useState(25);
   const [pagination, setPagination] = React.useState({ page: 1, limit: 25, total: 0, totalPages: 1 });
 
-  // Row selection
+  // Row selection & deletion
   const [selectedRows, setSelectedRows] = React.useState([]);
   const [selectionResetToken, setSelectionResetToken] = React.useState(0);
+  const [deleteDialog, setDeleteDialog] = React.useState(null); // { mode: 'single' | 'bulk', issue?, count? }
+  const [deleting, setDeleting] = React.useState(false);
 
   // Detail drawer
   const [detailOpen, setDetailOpen] = React.useState(false);
@@ -540,6 +543,60 @@ function ProjectIssuesPageContent() {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteDialog || deleting) return;
+    setDeleting(true);
+    try {
+      if (deleteDialog.mode === 'single' && deleteDialog.issue) {
+        const targetId = deleteDialog.issue.id;
+        await hrmProjectsApi.deleteIssue(targetId);
+        toast({ title: `Issue #${targetId} deleted` });
+        if (detailOpen && selectedIssue?.id === targetId) {
+          setDetailOpen(false);
+          setSelectedIssue(null);
+          setIssueDetail(null);
+        }
+        setSelectedRows((prev) => prev.filter((r) => r?.id !== targetId));
+        setSelectionResetToken((t) => t + 1);
+        if (issues.length <= 1 && page > 1) {
+          setPage((p) => Math.max(1, p - 1));
+        } else {
+          await load();
+        }
+      } else if (deleteDialog.mode === 'bulk') {
+        const ids = selectedRows.map((r) => Number(r?.id)).filter((id) => id > 0);
+        const res = await hrmProjectsApi.bulkDeleteIssues(ids);
+        const deletedCount = res?.deletedCount ?? ids.length;
+        const failedCount = res?.failedCount ?? 0;
+        if (failedCount > 0) {
+          toast({
+            title: `Deleted ${deletedCount} issue(s), ${failedCount} failed`,
+            description: (res?.failed || []).map((f) => `#${f.id}: ${f.reason}`).join('; '),
+            variant: 'destructive',
+          });
+        } else {
+          toast({ title: `Deleted ${deletedCount} selected issue(s)` });
+        }
+        setSelectedRows([]);
+        setSelectionResetToken((t) => t + 1);
+        if (deletedCount >= issues.length && page > 1) {
+          setPage((p) => Math.max(1, p - 1));
+        } else {
+          await load();
+        }
+      }
+      setDeleteDialog(null);
+    } catch (err) {
+      toast({
+        title: 'Delete failed',
+        description: hrmError(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const projectOptions = React.useMemo(
     () =>
       projects.map((p) => ({
@@ -721,6 +778,16 @@ function ProjectIssuesPageContent() {
               <FontAwesomeIcon icon={faPenToSquare} className="mr-1 h-3 w-3" />
               Edit
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 border-rose-200 px-2 text-[11px] text-rose-700 hover:bg-rose-50"
+              onClick={() => setDeleteDialog({ mode: 'single', issue })}
+            >
+              <FontAwesomeIcon icon={faTrash} className="mr-1 h-3 w-3" />
+              Delete
+            </Button>
           </div>
         ),
       },
@@ -834,18 +901,31 @@ function ProjectIssuesPageContent() {
           <span className="font-semibold text-emerald-900">
             {selectedRows.length} issue{selectedRows.length === 1 ? '' : 's'} selected
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 text-[11px]"
-            onClick={() => {
-              setSelectedRows([]);
-              setSelectionResetToken((t) => t + 1);
-            }}
-          >
-            Clear Selection
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 bg-rose-600 px-2.5 text-[11px] text-white hover:bg-rose-700"
+              onClick={() =>
+                setDeleteDialog({ mode: 'bulk', count: selectedRows.length })
+              }
+            >
+              <FontAwesomeIcon icon={faTrash} className="mr-1.5 h-3 w-3" />
+              Delete Selected
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-[11px]"
+              onClick={() => {
+                setSelectedRows([]);
+                setSelectionResetToken((t) => t + 1);
+              }}
+            >
+              Clear Selection
+            </Button>
+          </div>
         </div>
       )}
 
@@ -1249,6 +1329,56 @@ function ProjectIssuesPageContent() {
           <div className="py-8 text-center text-xs text-slate-500">Loading issue details...</div>
         )}
       </FormDrawer>
+
+      {/* Delete Confirmation Dialog */}
+      {deleteDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+                <FontAwesomeIcon icon={faTrash} className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-bold text-slate-900">
+                  {deleteDialog.mode === 'bulk'
+                    ? `Delete ${deleteDialog.count} Selected Issue${deleteDialog.count === 1 ? '' : 's'}`
+                    : 'Delete Issue'}
+                </h3>
+                {deleteDialog.mode === 'single' && deleteDialog.issue && (
+                  <p className="mt-1 text-xs font-semibold text-slate-700">
+                    #{deleteDialog.issue.id} · {deleteDialog.issue.title}
+                  </p>
+                )}
+                <p className="mt-2 text-xs text-slate-600">
+                  {deleteDialog.mode === 'bulk'
+                    ? `Are you sure you want to delete ${deleteDialog.count} selected issue(s)? This action cannot be undone.`
+                    : 'Are you sure you want to delete this issue? This action cannot be undone.'}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={deleting}
+                onClick={() => setDeleteDialog(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="bg-rose-600 text-white hover:bg-rose-700"
+              >
+                {deleting ? 'Deleting…' : 'Delete'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

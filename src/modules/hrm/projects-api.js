@@ -258,6 +258,16 @@ export const hrmProjectsApi = {
     return res.data;
   },
 
+  deleteIssue: async (issueId) => {
+    const res = await api.delete(`${BASE}/issues/${issueId}`);
+    return res.data;
+  },
+
+  bulkDeleteIssues: async (ids) => {
+    const res = await api.post(`${BASE}/issues/bulk-delete`, { ids });
+    return res.data;
+  },
+
   getSignedAttachmentUrl: async (key) => {
     const res = await api.get(`${BASE}/attachments/signed-url`, { params: { key } });
     return res.data;
