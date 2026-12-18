@@ -1,13 +1,27 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { FolderKanban, Loader2, RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CalendarDays, FolderKanban, Search } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { devApiGet, extractList } from '@/lib/api/developer-client';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  LoadingState,
+  Page,
+  PageHeader,
+  StatusBadge,
+  fmtDate,
+  inputCls,
+  priorityTone,
+  pretty,
+} from '@/components/developer/ui';
 
 export default function DeveloperProjectsPage() {
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     devApiGet('/dev-app/projects')
@@ -16,46 +30,80 @@ export default function DeveloperProjectsPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#04913c]" />
-        Loading projects...
-      </div>
-    );
-  }
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q
+      ? projects.filter((p) => `${p.name} ${p.projectCode}`.toLowerCase().includes(q))
+      : projects;
+  }, [projects, search]);
+
+  if (loading) return <LoadingState label="Loading projects…" />;
 
   return (
-    <div className="mx-auto max-w-7xl">
-      {projects.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white py-16 text-center text-sm text-slate-500">
-          No projects assigned yet.
-        </div>
+    <Page>
+      <PageHeader
+        eyebrow="Projects"
+        title="Assigned Projects"
+        subtitle={`${projects.length} project${projects.length === 1 ? '' : 's'} you are part of.`}
+        actions={
+          <div className="relative">
+            <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search projects…"
+              className={`${inputCls} w-56 pl-9`}
+            />
+          </div>
+        }
+      />
+
+      {filtered.length === 0 ? (
+        <Card>
+          <EmptyState icon={FolderKanban} title="No projects found" text="Projects assigned to you will appear here." />
+        </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {projects.map((p) => (
-            <div key={p.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-[#04913c]">
-                  <FolderKanban className="h-3.5 w-3.5" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((p) => {
+            const pct = Number(p.progress ?? p.completionPercentage);
+            return (
+              <Card key={p.id} className="flex flex-col p-5 transition hover:border-emerald-300 hover:shadow-md">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                    <FolderKanban className="h-5 w-5" />
+                  </span>
+                  <StatusBadge status={p.status || 'ACTIVE'} />
+                </div>
+                <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   {p.projectCode || `PRJ-${p.id}`}
-                </span>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                  {p.status || 'ACTIVE'}
-                </span>
-              </div>
-              <h2 className="text-base font-bold text-slate-900">{p.name}</h2>
-              {p.description && (
-                <p className="mt-1.5 line-clamp-2 text-xs text-slate-600">{p.description}</p>
-              )}
-              <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-                <span>Priority: {p.priority || 'MEDIUM'}</span>
-                <span>{p.expectedEndDate ? new Date(p.expectedEndDate).toLocaleDateString() : ''}</span>
-              </div>
-            </div>
-          ))}
+                </p>
+                <h3 className="mt-0.5 text-base font-semibold text-slate-900">{p.name}</h3>
+                <p className="mt-1.5 line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-slate-500">
+                  {p.description || 'No description provided.'}
+                </p>
+                {Number.isFinite(pct) ? (
+                  <div className="mt-3">
+                    <div className="mb-1 flex justify-between text-[11px] text-slate-500">
+                      <span>Progress</span>
+                      <span className="font-semibold text-slate-700">{Math.round(pct)}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-100">
+                      <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, pct)}%` }} />
+                    </div>
+                  </div>
+                ) : null}
+                <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs text-slate-500 [&]:mt-4">
+                  <Badge tone={priorityTone(p.priority)}>{pretty(p.priority || 'MEDIUM')}</Badge>
+                  <span className="inline-flex items-center gap-1">
+                    <CalendarDays className="h-3.5 w-3.5" />
+                    {fmtDate(p.expectedEndDate)}
+                  </span>
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
-    </div>
+    </Page>
   );
 }

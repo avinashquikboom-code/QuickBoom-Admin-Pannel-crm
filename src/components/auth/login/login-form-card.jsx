@@ -9,15 +9,43 @@ import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { loginAdmin, validateLoginForm } from '@/lib/auth/admin-login';
 import { loginDeveloper, validateDeveloperLoginForm } from '@/lib/auth/developer-login';
+import { faTerminal } from '@fortawesome/free-solid-svg-icons';
 import { LOGIN_BRAND, QbSuiteLogoMark } from './login-branding-panel';
 
-export function LoginFormCard({ className }) {
+export function LoginFormCard({ className, loginMode: controlledMode, onModeChange }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [loginMode, setLoginMode] = React.useState(() =>
+  const [localMode, setLocalMode] = React.useState(() =>
     searchParams.get('mode') === 'developer' ? 'developer' : 'admin',
   );
+  const loginMode = controlledMode ?? localMode;
+  const setLoginMode = onModeChange ?? setLocalMode;
   const isDevMode = loginMode === 'developer';
+  const ui = isDevMode
+    ? {
+        card: 'border-white/10 bg-[#0F1916] shadow-[0_12px_40px_rgba(0,0,0,0.45)]',
+        title: '#E6F2EC',
+        muted: '#8AA399',
+        label: '#E6F2EC',
+        input:
+          'border-white/10 bg-[#0B1210] font-mono text-[#E6F2EC] placeholder:text-[#4D6459] focus:border-[#34D399] focus:ring-2 focus:ring-[#34D399]/20',
+        divider: 'border-white/10',
+        link: 'text-[#34D399] hover:text-[#6EE7B7]',
+        btn: 'linear-gradient(90deg, #059669 0%, #34D399 100%)',
+        btnText: 'text-[#04130E]',
+      }
+    : {
+        card: 'border-[#E2E8E5] bg-white shadow-[0_12px_40px_rgba(7,61,48,0.08)]',
+        title: LOGIN_BRAND.navy,
+        muted: LOGIN_BRAND.muted,
+        label: LOGIN_BRAND.navy,
+        input:
+          'bg-white text-[#142D25] placeholder:text-[#94A3B8] border-[#E2E8E5] focus:border-[#123D32] focus:ring-2 focus:ring-[#E8F1EC]',
+        divider: 'border-[#E2E8E5]',
+        link: 'text-[#123D32] hover:text-[#176B50]',
+        btn: `linear-gradient(90deg, ${LOGIN_BRAND.primary} 0%, ${LOGIN_BRAND.secondaryGreen} 100%)`,
+        btnText: 'text-white',
+      };
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [remember, setRemember] = React.useState(false);
@@ -106,12 +134,16 @@ export function LoginFormCard({ className }) {
   return (
     <div
       className={cn(
-        'w-full max-w-[460px] rounded-2xl border bg-white px-6 py-7 sm:px-9 sm:py-8',
-        'border-[#E2E8E5] shadow-[0_12px_40px_rgba(7,61,48,0.08)]',
+        'w-full max-w-[460px] rounded-2xl border px-6 py-7 sm:px-9 sm:py-8',
+        ui.card,
         className,
       )}
     >
-      <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E2E8E5] bg-[#F3F8F5] p-1">
+      <div className={cn(
+          'mb-5 grid grid-cols-2 gap-1.5 rounded-2xl border p-1',
+          isDevMode ? 'border-white/10 bg-[#0B1210]' : 'border-[#E2E8E5] bg-[#F3F8F5]',
+        )}
+      >
         <button
           type="button"
           onClick={() => switchMode('admin')}
@@ -119,7 +151,9 @@ export function LoginFormCard({ className }) {
             'flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all',
             !isDevMode
               ? 'bg-white text-[#123D32] shadow-xs'
-              : 'text-[#64748B] hover:text-[#123D32]',
+              : isDevMode
+                ? 'text-[#8AA399] hover:text-white'
+                : 'text-[#64748B] hover:text-[#123D32]',
           )}
         >
           <span className={cn('size-1.5 rounded-full', !isDevMode ? 'bg-[#123D32]' : 'bg-transparent')} />
@@ -131,31 +165,37 @@ export function LoginFormCard({ className }) {
           className={cn(
             'flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all',
             isDevMode
-              ? 'bg-gradient-to-r from-[#04913c] to-[#0b7a36] text-white shadow-xs'
+              ? 'bg-[#34D399] text-[#04130E] shadow-xs'
               : 'text-[#64748B] hover:text-[#123D32]',
           )}
         >
-          <span className={cn('size-1.5 rounded-full', isDevMode ? 'bg-emerald-200' : 'bg-transparent')} />
+          <span className={cn('size-1.5 rounded-full', isDevMode ? 'bg-[#04130E]' : 'bg-transparent')} />
           Developer Login
         </button>
       </div>
 
       <div className="flex flex-col items-center text-center">
-        <QbSuiteLogoMark size="sm" />
+        {isDevMode ? (
+          <div className="flex size-10 items-center justify-center rounded-[12px] border border-[#34D399]/30 bg-[#34D399]/10">
+            <FontAwesomeIcon icon={faTerminal} className="size-[18px] text-[#34D399]" aria-hidden />
+          </div>
+        ) : (
+          <QbSuiteLogoMark size="sm" />
+        )}
         <div className="mt-3 flex items-center gap-2">
           <h2
             className="text-xl font-bold tracking-tight sm:text-2xl"
-            style={{ color: LOGIN_BRAND.navy }}
+            style={{ color: ui.title }}
           >
             {isDevMode ? 'Developer Workspace' : 'Welcome Back'}
           </h2>
           {isDevMode && (
-            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#04913c]">
-              Dev Portal
+            <span className="rounded-md border border-[#34D399]/30 bg-[#34D399]/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#34D399]">
+              Dev
             </span>
           )}
         </div>
-        <p className="mt-1.5 text-sm" style={{ color: LOGIN_BRAND.muted }}>
+        <p className="mt-1.5 text-sm" style={{ color: ui.muted }}>
           {isDevMode
             ? 'Sign in with your Development Department credentials'
             : 'Sign in to your QB Suite Admin account to continue'}
@@ -163,9 +203,9 @@ export function LoginFormCard({ className }) {
       </div>
 
       {isDevMode ? (
-        <div className="mt-4 rounded-xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50/90 to-teal-50/70 px-3.5 py-3 text-xs text-[#123D32]">
-          <div className="font-bold text-[#04913c]">Development Department Access</div>
-          <p className="mt-0.5 text-[11px] text-slate-600">
+        <div className="mt-4 rounded-xl border border-[#34D399]/20 bg-[#34D399]/[0.06] px-3.5 py-3 text-xs">
+          <div className="font-mono font-bold text-[#34D399]">// Development Department Access</div>
+          <p className="mt-0.5 text-[11px] text-[#8AA399]">
             Authorized for active Engineering, QA, DevOps, and Tech Lead accounts.
           </p>
         </div>
@@ -195,7 +235,7 @@ export function LoginFormCard({ className }) {
           <label
             htmlFor="admin-login-email"
             className="block text-[13px] font-semibold"
-            style={{ color: LOGIN_BRAND.navy }}
+            style={{ color: ui.label }}
           >
             {isDevMode ? 'Employee Email / Login ID' : 'Email Address'}
           </label>
@@ -203,7 +243,7 @@ export function LoginFormCard({ className }) {
             <FontAwesomeIcon
               icon={icons.mail}
               className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2"
-              style={{ color: LOGIN_BRAND.muted }}
+              style={{ color: ui.muted }}
               aria-hidden
             />
             <input
@@ -222,12 +262,9 @@ export function LoginFormCard({ className }) {
               }}
               className={cn(
                 'h-11 w-full rounded-xl border pr-3 pl-10 text-sm outline-none transition-[border-color,box-shadow]',
-                'bg-white placeholder:text-[#94A3B8]',
-                fieldErrors.email
-                  ? 'border-[#DC2626] ring-2 ring-red-100'
-                  : 'border-[#E2E8E5] focus:border-[#123D32] focus:ring-2 focus:ring-[#E8F1EC]',
+                fieldErrors.email ? 'border-[#DC2626] ring-2 ring-red-100/30' : ui.input,
+                fieldErrors.email && (isDevMode ? 'bg-[#0B1210] text-[#E6F2EC]' : 'bg-white text-[#142D25]'),
               )}
-              style={{ color: LOGIN_BRAND.navy }}
               aria-invalid={!!fieldErrors.email}
               aria-describedby={fieldErrors.email ? 'admin-login-email-error' : undefined}
               required
@@ -244,7 +281,7 @@ export function LoginFormCard({ className }) {
           <label
             htmlFor="admin-login-password"
             className="block text-[13px] font-semibold"
-            style={{ color: LOGIN_BRAND.navy }}
+            style={{ color: ui.label }}
           >
             Password
           </label>
@@ -252,7 +289,7 @@ export function LoginFormCard({ className }) {
             <FontAwesomeIcon
               icon={icons.lock}
               className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2"
-              style={{ color: LOGIN_BRAND.muted }}
+              style={{ color: ui.muted }}
               aria-hidden
             />
             <input
@@ -270,12 +307,9 @@ export function LoginFormCard({ className }) {
               }}
               className={cn(
                 'h-11 w-full rounded-xl border pr-11 pl-10 text-sm outline-none transition-[border-color,box-shadow]',
-                'bg-white placeholder:text-[#94A3B8]',
-                fieldErrors.password
-                  ? 'border-[#DC2626] ring-2 ring-red-100'
-                  : 'border-[#E2E8E5] focus:border-[#123D32] focus:ring-2 focus:ring-[#E8F1EC]',
+                fieldErrors.password ? 'border-[#DC2626] ring-2 ring-red-100/30' : ui.input,
+                fieldErrors.password && (isDevMode ? 'bg-[#0B1210] text-[#E6F2EC]' : 'bg-white text-[#142D25]'),
               )}
-              style={{ color: LOGIN_BRAND.navy }}
               aria-invalid={!!fieldErrors.password}
               aria-describedby={fieldErrors.password ? 'admin-login-password-error' : undefined}
               required
@@ -283,7 +317,12 @@ export function LoginFormCard({ className }) {
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748B] transition hover:bg-[#F3F8F5] hover:text-[#142D25]"
+              className={cn(
+                'absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg transition',
+                isDevMode
+                  ? 'text-[#8AA399] hover:bg-white/10 hover:text-white'
+                  : 'text-[#64748B] hover:bg-[#F3F8F5] hover:text-[#142D25]',
+              )}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
               {showPassword ? (
@@ -301,18 +340,18 @@ export function LoginFormCard({ className }) {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-medium text-[#475569]">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-medium" style={{ color: isDevMode ? '#8AA399' : '#475569' }}>
             <input
               type="checkbox"
               checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
-              className="size-4 rounded border-[#E2E8E5] accent-[#123D32] focus:ring-[#123D32]/30"
+              className={cn('size-4 rounded', isDevMode ? 'accent-[#34D399]' : 'border-[#E2E8E5] accent-[#123D32]')}
             />
             Remember me
           </label>
           <Link
             href="/forgot-password"
-            className="text-[13px] font-semibold text-[#123D32] transition hover:text-[#176B50]"
+            className={cn('text-[13px] font-semibold transition', ui.link)}
           >
             Forgot Password?
           </Link>
@@ -321,10 +360,11 @@ export function LoginFormCard({ className }) {
         <button
           type="submit"
           disabled={loading}
-          className="mt-1 flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold text-white shadow-[0_6px_18px_rgba(18,61,50,0.24)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
-          style={{
-            background: `linear-gradient(90deg, ${LOGIN_BRAND.primary} 0%, ${LOGIN_BRAND.secondaryGreen} 100%)`,
-          }}
+          className={cn(
+            'mt-1 flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold shadow-[0_6px_18px_rgba(18,61,50,0.24)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70',
+            ui.btnText,
+          )}
+          style={{ background: ui.btn }}
         >
           {loading ? (
             <>
@@ -342,30 +382,30 @@ export function LoginFormCard({ className }) {
           <button
             type="button"
             onClick={() => switchMode('admin')}
-            className="w-full py-1 text-center text-xs font-semibold text-[#123D32] hover:underline"
+            className={cn('w-full py-1 text-center text-xs font-semibold hover:underline', ui.link)}
           >
             ← Back to Admin Login
           </button>
         ) : null}
       </form>
 
-      <div className="mt-5 border-t border-[#E2E8E5] pt-4 text-center">
-        <p className="text-xs text-[#64748B]">
+      <div className={cn('mt-5 border-t pt-4 text-center', ui.divider)}>
+        <p className="text-xs" style={{ color: ui.muted }}>
           Need workspace access or account help?{' '}
           <button
             type="button"
             onClick={() => setShowAdminHelp((prev) => !prev)}
-            className="font-semibold text-[#123D32] underline-offset-2 hover:underline"
+            className={cn('font-semibold underline-offset-2 hover:underline', isDevMode ? 'text-[#34D399]' : 'text-[#123D32]')}
           >
             Contact Your Administrator
           </button>
         </p>
         {showAdminHelp ? (
-          <div className="mt-2.5 rounded-xl border border-[#E2E8E5] bg-[#F3F8F5] px-3 py-2 text-left text-xs text-[#142D25]">
+          <div className={cn('mt-2.5 rounded-xl border px-3 py-2 text-left text-xs', isDevMode ? 'border-white/10 bg-[#0B1210] text-[#E6F2EC]' : 'border-[#E2E8E5] bg-[#F3F8F5] text-[#142D25]')}>
             <p className="font-semibold">Administrator Support</p>
-            <p className="mt-0.5 text-[#64748B]">
+            <p className="mt-0.5" style={{ color: ui.muted }}>
               Reach your organization&apos;s Super Admin or email{' '}
-              <a href="mailto:support@qbapp.online" className="font-medium text-[#123D32] underline">
+              <a href="mailto:support@qbapp.online" className="font-medium underline" style={{ color: isDevMode ? '#34D399' : '#123D32' }}>
                 support@qbapp.online
               </a>{' '}
               to provision or unlock your account.

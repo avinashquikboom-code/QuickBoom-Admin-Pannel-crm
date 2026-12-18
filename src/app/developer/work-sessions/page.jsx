@@ -3,6 +3,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Clock, Loader2, Pause, Play, Square } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
+import {
+  Badge,
+  Card,
+  CardHeader,
+  EmptyState,
+  LoadingState,
+  Page,
+  PageHeader,
+  StatusBadge,
+  btn,
+  fmtDate,
+  fmtClock,
+  pretty,
+} from '@/components/developer/ui';
 import { devApiGet, devApiPost } from '@/lib/api/developer-client';
 
 export default function DeveloperWorkSessionsPage() {
@@ -50,104 +64,106 @@ export default function DeveloperWorkSessionsPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#04913c]" />
-        Loading work sessions...
-      </div>
-    );
-  }
+  if (loading) return <LoadingState label="Loading work sessions…" />;
 
   const wsStatus = String(current?.status || 'NONE').toUpperCase();
+  const running = wsStatus === 'ACTIVE' || wsStatus === 'WORKING';
+
+  const duration = (a, b) => {
+    if (!a) return '—';
+    const ms = (b ? new Date(b) : new Date()) - new Date(a);
+    if (!Number.isFinite(ms) || ms < 0) return '—';
+    const m = Math.floor(ms / 60000);
+    return `${Math.floor(m / 60)}h ${m % 60}m`;
+  };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-[#04913c]">
-            <Clock className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="text-sm font-bold text-slate-900">
-              Current Status: {wsStatus === 'NONE' ? 'Not Started' : wsStatus}
-            </div>
-            <div className="text-xs text-slate-500">
-              {current?.startedAt
-                ? `Started ${new Date(current.startedAt).toLocaleString()}`
-                : 'No active session running'}
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {(wsStatus === 'NONE' || wsStatus === 'COMPLETED') && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => act('start')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#04913c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#037831]"
-            >
-              <Play className="h-3.5 w-3.5" /> Start Work
-            </button>
-          )}
-          {(wsStatus === 'ACTIVE' || wsStatus === 'WORKING') && (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => act('pause')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800"
-              >
-                <Pause className="h-3.5 w-3.5" /> Pause Work
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => act('complete')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white"
-              >
-                <Square className="h-3.5 w-3.5" /> Complete Work
-              </button>
-            </>
-          )}
-          {wsStatus === 'PAUSED' && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => act('resume')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#04913c] px-4 py-2 text-xs font-semibold text-white"
-            >
-              <Play className="h-3.5 w-3.5" /> Resume Work
-            </button>
-          )}
-        </div>
-      </div>
+    <Page>
+      <PageHeader eyebrow="Work Sessions" title="Work Sessions" subtitle="Log the time you actively spend developing." />
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <h2 className="mb-3 text-sm font-bold text-slate-900">Work Session Logs</h2>
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-5 p-6">
+          <div className="flex items-center gap-4">
+            <span
+              className={`flex h-14 w-14 items-center justify-center rounded-2xl ${
+                running ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              <Clock className="h-6 w-6" />
+            </span>
+            <div>
+              <Badge tone={running ? 'emerald' : wsStatus === 'PAUSED' ? 'amber' : 'slate'} dot>
+                {wsStatus === 'NONE' ? 'Not Started' : pretty(wsStatus)}
+              </Badge>
+              <p className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900">
+                {current?.startedAt ? duration(current.startedAt, current.endedAt) : '0h 0m'}
+              </p>
+              <p className="text-xs text-slate-500">
+                {current?.startedAt ? `Started ${fmtDate(current.startedAt)} at ${fmtClock(current.startedAt)}` : 'No active session running'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(wsStatus === 'NONE' || wsStatus === 'COMPLETED') && (
+              <button type="button" disabled={busy} onClick={() => act('start')} className={`${btn.primary} px-5 py-2.5`}>
+                <Play className="h-4 w-4" /> Start Work
+              </button>
+            )}
+            {running && (
+              <>
+                <button type="button" disabled={busy} onClick={() => act('pause')} className={`${btn.warn} px-4 py-2.5`}>
+                  <Pause className="h-4 w-4" /> Pause
+                </button>
+                <button type="button" disabled={busy} onClick={() => act('complete')} className={`${btn.dark} px-4 py-2.5`}>
+                  <Square className="h-4 w-4" /> Complete
+                </button>
+              </>
+            )}
+            {wsStatus === 'PAUSED' && (
+              <>
+                <button type="button" disabled={busy} onClick={() => act('resume')} className={`${btn.primary} px-4 py-2.5`}>
+                  <Play className="h-4 w-4" /> Resume
+                </button>
+                <button type="button" disabled={busy} onClick={() => act('complete')} className={`${btn.dark} px-4 py-2.5`}>
+                  <Square className="h-4 w-4" /> Complete
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title="Session History" subtitle={`${history.length} session${history.length === 1 ? '' : 's'}`} />
         {history.length === 0 ? (
-          <p className="text-xs text-slate-500">No session history yet.</p>
+          <EmptyState icon={Clock} title="No sessions yet" text="Completed sessions will be listed here." />
         ) : (
-          <div className="divide-y divide-slate-100">
-            {history.map((s) => (
-              <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                <div>
-                  <div className="font-semibold text-slate-900">
-                    {s.startedAt ? new Date(s.startedAt).toLocaleDateString() : 'Session'}
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    {s.startedAt ? new Date(s.startedAt).toLocaleTimeString() : ''} →{' '}
-                    {s.endedAt ? new Date(s.endedAt).toLocaleTimeString() : 'Ongoing'}
-                  </div>
-                </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                  {s.status}
-                </span>
-              </div>
-            ))}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="px-5 py-2.5">Date</th>
+                  <th className="px-5 py-2.5">Start</th>
+                  <th className="px-5 py-2.5">End</th>
+                  <th className="px-5 py-2.5">Duration</th>
+                  <th className="px-5 py-2.5">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {history.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3 font-medium text-slate-900">{fmtDate(s.startedAt)}</td>
+                    <td className="px-5 py-3 text-slate-600">{fmtClock(s.startedAt)}</td>
+                    <td className="px-5 py-3 text-slate-600">{s.endedAt ? fmtClock(s.endedAt) : 'Ongoing'}</td>
+                    <td className="px-5 py-3 text-slate-600">{duration(s.startedAt, s.endedAt)}</td>
+                    <td className="px-5 py-3"><StatusBadge status={s.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
-      </div>
-    </div>
+      </Card>
+    </Page>
   );
 }
