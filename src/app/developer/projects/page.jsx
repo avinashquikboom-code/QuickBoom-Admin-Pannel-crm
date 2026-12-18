@@ -46,13 +46,13 @@ export default function DeveloperProjectsPage() {
         title="Assigned Projects"
         subtitle={`${projects.length} project${projects.length === 1 ? '' : 's'} you are part of.`}
         actions={
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search projects…"
-              className={`${inputCls} w-56 pl-9`}
+              className={`${inputCls} pl-9 sm:w-60`}
             />
           </div>
         }
@@ -63,11 +63,11 @@ export default function DeveloperProjectsPage() {
           <EmptyState icon={FolderKanban} title="No projects found" text="Projects assigned to you will appear here." />
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
           {filtered.map((p) => {
             const pct = Number(p.progress ?? p.completionPercentage);
             return (
-              <Card key={p.id} className="flex flex-col p-5 transition hover:border-emerald-300 hover:shadow-md">
+              <Card key={p.id} className="flex min-w-0 flex-col p-4 sm:p-5 transition hover:border-emerald-300 hover:shadow-md">
                 <div className="flex items-start justify-between gap-2">
                   <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                     <FolderKanban className="h-5 w-5" />
@@ -77,7 +77,7 @@ export default function DeveloperProjectsPage() {
                 <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   {p.projectCode || `PRJ-${p.id}`}
                 </p>
-                <h3 className="mt-0.5 text-base font-semibold text-slate-900">{p.name}</h3>
+                <h3 className="mt-0.5 break-words text-base font-semibold text-slate-900">{p.name}</h3>
                 <p className="mt-1.5 line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-slate-500">
                   {p.description || 'No description provided.'}
                 </p>

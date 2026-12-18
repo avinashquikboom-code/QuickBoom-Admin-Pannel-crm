@@ -53,7 +53,7 @@ export default function DeveloperChatPage() {
               {conversations.map((c) => {
                 const title = c.title || c.otherParticipant?.name || `Conversation #${c.id}`;
                 return (
-                  <li key={c.id} className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-slate-50/70">
+                  <li key={c.id} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-slate-50/70 sm:px-5">
                     <Avatar name={title} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-900">{title}</p>
@@ -78,7 +78,7 @@ export default function DeveloperChatPage() {
           ) : (
             <ul className="divide-y divide-slate-100">
               {members.map((m) => (
-                <li key={m.id} className="flex items-center gap-3 px-5 py-3">
+                <li key={m.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
                   <Avatar name={nameOf(m)} size="sm" />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-slate-900">{nameOf(m)}</p>

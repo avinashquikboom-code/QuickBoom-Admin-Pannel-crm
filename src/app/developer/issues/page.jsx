@@ -51,7 +51,7 @@ export default function DeveloperIssuesPage() {
     <Page>
       <PageHeader eyebrow="Issues" title="Issues & Bugs" subtitle="Track bugs and problems reported across your projects." />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label="Total" value={stats?.total ?? issues.length} icon={Bug} tone="slate" />
         <StatCard label="Open" value={stats?.open ?? 0} icon={CircleDot} tone="sky" />
         <StatCard label="In Progress" value={stats?.inProgress ?? 0} icon={CheckCircle2} tone="amber" />
@@ -59,8 +59,8 @@ export default function DeveloperIssuesPage() {
       </div>
 
       <Card>
-        <div className="border-b border-slate-100 p-4">
-          <div className="relative max-w-sm">
+        <div className="border-b border-slate-100 p-3 sm:p-4">
+          <div className="relative w-full sm:max-w-sm">
             <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
             <input
               value={search}
@@ -75,20 +75,20 @@ export default function DeveloperIssuesPage() {
         ) : (
           <ul className="divide-y divide-slate-100">
             {filtered.map((iss) => (
-              <li key={iss.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50/70">
+              <li key={iss.id} className="flex flex-col gap-2.5 px-4 py-3.5 transition hover:bg-slate-50/70 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-4">
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
                     <Bug className="h-4 w-4" />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900">{iss.title}</p>
+                    <p className="text-sm font-semibold text-slate-900 sm:truncate">{iss.title}</p>
                     <p className="mt-0.5 text-xs text-slate-500">
                       <span className="font-mono">{iss.issueCode || `#${iss.id}`}</span> · {iss.project?.name || 'General'}
                       {iss.createdAt ? ` · ${fmtDate(iss.createdAt)}` : ''}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 max-sm:pl-11">
                   <Badge tone={priorityTone(iss.severity)}>{pretty(iss.severity || 'MEDIUM')}</Badge>
                   <StatusBadge status={iss.status} />
                 </div>

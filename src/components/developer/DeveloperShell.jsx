@@ -194,8 +194,8 @@ export default function DeveloperShell({ children }) {
       )}
 
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="z-30 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-md sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="z-30 flex h-14 shrink-0 sm:h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white/90 px-3 backdrop-blur-md sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
@@ -204,14 +204,14 @@ export default function DeveloperShell({ children }) {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex min-w-0 items-center gap-2 text-sm">
               <span className="hidden text-slate-400 sm:inline">Developer</span>
               <span className="hidden text-slate-300 sm:inline">/</span>
-              <h1 className="font-semibold text-slate-900">{activeItem.name}</h1>
+              <h1 className="truncate font-semibold text-slate-900">{activeItem.name}</h1>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-slate-500 md:block">
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="hidden text-xs text-slate-500 lg:block">
               {new Date().toLocaleDateString('en-IN', {
                 weekday: 'short',
                 day: '2-digit',
@@ -229,7 +229,7 @@ export default function DeveloperShell({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 pb-24 sm:p-6 sm:pb-24 [overscroll-behavior-y:contain] [-webkit-overflow-scrolling:touch]">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24 [overscroll-behavior-y:contain] [-webkit-overflow-scrolling:touch]">
           {children}
         </main>
       </div>
