@@ -156,7 +156,7 @@ export default function DeveloperAttendancePage() {
           subtitle={`${today?.assignedOffice?.name || 'Office'} (${today?.workMode || 'OFFICE'})${today?.assignedShift?.name ? ` · Shift ${today.assignedShift.name}` : ''}`}
           action={<Badge tone={tone} dot>{label}</Badge>}
         />
-        <div className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:p-5">
           <div className="rounded-lg bg-slate-50 p-3.5">
             <div className="text-[11px] font-medium text-slate-500">Punch In</div>
             <div className="mt-1 text-lg font-bold text-slate-900">{formatClock(today?.punchInTime)}</div>
@@ -174,9 +174,9 @@ export default function DeveloperAttendancePage() {
             <div className="mt-1 text-lg font-bold text-slate-900">{today?.totalBreakDuration || '0h 0m'}</div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-3.5">
-          <MapPin className="h-3.5 w-3.5 text-slate-400" />
-          <span className="mr-auto text-xs text-slate-500">Location access is required to punch.</span>
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3.5 sm:px-5 [&>button]:max-sm:flex-1">
+          <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <span className="mr-auto min-w-0 flex-1 text-xs text-slate-500 max-sm:basis-[calc(100%-1.5rem)]">Location access is required to punch.</span>
           {!punchedIn && !checkedOut && (
             <button type="button" disabled={busy} onClick={() => handlePunch('check-in')} className={btn.primary}>
               <LogIn className="h-4 w-4" />
@@ -198,7 +198,7 @@ export default function DeveloperAttendancePage() {
         </div>
       </Card>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
         <StatCard label="Records" value={records.length} icon={CalendarCheck2} hint="This period" />
         <StatCard label="Present Days" value={presentDays} icon={CalendarCheck2} tone="sky" />
         <StatCard label="Hours Logged" value={`${totalHours.toFixed(1)}h`} icon={Clock} tone="violet" />
@@ -209,15 +209,15 @@ export default function DeveloperAttendancePage() {
           title="Attendance Log"
           subtitle={`${records.length} record${records.length === 1 ? '' : 's'}`}
           action={
-            <div className="flex items-center gap-2">
-              <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className={`${inputCls} !w-auto !py-1.5 text-xs font-semibold`}>
+            <div className="flex items-center gap-2 max-sm:w-full [&>select]:max-sm:flex-1">
+              <select aria-label="Month" value={month} onChange={(e) => setMonth(Number(e.target.value))} className={`${inputCls} !w-auto !py-1.5 text-xs font-semibold`}>
                 {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
                   <option key={m} value={m}>
                     {new Date(2026, m - 1, 1).toLocaleString('en-US', { month: 'long' })}
                   </option>
                 ))}
               </select>
-              <select value={year} onChange={(e) => setYear(Number(e.target.value))} className={`${inputCls} !w-auto !py-1.5 text-xs font-semibold`}>
+              <select aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))} className={`${inputCls} !w-auto !py-1.5 text-xs font-semibold`}>
                 {[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map((y) => (
                   <option key={y} value={y}>
                     {y}
@@ -232,7 +232,22 @@ export default function DeveloperAttendancePage() {
         ) : records.length === 0 ? (
           <EmptyState icon={CalendarCheck2} title="No records for this month" text="Try another month or punch in today." />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="divide-y divide-slate-100 sm:hidden">
+            {records.map((r, i) => (
+              <li key={r.id || i} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900">{fmtDate(r.date)}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {formatClock(r.punchIn || r.punchInTime || r.checkIn)} → {formatClock(r.punchOut || r.punchOutTime || r.checkOut)}
+                    {r.workingHours ? ` · ${Number(r.workingHours).toFixed(1)}h` : ''}
+                  </p>
+                </div>
+                <StatusBadge status={r.status || 'PRESENT'} />
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -256,6 +271,7 @@ export default function DeveloperAttendancePage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
     </Page>

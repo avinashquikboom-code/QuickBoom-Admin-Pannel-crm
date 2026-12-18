@@ -21,20 +21,20 @@ export const inputCls =
 
 /* ---------- layout ---------- */
 export function Page({ children, className }) {
-  return <div className={cn('mx-auto w-full max-w-6xl space-y-6', className)}>{children}</div>;
+  return <div className={cn('mx-auto w-full min-w-0 max-w-6xl space-y-4 sm:space-y-6 2xl:max-w-7xl', className)}>{children}</div>;
 }
 
 export function PageHeader({ eyebrow, title, subtitle, actions }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div>
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+      <div className="min-w-0">
         {eyebrow ? (
           <p className="text-[11px] font-semibold uppercase tracking-widest text-emerald-600">{eyebrow}</p>
         ) : null}
-        <h2 className="mt-0.5 text-xl font-bold tracking-tight text-slate-900">{title}</h2>
+        <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">{title}</h2>
         {subtitle ? <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto [&>*]:max-sm:flex-1">{actions}</div> : null}
     </div>
   );
 }
@@ -52,14 +52,14 @@ export function Card({ className, children, ...rest }) {
 
 export function CardHeader({ title, subtitle, action, icon: Icon }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
-      <div className="flex items-center gap-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-100 px-4 py-3.5 sm:px-5">
+      <div className="flex min-w-0 items-center gap-2.5">
         {Icon ? (
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
             <Icon className="h-4 w-4" />
           </span>
         ) : null}
-        <div>
+        <div className="min-w-0">
           <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
           {subtitle ? <p className="text-xs text-slate-500">{subtitle}</p> : null}
         </div>
@@ -81,7 +81,7 @@ const TONES = {
 export function StatCard({ label, value, icon: Icon, tone = 'emerald', href, hint }) {
   const t = TONES[tone] || TONES.emerald;
   const body = (
-    <Card className={cn('p-4 transition', href && 'hover:border-emerald-300 hover:shadow-md')}>
+    <Card className={cn('h-full p-3.5 transition sm:p-4', href && 'hover:border-emerald-300 hover:shadow-md')}>
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium text-slate-500">{label}</span>
         {Icon ? (
@@ -90,11 +90,11 @@ export function StatCard({ label, value, icon: Icon, tone = 'emerald', href, hin
           </span>
         ) : null}
       </div>
-      <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900">{value}</div>
+      <div className="mt-2 truncate text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">{value}</div>
       {hint ? <div className="mt-0.5 text-xs text-slate-500">{hint}</div> : null}
     </Card>
   );
-  return href ? <Link href={href}>{body}</Link> : body;
+  return href ? <Link href={href} className="block min-w-0">{body}</Link> : body;
 }
 
 export function Badge({ tone = 'slate', dot, children, className }) {
@@ -167,14 +167,15 @@ export function EmptyState({ icon: Icon = Inbox, title, text }) {
 
 export function Segmented({ options, value, onChange }) {
   return (
-    <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100/70 p-1">
+    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:overflow-visible sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="inline-flex gap-1 rounded-xl border border-slate-200 bg-slate-100/70 p-1 sm:flex-wrap">
       {options.map((o) => (
         <button
           key={o.id}
           type="button"
           onClick={() => onChange(o.id)}
           className={cn(
-            'rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+            'whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition',
             value === o.id ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-800',
           )}
         >
@@ -186,6 +187,7 @@ export function Segmented({ options, value, onChange }) {
           ) : null}
         </button>
       ))}
+    </div>
     </div>
   );
 }

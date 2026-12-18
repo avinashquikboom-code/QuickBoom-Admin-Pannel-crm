@@ -147,16 +147,16 @@ function DashboardSkeleton() {
   return (
     <Page>
       <div className="h-32 animate-pulse rounded-xl border border-slate-200 bg-white p-6" />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-5">
         {[0, 1, 2, 3, 4].map((i) => (
           <div key={i} className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white" />
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
         <div className="h-52 animate-pulse rounded-xl border border-slate-200 bg-white" />
         <div className="h-52 animate-pulse rounded-xl border border-slate-200 bg-white" />
       </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
         <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white" />
         <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white" />
         <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white" />
@@ -408,10 +408,10 @@ export default function DeveloperHomePage() {
       )}
 
       {/* 1. Welcome Banner */}
-      <Card className="relative overflow-hidden p-5 sm:p-6">
+      <Card className="relative overflow-hidden p-4 sm:p-6">
         <div aria-hidden className="absolute inset-y-0 left-0 w-1.5 bg-emerald-600" />
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-center gap-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <Avatar name={fullName} size="lg" />
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
@@ -436,7 +436,7 @@ export default function DeveloperHomePage() {
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5 [&>button]:max-sm:flex-1">
             <Badge tone={attTone} dot>
               {attLabel}
             </Badge>
@@ -461,7 +461,7 @@ export default function DeveloperHomePage() {
       </Card>
 
       {/* 2. Five KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-5">
         <Link href="/developer/tasks" className="block">
           <Card className="h-full p-4 transition hover:border-emerald-300 hover:shadow-md">
             <div className="flex items-center justify-between">
@@ -556,7 +556,7 @@ export default function DeveloperHomePage() {
       </div>
 
       {/* 3. Today's Attendance + Work Session */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
         <Card className="flex flex-col">
           <CardHeader
             icon={CalendarCheck2}
@@ -564,7 +564,7 @@ export default function DeveloperHomePage() {
             subtitle={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' })}
             action={<Badge tone={attTone} dot>{attLabel}</Badge>}
           />
-          <div className="flex flex-1 flex-col justify-between gap-4 p-5">
+          <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
             <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200 bg-slate-50/70 py-3.5 text-center">
               <div>
                 <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Punch In</div>
@@ -624,7 +624,7 @@ export default function DeveloperHomePage() {
               </Badge>
             }
           />
-          <div className="flex flex-1 flex-col justify-between gap-4 p-5">
+          <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
             <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3.5">
               <div>
                 <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Live Session Duration</div>
@@ -671,7 +671,7 @@ export default function DeveloperHomePage() {
       </div>
 
       {/* 4. Upcoming Deadlines + Recent Projects + Recent Issues & Bugs */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
         <Card>
           <CardHeader
             icon={CalendarClock}
@@ -784,7 +784,7 @@ export default function DeveloperHomePage() {
       </div>
 
       {/* 5. Recent Tasks + Recent Activity + Weekly Summary */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
         <Card>
           <CardHeader
             icon={CheckSquare}

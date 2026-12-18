@@ -82,7 +82,7 @@ export default function DeveloperWorkSessionsPage() {
       <PageHeader eyebrow="Work Sessions" title="Work Sessions" subtitle="Log the time you actively spend developing." />
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-5 p-6">
+        <div className="flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-5 sm:p-6">
           <div className="flex items-center gap-4">
             <span
               className={`flex h-14 w-14 items-center justify-center rounded-2xl ${
@@ -103,7 +103,7 @@ export default function DeveloperWorkSessionsPage() {
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 [&>button]:max-sm:flex-1">
             {(wsStatus === 'NONE' || wsStatus === 'COMPLETED') && (
               <button type="button" disabled={busy} onClick={() => act('start')} className={`${btn.primary} px-5 py-2.5`}>
                 <Play className="h-4 w-4" /> Start Work
@@ -138,7 +138,21 @@ export default function DeveloperWorkSessionsPage() {
         {history.length === 0 ? (
           <EmptyState icon={Clock} title="No sessions yet" text="Completed sessions will be listed here." />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="divide-y divide-slate-100 sm:hidden">
+            {history.map((s) => (
+              <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900">{fmtDate(s.startedAt)}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {fmtClock(s.startedAt)} → {s.endedAt ? fmtClock(s.endedAt) : 'Ongoing'} · {duration(s.startedAt, s.endedAt)}
+                  </p>
+                </div>
+                <StatusBadge status={s.status} />
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -162,6 +176,7 @@ export default function DeveloperWorkSessionsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
     </Page>
