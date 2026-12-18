@@ -8,14 +8,17 @@ import {
   faClock,
   faComment,
   faExclamationTriangle,
+  faEye,
   faMagnifyingGlass,
   faPaperclip,
   faPaperPlane,
+  faPenToSquare,
   faPlus,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@/components/icons/FontAwesomeIcon';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DataTable } from '@/components/common/DataTable';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { Textarea } from '@/components/common/Textarea';
@@ -61,6 +64,18 @@ const STATUS_BADGE = {
   RESOLVED: 'bg-emerald-50 text-emerald-700',
   CLOSED: 'bg-slate-100 text-slate-500',
   REOPENED: 'bg-amber-50 text-amber-800',
+};
+
+const EMPTY_FORM = {
+  title: '',
+  description: '',
+  issueType: 'BUG',
+  projectId: '',
+  relatedTaskId: '',
+  severity: 'MEDIUM',
+  assignedToId: '',
+  notes: '',
+  attachments: [],
 };
 
 function SearchableDropdown({
@@ -161,10 +176,21 @@ export default function ProjectIssuesPage() {
   const [issues, setIssues] = React.useState([]);
   const [projects, setProjects] = React.useState([]);
   const [developers, setDevelopers] = React.useState([]);
+
+  // Server-side filters & pagination
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState('ALL');
   const [severityFilter, setSeverityFilter] = React.useState('ALL');
+  const [typeFilter, setTypeFilter] = React.useState('ALL');
   const [projectFilter, setProjectFilter] = React.useState('ALL');
+  const [assigneeFilter, setAssigneeFilter] = React.useState('ALL');
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(25);
+  const [pagination, setPagination] = React.useState({ page: 1, limit: 25, total: 0, totalPages: 1 });
+
+  // Row selection
+  const [selectedRows, setSelectedRows] = React.useState([]);
+  const [selectionResetToken, setSelectionResetToken] = React.useState(0);
 
   // Detail drawer
   const [detailOpen, setDetailOpen] = React.useState(false);
@@ -175,23 +201,16 @@ export default function ProjectIssuesPage() {
   const [assigneeUpdate, setAssigneeUpdate] = React.useState('');
   const [attachmentUrls, setAttachmentUrls] = React.useState({});
 
-  // Create Issue / Bug drawer
-  const [createOpen, setCreateOpen] = React.useState(false);
-  const [creating, setCreating] = React.useState(false);
+  // Create / Edit Issue drawer
+  const [formOpen, setFormOpen] = React.useState(false);
+  const [formMode, setFormMode] = React.useState('create'); // 'create' | 'edit'
+  const [editingIssueId, setEditingIssueId] = React.useState(null);
+  const [savingForm, setSavingForm] = React.useState(false);
   const [uploadingAtt, setUploadingAtt] = React.useState(false);
   const [projectTasks, setProjectTasks] = React.useState([]);
   const [loadingTasks, setLoadingTasks] = React.useState(false);
-  const [form, setForm] = React.useState({
-    title: '',
-    description: '',
-    issueType: 'BUG',
-    projectId: '',
-    relatedTaskId: '',
-    severity: 'MEDIUM',
-    assignedToId: '',
-    notes: '',
-    attachments: [],
-  });
+  const [form, setForm] = React.useState(EMPTY_FORM);
+  const [initialFormJson, setInitialFormJson] = React.useState(JSON.stringify(EMPTY_FORM));
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -202,12 +221,22 @@ export default function ProjectIssuesPage() {
           search: search.trim() || undefined,
           status: statusFilter !== 'ALL' ? statusFilter : undefined,
           severity: severityFilter !== 'ALL' ? severityFilter : undefined,
+          issueType: typeFilter !== 'ALL' ? typeFilter : undefined,
           projectId: projectFilter !== 'ALL' ? Number(projectFilter) : undefined,
+          assignedToId: assigneeFilter !== 'ALL' ? Number(assigneeFilter) : undefined,
+          page,
+          limit: pageSize,
         }),
         hrmProjectsApi.listProjects({ limit: 100 }),
         hrmProjectsApi.getAvailableEmployees().catch(() => ({ items: [] })),
       ]);
-      setIssues(Array.isArray(issueRes) ? issueRes : issueRes?.items || []);
+      const items = Array.isArray(issueRes) ? issueRes : issueRes?.items || [];
+      setIssues(items);
+      if (issueRes?.pagination) {
+        setPagination(issueRes.pagination);
+      } else {
+        setPagination({ page: 1, limit: pageSize, total: items.length, totalPages: 1 });
+      }
       setProjects(projRes?.items || []);
       const devList = Array.isArray(devRes) ? devRes : devRes?.items || devRes?.employees || [];
       setDevelopers(devList);
@@ -216,13 +245,17 @@ export default function ProjectIssuesPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, severityFilter, projectFilter]);
+  }, [search, statusFilter, severityFilter, typeFilter, projectFilter, assigneeFilter, page, pageSize]);
 
   React.useEffect(() => {
     load();
   }, [load]);
 
-  // Load tasks when project changes in Create drawer
+  React.useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, severityFilter, typeFilter, projectFilter, assigneeFilter, pageSize]);
+
+  // Load tasks when project changes in Create/Edit drawer
   React.useEffect(() => {
     if (!form.projectId) {
       setProjectTasks([]);
@@ -277,6 +310,60 @@ export default function ProjectIssuesPage() {
     } catch (err) {
       toast({ title: 'Failed to load issue', description: hrmError(err), variant: 'destructive' });
     }
+  };
+
+  const openCreateDrawer = () => {
+    setFormMode('create');
+    setEditingIssueId(null);
+    setForm(EMPTY_FORM);
+    setInitialFormJson(JSON.stringify(EMPTY_FORM));
+    setFormOpen(true);
+  };
+
+  const openEditDrawer = async (issue) => {
+    setFormMode('edit');
+    setEditingIssueId(issue.id);
+    const seed = {
+      title: issue.title || '',
+      description: issue.description || '',
+      issueType: issue.issueType || 'BUG',
+      projectId: issue.projectId ? String(issue.projectId) : '',
+      relatedTaskId: issue.relatedTaskId ? String(issue.relatedTaskId) : '',
+      severity: issue.severity || 'MEDIUM',
+      assignedToId: issue.assignedToId ? String(issue.assignedToId) : '',
+      notes: issue.notes || '',
+      attachments: Array.isArray(issue.attachmentsJson) ? issue.attachmentsJson : [],
+    };
+    setForm(seed);
+    setInitialFormJson(JSON.stringify(seed));
+    setFormOpen(true);
+
+    try {
+      const detail = await hrmProjectsApi.getIssue(issue.id);
+      const hydrated = {
+        title: detail.title || '',
+        description: detail.description || '',
+        issueType: detail.issueType || 'BUG',
+        projectId: detail.projectId ? String(detail.projectId) : '',
+        relatedTaskId: detail.relatedTaskId ? String(detail.relatedTaskId) : '',
+        severity: detail.severity || 'MEDIUM',
+        assignedToId: detail.assignedToId ? String(detail.assignedToId) : '',
+        notes: detail.notes || '',
+        attachments: Array.isArray(detail.attachmentsJson) ? detail.attachmentsJson : [],
+      };
+      setForm(hydrated);
+      setInitialFormJson(JSON.stringify(hydrated));
+    } catch {
+      // keep row-level seed if detail fetch fails
+    }
+  };
+
+  const handleFormOpenChange = (nextOpen) => {
+    if (!nextOpen && JSON.stringify(form) !== initialFormJson) {
+      const confirmed = window.confirm('You have unsaved changes. Discard them?');
+      if (!confirmed) return;
+    }
+    setFormOpen(nextOpen);
   };
 
   const handleDetailSave = async () => {
@@ -341,7 +428,7 @@ export default function ProjectIssuesPage() {
     }
   };
 
-  const handleCreateSubmit = async (e) => {
+  const handleFormSubmit = async (e) => {
     e.preventDefault();
     if (!form.title.trim() || !form.description.trim() || !form.projectId) {
       toast({
@@ -351,38 +438,45 @@ export default function ProjectIssuesPage() {
       });
       return;
     }
-    setCreating(true);
+    setSavingForm(true);
     try {
-      await hrmProjectsApi.createIssue({
+      const payload = {
         projectId: Number(form.projectId),
-        relatedTaskId: form.relatedTaskId ? Number(form.relatedTaskId) : undefined,
+        relatedTaskId: form.relatedTaskId ? Number(form.relatedTaskId) : null,
         title: form.title.trim(),
         description: form.description.trim(),
         issueType: form.issueType,
         severity: form.severity,
         priority: form.severity,
-        assignedToId: form.assignedToId ? Number(form.assignedToId) : undefined,
-        notes: form.notes.trim() || undefined,
-        attachmentsJson: form.attachments.length > 0 ? form.attachments : undefined,
-      });
-      toast({ title: 'Issue created and synchronized with Developer Portal & App' });
-      setCreateOpen(false);
-      setForm({
-        title: '',
-        description: '',
-        issueType: 'BUG',
-        projectId: '',
-        relatedTaskId: '',
-        severity: 'MEDIUM',
-        assignedToId: '',
-        notes: '',
-        attachments: [],
-      });
+        assignedToId: form.assignedToId ? Number(form.assignedToId) : null,
+        notes: form.notes.trim() || null,
+        attachmentsJson: form.attachments.length > 0 ? form.attachments : [],
+      };
+
+      if (formMode === 'edit' && editingIssueId) {
+        await hrmProjectsApi.updateIssue(editingIssueId, payload);
+        toast({ title: `Issue #${editingIssueId} updated successfully` });
+        if (detailOpen && selectedIssue?.id === editingIssueId) {
+          const refreshed = await hrmProjectsApi.getIssue(editingIssueId);
+          setIssueDetail(refreshed);
+          setSelectedIssue(refreshed);
+        }
+      } else {
+        await hrmProjectsApi.createIssue(payload);
+        toast({ title: 'Issue created and synchronized with Developer Portal & App' });
+      }
+
+      setInitialFormJson(JSON.stringify(form));
+      setFormOpen(false);
       await load();
     } catch (err) {
-      toast({ title: 'Failed to create issue', description: hrmError(err), variant: 'destructive' });
+      toast({
+        title: formMode === 'edit' ? 'Failed to update issue' : 'Failed to create issue',
+        description: hrmError(err),
+        variant: 'destructive',
+      });
     } finally {
-      setCreating(false);
+      setSavingForm(false);
     }
   };
 
@@ -427,6 +521,153 @@ export default function ProjectIssuesPage() {
     [developers],
   );
 
+  const columns = React.useMemo(
+    () => [
+      {
+        id: 'issue',
+        accessorFn: (row) => `#${row.id} ${row.title}`,
+        header: 'Issue ID / Title',
+        cell: ({ row }) => {
+          const issue = row.original;
+          return (
+            <div
+              className="flex cursor-pointer items-start gap-2 min-w-[200px]"
+              onClick={() => openIssueDetail(issue)}
+            >
+              <FontAwesomeIcon icon={faBug} className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
+              <div className="min-w-0">
+                <div className="truncate font-semibold text-slate-900">
+                  #{issue.id} · {issue.title}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {issue._count?.comments || 0} comments
+                  {Array.isArray(issue.attachmentsJson) && issue.attachmentsJson.length > 0
+                    ? ` · ${issue.attachmentsJson.length} files`
+                    : ''}
+                </div>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: 'issueType',
+        header: 'Issue Type',
+        cell: ({ row }) => (
+          <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 whitespace-nowrap">
+            {(row.original.issueType || 'BUG').replace(/_/g, ' ')}
+          </span>
+        ),
+      },
+      {
+        id: 'project',
+        accessorFn: (row) => row.project?.name || '',
+        header: 'Project',
+        cell: ({ row }) => (
+          <span className="font-medium text-slate-700 whitespace-nowrap">
+            {row.original.project?.name || '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'relatedTask',
+        accessorFn: (row) => (row.relatedTask ? `#${row.relatedTask.id} ${row.relatedTask.title}` : ''),
+        header: 'Related Task',
+        cell: ({ row }) =>
+          row.original.relatedTask ? (
+            <span className="inline-flex max-w-[180px] truncate rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+              #{row.original.relatedTask.id} · {row.original.relatedTask.title}
+            </span>
+          ) : (
+            <span className="text-slate-400">—</span>
+          ),
+      },
+      {
+        accessorKey: 'severity',
+        header: 'Severity',
+        cell: ({ row }) => (
+          <span
+            className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+              SEVERITY_BADGE[row.original.severity] || SEVERITY_BADGE.LOW
+            }`}
+          >
+            {row.original.severity || 'LOW'}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'status',
+        header: 'Status',
+        cell: ({ row }) => (
+          <span
+            className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+              STATUS_BADGE[row.original.status] || STATUS_BADGE.OPEN
+            }`}
+          >
+            {row.original.status?.replace(/_/g, ' ') || 'OPEN'}
+          </span>
+        ),
+      },
+      {
+        id: 'reporter',
+        accessorFn: (row) => row.reportedByName || row.reporter?.fullName || '',
+        header: 'Reporter',
+        cell: ({ row }) => (
+          <span className="text-slate-700 whitespace-nowrap">
+            {row.original.reportedByName || row.original.reporter?.fullName || '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'assignedTo',
+        accessorFn: (row) => empFullName(row.assignedTo) || empFullName(row.assignee) || 'Unassigned',
+        header: 'Assigned Developer',
+        cell: ({ row }) => (
+          <span className="text-slate-700 whitespace-nowrap">
+            {empFullName(row.original.assignedTo) || empFullName(row.original.assignee) || 'Unassigned'}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'createdAt',
+        header: 'Created Date',
+        cell: ({ row }) => (
+          <span className="text-slate-500 whitespace-nowrap">{formatDate(row.original.createdAt)}</span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-[11px]"
+              onClick={() => openIssueDetail(row.original)}
+            >
+              <FontAwesomeIcon icon={faEye} className="mr-1 h-3 w-3" />
+              View
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 border-emerald-200 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50"
+              onClick={() => openEditDrawer(row.original)}
+            >
+              <FontAwesomeIcon icon={faPenToSquare} className="mr-1 h-3 w-3" />
+              Edit
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
   const openCount = issues.filter((i) => ['OPEN', 'ASSIGNED', 'REOPENED'].includes(i.status)).length;
   const inProgressCount = issues.filter((i) => i.status === 'IN_PROGRESS').length;
   const resolvedCount = issues.filter((i) => ['FIXED', 'RESOLVED', 'CLOSED'].includes(i.status)).length;
@@ -440,7 +681,7 @@ export default function ProjectIssuesPage() {
         actions={
           <Button
             type="button"
-            onClick={() => setCreateOpen(true)}
+            onClick={openCreateDrawer}
             className="bg-emerald-600 text-white hover:bg-emerald-700"
           >
             <FontAwesomeIcon icon={faPlus} className="mr-2 h-3.5 w-3.5" />
@@ -470,23 +711,32 @@ export default function ProjectIssuesPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative flex-1 min-w-[200px]">
           <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search issues..."
+            placeholder="Search issue ID, title, or description..."
             className="h-9 pl-9 text-xs"
           />
         </div>
         <Select value={projectFilter} onValueChange={setProjectFilter}>
-          <SelectTrigger className="h-9 w-44 text-xs"><SelectValue placeholder="All Projects" /></SelectTrigger>
+          <SelectTrigger className="h-9 w-40 text-xs"><SelectValue placeholder="All Projects" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Projects</SelectItem>
             {projects.map((p) => (
               <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
             ))}
+          </SelectContent>
+        </Select>
+        <Select value={typeFilter} onValueChange={setTypeFilter}>
+          <SelectTrigger className="h-9 w-36 text-xs"><SelectValue placeholder="All Types" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All Types</SelectItem>
+            <SelectItem value="BUG">Bug</SelectItem>
+            <SelectItem value="TECHNICAL_ISSUE">Technical Issue</SelectItem>
+            <SelectItem value="FEATURE_REQUEST">Feature Request</SelectItem>
           </SelectContent>
         </Select>
         <Select value={severityFilter} onValueChange={setSeverityFilter}>
@@ -499,7 +749,7 @@ export default function ProjectIssuesPage() {
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-9 w-40 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
+          <SelectTrigger className="h-9 w-36 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Statuses</SelectItem>
             {['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'FIXED', 'READY_FOR_TESTING', 'REOPENED', 'CLOSED'].map((s) => (
@@ -507,100 +757,119 @@ export default function ProjectIssuesPage() {
             ))}
           </SelectContent>
         </Select>
+        <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+          <SelectTrigger className="h-9 w-40 text-xs"><SelectValue placeholder="All Developers" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All Developers</SelectItem>
+            {developers.map((d) => (
+              <SelectItem key={d.id} value={String(d.id)}>{empFullName(d) || d.email}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
-      {/* Table */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="w-full text-left text-xs">
-          <thead>
-            <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              <th className="px-4 py-3">Issue</th>
-              <th className="px-4 py-3">Project / Task</th>
-              <th className="px-4 py-3">Severity</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Reporter</th>
-              <th className="px-4 py-3">Assigned To</th>
-              <th className="px-4 py-3">Created</th>
-              <th className="px-4 py-3 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-12 text-center text-slate-500">Loading issues...</td>
-              </tr>
-            ) : issues.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-12 text-center text-slate-500">No issues match your filters.</td>
-              </tr>
-            ) : (
-              issues.map((issue) => (
-                <tr key={issue.id} className="hover:bg-slate-50/60 cursor-pointer" onClick={() => openIssueDetail(issue)}>
-                  <td className="px-4 py-3">
-                    <div className="flex items-start gap-2">
-                      <FontAwesomeIcon icon={faBug} className="h-3.5 w-3.5 text-rose-500 mt-0.5 shrink-0" />
-                      <div>
-                        <div className="font-semibold text-slate-900">#{issue.id} · {issue.title}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {(issue.issueType || 'BUG').replace(/_/g, ' ')} · {(issue._count?.comments || 0)} comments
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-slate-700">{issue.project?.name || '—'}</div>
-                    {issue.relatedTask && (
-                      <div className="text-[10px] text-emerald-700">
-                        Task #{issue.relatedTask.id}: {issue.relatedTask.title}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${SEVERITY_BADGE[issue.severity] || SEVERITY_BADGE.LOW}`}>
-                      {issue.severity || 'LOW'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[issue.status] || STATUS_BADGE.OPEN}`}>
-                      {issue.status?.replace(/_/g, ' ') || 'OPEN'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-slate-700">
-                    {issue.reportedByName || issue.reporter?.fullName || '—'}
-                  </td>
-                  <td className="px-4 py-3 text-slate-700">
-                    {empFullName(issue.assignedTo) || empFullName(issue.assignee) || 'Unassigned'}
-                  </td>
-                  <td className="px-4 py-3 text-slate-500">{formatDate(issue.createdAt)}</td>
-                  <td className="px-4 py-3 text-right">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 px-2 text-[11px]"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openIssueDetail(issue);
-                      }}
-                    >
-                      View
-                    </Button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+      {/* Selected Row Bar */}
+      {selectedRows.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-emerald-900">
+            {selectedRows.length} issue{selectedRows.length === 1 ? '' : 's'} selected
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 text-[11px]"
+            onClick={() => {
+              setSelectedRows([]);
+              setSelectionResetToken((t) => t + 1);
+            }}
+          >
+            Clear Selection
+          </Button>
+        </div>
+      )}
+
+      {/* TanStack DataTable */}
+      <DataTable
+        columns={columns}
+        data={issues}
+        pageSize={pageSize}
+        isLoading={loading}
+        enableRowSelection
+        hideToolbar
+        onSelectionChange={setSelectedRows}
+        selectionResetToken={selectionResetToken}
+        emptyState={
+          <div className="py-10 text-center text-xs text-slate-500">
+            No issues match your filters.
+          </div>
+        }
+      />
+
+      {/* Server-side Pagination & Page Size */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600">
+        <div className="flex items-center gap-2">
+          <span>Rows per page:</span>
+          <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
+            <SelectTrigger className="h-8 w-20 text-xs"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {[10, 25, 50, 100].map((n) => (
+                <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-slate-400">
+            Total {pagination.total} issue{pagination.total === 1 ? '' : 's'}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Previous
+          </Button>
+          <span>
+            Page {pagination.page} of {pagination.totalPages}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs"
+            disabled={page >= pagination.totalPages}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next
+          </Button>
+        </div>
       </div>
 
-      {/* Create Issue / Bug Right-Side Drawer */}
+      {/* Create / Edit Issue Right-Side Drawer */}
       <FormDrawer
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        title="Create Issue / Bug"
-        description="Report an issue or bug and assign it to an active Development Department developer."
-        onSubmit={handleCreateSubmit}
-        submitLabel={creating ? 'Creating…' : 'Create & Assign Issue'}
-        loading={creating}
+        open={formOpen}
+        onOpenChange={handleFormOpenChange}
+        title={formMode === 'edit' ? `Edit Issue #${editingIssueId}` : 'Create Issue / Bug'}
+        description={
+          formMode === 'edit'
+            ? 'Update issue details, project/task link, severity, or assigned developer.'
+            : 'Report an issue or bug and assign it to an active Development Department developer.'
+        }
+        onSubmit={handleFormSubmit}
+        submitLabel={
+          savingForm
+            ? formMode === 'edit'
+              ? 'Saving…'
+              : 'Creating…'
+            : formMode === 'edit'
+              ? 'Save Issue Changes'
+              : 'Create & Assign Issue'
+        }
+        loading={savingForm}
       >
         <div className="space-y-4">
           <DrawerFormField label="Issue Title *">
@@ -764,7 +1033,19 @@ export default function ProjectIssuesPage() {
       >
         {issueDetail ? (
           <div className="space-y-5">
-            {/* Info Grid */}
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 border-emerald-200 px-2.5 text-[11px] text-emerald-700 hover:bg-emerald-50"
+                onClick={() => openEditDrawer(issueDetail)}
+              >
+                <FontAwesomeIcon icon={faPenToSquare} className="mr-1.5 h-3 w-3" />
+                Edit Full Issue
+              </Button>
+            </div>
+
             <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</span>
@@ -808,7 +1089,6 @@ export default function ProjectIssuesPage() {
               </div>
             </div>
 
-            {/* Description */}
             {issueDetail.description && (
               <div className="rounded-xl border border-slate-200 bg-white p-3">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Description</div>
@@ -816,7 +1096,6 @@ export default function ProjectIssuesPage() {
               </div>
             )}
 
-            {/* Attachments */}
             {Array.isArray(issueDetail.attachmentsJson) && issueDetail.attachmentsJson.length > 0 && (
               <div className="rounded-xl border border-slate-200 bg-white p-3">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
@@ -843,7 +1122,6 @@ export default function ProjectIssuesPage() {
               </div>
             )}
 
-            {/* Reassign Developer */}
             <DrawerFormField label="Assign / Reassign Developer">
               <SearchableDropdown
                 value={assigneeUpdate}
@@ -854,7 +1132,6 @@ export default function ProjectIssuesPage() {
               />
             </DrawerFormField>
 
-            {/* Status Update */}
             <DrawerFormField label="Change Status">
               <Select value={statusUpdate} onValueChange={setStatusUpdate}>
                 <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
@@ -866,7 +1143,6 @@ export default function ProjectIssuesPage() {
               </Select>
             </DrawerFormField>
 
-            {/* Comments */}
             <div className="rounded-xl border border-slate-200 bg-white p-3">
               <div className="flex items-center gap-2 mb-3">
                 <FontAwesomeIcon icon={faComment} className="h-3.5 w-3.5 text-slate-400" />
