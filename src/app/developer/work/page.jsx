@@ -318,7 +318,7 @@ export default function UnifiedWorkManagementPage() {
 
       {/* Unified List */}
       <Card>
-        {filteredItems.length === 0 ? (
+        {unifiedItems.length === 0 ? (
           <EmptyState icon={CheckSquare} title="No matching work items" text="Try adjusting filters or create a new task/issue." />
         ) : (
           <>
@@ -374,7 +374,7 @@ export default function UnifiedWorkManagementPage() {
 
             <div className="hidden md:block">
               <DevDataTable
-                data={filteredItems}
+                data={unifiedItems}
                 pageSize={15}
                 onRowClick={(item) => setSelectedItem({ kind: item.kind, raw: item.raw })}
                 columns={[
