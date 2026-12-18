@@ -529,9 +529,43 @@ export default function UnifiedWorkManagementPage() {
                   ))}
                 </select>
               </div>
+              {selectedItem.raw.relatedTask && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-emerald-900">
+                  <span className="font-semibold">Linked Task #{selectedItem.raw.relatedTask.id}:</span>{' '}
+                  {selectedItem.raw.relatedTask.title}{' '}
+                  <span className="text-emerald-700">({selectedItem.raw.relatedTask.status})</span>
+                </div>
+              )}
+              {selectedItem.raw.reportedByName && (
+                <p className="text-slate-500">
+                  Reported by <span className="font-semibold text-slate-700">{selectedItem.raw.reportedByName}</span>
+                </p>
+              )}
               {selectedItem.raw.description && (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-700 whitespace-pre-wrap">
                   {selectedItem.raw.description}
+                </div>
+              )}
+              {selectedItem.raw.reproductionSteps && (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 text-slate-700 whitespace-pre-wrap">
+                  <div className="mb-1 text-[11px] font-semibold uppercase text-slate-400">Steps to Reproduce</div>
+                  {selectedItem.raw.reproductionSteps}
+                </div>
+              )}
+              {(selectedItem.raw.expectedResult || selectedItem.raw.actualResult) && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {selectedItem.raw.expectedResult && (
+                    <div className="rounded-lg border border-slate-200 bg-white p-3 text-slate-700">
+                      <div className="mb-1 text-[11px] font-semibold uppercase text-slate-400">Expected Result</div>
+                      {selectedItem.raw.expectedResult}
+                    </div>
+                  )}
+                  {selectedItem.raw.actualResult && (
+                    <div className="rounded-lg border border-slate-200 bg-white p-3 text-slate-700">
+                      <div className="mb-1 text-[11px] font-semibold uppercase text-slate-400">Actual Result</div>
+                      {selectedItem.raw.actualResult}
+                    </div>
+                  )}
                 </div>
               )}
               <AttachmentManager
