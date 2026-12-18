@@ -22,10 +22,12 @@ import { clearCachedDevToken, devApiGet } from '@/lib/api/developer-client';
 import { logoutDeveloper } from '@/lib/auth/developer-login';
 import { cn } from '@/lib/utils';
 import { Avatar } from './ui';
+import { WorkSessionProvider } from './WorkSessionContext';
 
 const DEV_NAV_ITEMS = [
   { name: 'Home', href: '/developer/dashboard', icon: Home },
   { name: 'Attendance', href: '/developer/attendance', icon: CalendarCheck2 },
+  { name: 'Work Management', href: '/developer/work', icon: CheckSquare },
   { name: 'My Tasks', href: '/developer/tasks', icon: CheckSquare },
   { name: 'Projects', href: '/developer/projects', icon: FolderKanban },
   { name: 'Issues & Bugs', href: '/developer/issues', icon: Bug },
@@ -179,6 +181,7 @@ export default function DeveloperShell({ children }) {
   );
 
   return (
+    <WorkSessionProvider>
     <div className="flex h-dvh w-full overflow-hidden bg-[#f6f8f7] text-slate-900">
       <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:flex lg:h-full lg:flex-col">
         <SidebarNav />
@@ -250,5 +253,6 @@ export default function DeveloperShell({ children }) {
         </Link>
       )}
     </div>
+    </WorkSessionProvider>
   );
 }
