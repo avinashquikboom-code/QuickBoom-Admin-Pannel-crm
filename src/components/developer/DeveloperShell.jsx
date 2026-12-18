@@ -39,6 +39,7 @@ export default function DeveloperShell({ children }) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profile, setProfile] = useState(null);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -56,6 +57,28 @@ export default function DeveloperShell({ children }) {
       active = false;
     };
   }, [router]);
+
+  useEffect(() => {
+    let active = true;
+    const fetchUnread = () => {
+      devApiGet('/dev-app/chat/unread-count')
+        .then((res) => {
+          if (!active) return;
+          const count = Number(res?.totalUnread ?? res?.data?.totalUnread ?? 0);
+          setUnreadChatCount(Number.isFinite(count) ? count : 0);
+        })
+        .catch(() => {});
+    };
+    fetchUnread();
+    const timer = setInterval(fetchUnread, 30000);
+    const onFocus = () => fetchUnread();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [pathname]);
 
   const handleLogout = async () => {
     clearCachedDevToken();
@@ -206,10 +229,26 @@ export default function DeveloperShell({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 [overscroll-behavior-y:contain] [-webkit-overflow-scrolling:touch]">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 pb-24 sm:p-6 sm:pb-24 [overscroll-behavior-y:contain] [-webkit-overflow-scrolling:touch]">
           {children}
         </main>
       </div>
+
+      {!(pathname === '/developer/chat' || pathname?.startsWith('/developer/chat/')) && (
+        <Link
+          href="/developer/chat"
+          title="Team Chat"
+          aria-label={`Open Team Chat${unreadChatCount > 0 ? ` (${unreadChatCount} unread)` : ''}`}
+          className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 flex h-13 w-13 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg shadow-emerald-900/20 ring-2 ring-white transition-all duration-200 hover:scale-105 hover:bg-emerald-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 sm:right-6 sm:bottom-6 sm:h-14 sm:w-14"
+        >
+          <MessageSquare className="h-6 w-6" />
+          {unreadChatCount > 0 && (
+            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold leading-none text-white ring-2 ring-white">
+              {unreadChatCount > 99 ? '99+' : unreadChatCount}
+            </span>
+          )}
+        </Link>
+      )}
     </div>
   );
 }
