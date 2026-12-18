@@ -156,24 +156,22 @@ export default function DeveloperShell({ children }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#f6f8f7] text-slate-900">
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:block">
-        <div className="sticky top-0 h-screen">
-          <SidebarNav />
-        </div>
+    <div className="flex h-dvh w-full overflow-hidden bg-[#f6f8f7] text-slate-900">
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:flex lg:h-full lg:flex-col">
+        <SidebarNav />
       </aside>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
-          <div className="relative z-10 w-72 max-w-[85vw] shadow-xl">
+          <div className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col shadow-xl">
             <SidebarNav onNavigate={() => setMobileOpen(false)} />
           </div>
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-md sm:px-6">
+      <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="z-30 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-md sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -208,7 +206,9 @@ export default function DeveloperShell({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">{children}</main>
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 [overscroll-behavior-y:contain] [-webkit-overflow-scrolling:touch]">
+          {children}
+        </main>
       </div>
     </div>
   );
