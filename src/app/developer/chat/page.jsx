@@ -294,9 +294,13 @@ export default function DeveloperChatPage() {
         ...prev,
         {
           fileName: uploaded.fileName || file.name,
+          originalFileName: uploaded.originalFileName || file.name,
+          storedFileName: uploaded.storedFileName || uploaded.fileName || file.name,
           fileType: uploaded.fileType || file.type || 'application/octet-stream',
+          fileExtension: uploaded.fileExtension || null,
           fileSize: Number(uploaded.fileSize || file.size || 0),
           storageKey: uploaded.storageKey || uploaded.key || uploaded.url,
+          attachmentType: uploaded.attachmentType || 'DOCUMENT',
         },
       ]);
       toast.success(`Attached ${file.name}`);
