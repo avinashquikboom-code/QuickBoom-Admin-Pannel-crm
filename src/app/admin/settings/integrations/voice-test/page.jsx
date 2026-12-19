@@ -21,7 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import api from '../../../../../../lib/api';
-import { nexusError, nexusPayload } from '../../../../../../lib/nexus-payload';
+import { describeVoiceDisconnect, describeVoiceError, nexusError, nexusPayload } from '../../../../../../lib/nexus-payload';
 
 /*
  * QB Nexus / ElevenLabs test page.
@@ -199,7 +199,7 @@ function VoiceTestInner() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <ChatTest voiceId={voiceId} />
-        <LiveVoiceTest voiceId={voiceId} />
+        <LiveVoiceTest />
       </div>
     </div>
   );
@@ -283,11 +283,12 @@ function ChatTest({ voiceId }) {
   );
 }
 
-function LiveVoiceTest({ voiceId }) {
+function LiveVoiceTest() {
   const [state, setState] = React.useState('idle'); // idle | starting | live | error
   const [error, setError] = React.useState('');
   const [log, setLog] = React.useState([]);
   const bindingRef = React.useRef('');
+  const addLog = (who, text) => setLog((prev) => [...prev.slice(-30), { who, text }]);
 
   const conversation = useConversation({
     onConnect: async (conversationId) => {
@@ -303,16 +304,25 @@ function LiveVoiceTest({ voiceId }) {
         conversation.endSession();
       }
     },
-    onDisconnect: () => setState((prev) => (prev === 'error' ? prev : 'idle')),
-    onError: (err) => {
+    onExternalAgentConnected: () => addLog('System', 'QB Suite voice server connected to ElevenLabs.'),
+    onExternalAgentDisconnected: () => addLog('System', 'QB Suite voice server disconnected from ElevenLabs.'),
+    onDisconnect: (details) => {
+      const reason = describeVoiceDisconnect(details);
+      if (reason) addLog('System', reason);
+      setState((prev) => (prev === 'error' || details?.reason === 'error' ? 'error' : 'idle'));
+    },
+    onError: (err, context) => {
       setState('error');
-      setError(typeof err === 'string' ? err : err?.message || 'The voice session failed. Check the callback URL and port 3101 on the server.');
+      const text = describeVoiceError(err, context, 'The voice session failed.');
+      setError(text);
+      addLog('Error', text);
+      console.warn('[QB_NEXUS_VOICE_ERROR]', err, context);
     },
     onMessage: (event) => {
       const source = event?.source || event?.role;
       const content = String(event?.message || event?.text || event?.content || '').trim();
       if (!content) return;
-      setLog((prev) => [...prev.slice(-30), { who: source === 'user' ? 'You' : 'QB Nexus', text: content }]);
+      addLog(source === 'user' ? 'You' : 'QB Nexus', content);
     },
   });
 
@@ -331,10 +341,12 @@ function LiveVoiceTest({ voiceId }) {
       const data = nexusPayload(await api.post('/admin/ai/nexus/voice/token', {}));
       if (!data.token || !data.bindingId) throw new Error('No voice session token was returned.');
       bindingRef.current = data.bindingId;
+      setLog([]);
+      addLog('System', 'Token received. Connecting to ElevenLabs…');
+      // No overrides: a Speech Engine ends the call with a server error for overrides it has not enabled.
       await conversation.startSession({
         conversationToken: data.token,
         connectionType: 'webrtc',
-        overrides: { tts: { voiceId: voiceId || data.voiceId || undefined } },
       });
     } catch (err) {
       bindingRef.current = '';
@@ -377,7 +389,7 @@ function LiveVoiceTest({ voiceId }) {
         <div className="h-56 space-y-1 overflow-y-auto rounded-lg border bg-muted/30 p-3 text-sm">
           {log.length === 0 && (
             <p className="text-muted-foreground">
-              What you say and QB Nexus’s replies appear here. If it connects but nothing comes back, ElevenLabs can’t reach the backend’s wss:// callback URL.
+              Connection steps, what you say and QB Nexus’s replies appear here. If you never see “QB Suite voice server connected”, ElevenLabs can’t reach the backend’s wss:// callback URL on port 3101.
             </p>
           )}
           {log.map((line, i) => (

@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils';
 import { readSession } from '@/lib/auth/admin-session';
 import { useAuthStore } from '../../../lib/store';
 import api from '../../../lib/api';
-import { nexusPayload } from '../../../lib/nexus-payload';
+import { describeVoiceDisconnect, describeVoiceError, nexusPayload } from '../../../lib/nexus-payload';
 
 const STORAGE_KEY = 'qb_nexus_chat_history_v1';
 const VOICE_PREFS_KEY = 'qb-nexus-preferences-v2';
@@ -266,6 +266,7 @@ function QbNexusPetInner() {
   const voiceBindingIdRef = React.useRef('');
   const voiceSessionActiveRef = React.useRef(false);
   const voiceSessionStartingRef = React.useRef(false);
+  const externalAgentConnectedRef = React.useRef(false);
 
   const conversation = useConversation({
     onConnect: async (conversationId) => {
@@ -285,22 +286,36 @@ function QbNexusPetInner() {
         conversation.endSession();
       }
     },
-    onDisconnect: () => {
+    onExternalAgentConnected: () => { externalAgentConnectedRef.current = true; },
+    onDisconnect: (details) => {
       voiceSessionActiveRef.current = false;
       voiceSessionEnabledRef.current = false;
       setVoiceSessionEnabled(false);
       releaseMicrophoneStreams();
       stopAudioPlayback();
-      if (mountedRef.current) setVoiceState('IDLE');
+      if (!mountedRef.current) return;
+      const reason = describeVoiceDisconnect(details);
+      if (details?.reason === 'error' || reason) {
+        setVoiceState('ERROR');
+        setVoiceError((prev) => prev || reason || 'ElevenLabs ended the voice session.');
+      } else {
+        setVoiceState('IDLE');
+      }
     },
-    onError: (error) => {
+    onError: (error, context) => {
       voiceSessionActiveRef.current = false;
       voiceSessionEnabledRef.current = false;
       setVoiceSessionEnabled(false);
       releaseMicrophoneStreams();
       stopAudioPlayback();
       setVoiceState('ERROR');
-      setVoiceError(error?.message || 'ElevenLabs voice connection failed. Text chat remains available.');
+      const detail = describeVoiceError(error, context, 'ElevenLabs voice connection failed.');
+      // The Speech Engine calls the QB Suite backend over wss://. If that never connected, say so.
+      const hint = externalAgentConnectedRef.current
+        ? ''
+        : ' ElevenLabs may not have reached the QB Suite voice server. Check the Speech Engine callback URL (wss://) and port 3101 on the backend.';
+      setVoiceError(`${detail}.${hint} Text chat remains available.`.replace('..', '.'));
+      console.warn('[QB_NEXUS_VOICE_ERROR]', error, context);
     },
     onModeChange: (mode) => {
       if (!openRef.current) return;
@@ -1165,15 +1180,13 @@ function QbNexusPetInner() {
       if (!data.token || !data.bindingId) throw new Error('Could not start the ElevenLabs voice session.');
       if (!openRef.current || !mountedRef.current) return;
       voiceBindingIdRef.current = data.bindingId;
+      externalAgentConnectedRef.current = false;
       setVoiceState('PROCESSING');
+      // No session overrides: a Speech Engine rejects overrides it has not enabled, which ends the
+      // call with a server error. Voice and language come from the Speech Engine's own settings.
       conversation.startSession({
         conversationToken: data.token,
         connectionType: 'webrtc',
-        overrides: {
-          agent: { language: selectedLanguage.slice(0, 2) },
-          tts: { voiceId: voiceURI || data.voiceId || undefined, speed: voiceRate },
-          asr: { keywords: ['Nexus', 'QB Suite'] },
-        },
       });
     } catch (error) {
       voiceBindingIdRef.current = '';
