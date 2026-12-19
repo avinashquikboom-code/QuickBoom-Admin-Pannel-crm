@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 import { readSession } from '@/lib/auth/admin-session';
 import { useAuthStore } from '../../../lib/store';
 import api from '../../../lib/api';
+import { nexusPayload } from '../../../lib/nexus-payload';
 
 const STORAGE_KEY = 'qb_nexus_chat_history_v1';
 const VOICE_PREFS_KEY = 'qb-nexus-preferences-v2';
@@ -503,7 +504,7 @@ function QbNexusPetInner() {
     }
 
     api.get('/admin/ai/nexus/voice/voices').then((response) => {
-      const data = response?.data?.data || {};
+      const data = nexusPayload(response);
       const voices = Array.isArray(data.voices) ? data.voices : [];
       setAvailableVoices(voices.map((voice) => ({ voiceURI: voice.id, name: voice.name, lang: voice.labels?.language || voice.category || 'ElevenLabs' })));
       if (data.voiceId) setVoiceURI((current) => current || data.voiceId);
@@ -769,7 +770,7 @@ function QbNexusPetInner() {
 
     try {
       const response = await api.post('/admin/ai/nexus/voice/speak', { text, voiceId: voiceURI || undefined, speed: voiceRate });
-      const data = response?.data?.data || {};
+      const data = nexusPayload(response);
       if (generation !== playbackGenerationRef.current || currentSessionId !== sessionIdRef.current || !openRef.current) return;
       if (!data.success || !data.audio) {
         setVoiceError(data.message || 'ElevenLabs voice is not configured.');
@@ -862,7 +863,7 @@ function QbNexusPetInner() {
         return;
       }
 
-      const resData = response?.data?.data || {};
+      const resData = nexusPayload(response);
       const replyText = resData.answer || response?.data?.answer || 'I have completed your request.';
 
       // Add assistant response
@@ -960,7 +961,7 @@ function QbNexusPetInner() {
         return;
       }
 
-      const resData = response?.data?.data || {};
+      const resData = nexusPayload(response);
       const replyText = resData.answer || (confirm ? 'Action executed successfully.' : 'Action cancelled.');
 
       setMessages((prev) => [
@@ -1160,7 +1161,7 @@ function QbNexusPetInner() {
       if (!permissionStream) return;
       releaseMicrophoneStreams();
       const response = await api.post('/admin/ai/nexus/voice/token', { primaryProvider, fallbackProvider });
-      const data = response?.data?.data || {};
+      const data = nexusPayload(response);
       if (!data.token || !data.bindingId) throw new Error('Could not start the ElevenLabs voice session.');
       if (!openRef.current || !mountedRef.current) return;
       voiceBindingIdRef.current = data.bindingId;
@@ -1189,7 +1190,7 @@ function QbNexusPetInner() {
     setVoiceError('');
     try {
       const response = await api.post('/admin/ai/nexus/voice/test', { voiceId: voiceURI, text: 'Hello, this is your QB Nexus voice preview.' });
-      const data = response?.data?.data || {};
+      const data = nexusPayload(response);
       if (!data.audio) throw new Error('ElevenLabs did not return a voice preview.');
       stopAudioPlayback();
       const generation = playbackGenerationRef.current;

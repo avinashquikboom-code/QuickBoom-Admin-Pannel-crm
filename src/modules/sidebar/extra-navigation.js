@@ -38,6 +38,7 @@ import {
     faTrash,
     faUsers,
     faVideo,
+    faMicrophone,
 } from '@fortawesome/free-solid-svg-icons';
 
 export const dataCaptureNavigation = [
@@ -173,6 +174,7 @@ export const settingsNavigation = [
     { name: 'General Settings', href: '/admin/settings', icon: faGear, matchExact: true },
     { name: 'Integrations', href: '/admin/settings/integrations', icon: faBolt },
     { name: 'Meta Billing & Payments', href: '/admin/settings/integrations/meta-billing', icon: faCreditCard },
+    { name: 'QB Nexus Voice Test', href: '/admin/settings/integrations/voice-test', icon: faMicrophone },
     // superAdminOnly: the sidebar hides this entry unless the user is a strict Super Admin.
     { name: 'IAP Settings', href: '/admin/settings/payment-verification', icon: faShieldHalved, superAdminOnly: true },
     { name: 'Google Maps Management', href: '/admin/settings/google-maps', icon: faLocationDot },

@@ -33,6 +33,7 @@ import {
   AlertCircle,
   X,
   Layers,
+  Mic,
 } from 'lucide-react';
 
 const PRESENTATION = {
@@ -538,6 +539,16 @@ export default function IntegrationsPage() {
               >
                 <CreditCard className="mr-1.5 size-3.5 text-[#20C466]" />
                 Meta Billing & Payments
+              </Button>
+            </Link>
+            <Link href="/admin/settings/integrations/voice-test">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 px-3 text-xs font-semibold border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-2xs"
+              >
+                <Mic className="mr-1.5 size-3.5 text-[#20C466]" />
+                Test QB Nexus voice
               </Button>
             </Link>
             <Button
