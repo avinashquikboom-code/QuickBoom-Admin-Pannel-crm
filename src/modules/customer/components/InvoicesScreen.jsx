@@ -50,6 +50,11 @@ import {
   sessionCan,
   billingError,
 } from '@/modules/customer/billing-api';
+import { GstRequestsSection } from '@/modules/customer/components/GstRequestsSection';
+import {
+  GstInvoiceDrawer,
+  GstSettingsDrawer,
+} from '@/modules/customer/components/GstInvoiceDrawer';
 
 const STATUS_TABS = [
   { key: 'ALL', label: 'All Invoices' },
@@ -59,6 +64,7 @@ const STATUS_TABS = [
   { key: 'OVERDUE', label: 'Overdue' },
   { key: 'DRAFT', label: 'Draft' },
   { key: 'CANCELLED', label: 'Cancelled' },
+  { key: 'GST_REQUESTS', label: 'GST Invoice Requests' },
 ];
 
 const inr = (value) =>
@@ -173,6 +179,10 @@ export function InvoicesScreen() {
   const [invoiceToDelete, setInvoiceToDelete] = React.useState(null);
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = React.useState(false);
   const [actionLoading, setActionLoading] = React.useState(false);
+  const [gstSettingsOpen, setGstSettingsOpen] = React.useState(false);
+  const [gstDrawerOpen, setGstDrawerOpen] = React.useState(false);
+  const [gstRequestTarget, setGstRequestTarget] = React.useState(null);
+  const [gstSourceInvoice, setGstSourceInvoice] = React.useState(null);
 
   // Form State
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -481,6 +491,17 @@ export function InvoicesScreen() {
         description="Invoices returned by the invoice API. Track customer billing, GST compliance, and payment settlement lifecycles."
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
+            {allowed && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setGstSettingsOpen(true)}
+                className="h-10 rounded-xl border-[#E2E8E5] text-[#163A2E] hover:bg-slate-50 transition"
+              >
+                <Receipt className="mr-1.5 size-4 text-[#107569]" />
+                GST Settings
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -665,6 +686,16 @@ export function InvoicesScreen() {
         </div>
       </div>
 
+      {activeTab === 'GST_REQUESTS' ? (
+        <GstRequestsSection
+          onOpenGenerateDrawer={(req) => {
+            setGstRequestTarget(req);
+            setGstSourceInvoice(req.invoice || null);
+            setGstDrawerOpen(true);
+          }}
+        />
+      ) : (
+        <>
       {/* ── 4. Unified Search, Filter & Bulk Actions Bar ───────────── */}
       <div className="space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-[#E2E8E5] shadow-xs">
@@ -1057,6 +1088,8 @@ export function InvoicesScreen() {
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* ── 7. SlideOver Drawer: Create Invoice ─────────────────────── */}
       <SlideOverDrawer
@@ -1426,7 +1459,7 @@ export function InvoicesScreen() {
             </div>
 
             {/* Actions */}
-            <div className="flex items-center gap-2 pt-3">
+            <div className="flex flex-wrap items-center gap-2 pt-3">
               <Button
                 onClick={() => handleDownloadPdf(selectedInvoice)}
                 className="flex-1 h-10 rounded-xl bg-[#107569] text-white hover:bg-[#0e6359] font-semibold text-xs gap-1.5"
@@ -1434,6 +1467,21 @@ export function InvoicesScreen() {
                 <Download className="size-3.5" />
                 Download Tax Invoice
               </Button>
+              {allowed && !selectedInvoice.isImmutable && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setGstRequestTarget(null);
+                    setGstSourceInvoice(selectedInvoice);
+                    setDetailDrawerOpen(false);
+                    setGstDrawerOpen(true);
+                  }}
+                  className="h-10 rounded-xl border-emerald-300 text-emerald-800 hover:bg-emerald-50 text-xs font-semibold px-3 gap-1.5"
+                >
+                  <Receipt className="size-3.5" />
+                  Generate GST Invoice
+                </Button>
+              )}
               {allowed && (
                 <Button
                   variant="outline"
@@ -1472,6 +1520,25 @@ export function InvoicesScreen() {
         confirmLabel={actionLoading ? 'Deleting...' : 'Delete Selected'}
         variant="destructive"
         onConfirm={handleBulkDelete}
+      />
+
+      <GstInvoiceDrawer
+        open={gstDrawerOpen}
+        onClose={() => {
+          setGstDrawerOpen(false);
+          setGstRequestTarget(null);
+          setGstSourceInvoice(null);
+        }}
+        requestRecord={gstRequestTarget}
+        sourceInvoice={gstSourceInvoice}
+        onSuccess={() => {
+          fetchInvoices();
+        }}
+      />
+
+      <GstSettingsDrawer
+        open={gstSettingsOpen}
+        onClose={() => setGstSettingsOpen(false)}
       />
     </div>
   );
