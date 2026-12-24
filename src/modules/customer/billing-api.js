@@ -252,3 +252,51 @@ export const billingGaps = {
   growthChart: 'There is no customer-growth or monthly revenue series endpoint. Charts are limited to the aggregate counts the APIs return.',
   paymentProof: 'Offline requests return the transaction reference, method, amount, and status. A separate uploaded proof file is not included in the list response.',
 };
+
+// ==========================================
+// GST Invoice Requests & Generation APIs
+// ==========================================
+
+export async function loadGstSettings() {
+  const payload = await api.get('/admin/gst-settings');
+  return payload?.data?.data || payload?.data || {};
+}
+
+export function updateGstSettings(values) {
+  return api.put('/admin/gst-settings', values);
+}
+
+export async function loadGstInvoiceRequests(params = {}) {
+  const payload = await api.get('/admin/invoice-requests', { params });
+  return {
+    rows: rowsOf(payload),
+    pagination: pageOf(payload),
+  };
+}
+
+export async function getGstInvoiceRequest(id) {
+  const payload = await api.get(`/admin/invoice-requests/${id}`);
+  return payload?.data?.data || payload?.data || payload;
+}
+
+export function updateGstInvoiceRequestStatus(id, values) {
+  return api.patch(`/admin/invoice-requests/${id}/status`, values);
+}
+
+export async function generateGstInvoice(values) {
+  const payload = await api.post('/admin/invoices/gst', values);
+  return payload?.data?.data || payload?.data || payload;
+}
+
+export async function issueGstInvoice(id) {
+  const payload = await api.post(`/admin/invoices/${id}/issue`);
+  return payload?.data?.data || payload?.data || payload;
+}
+
+export async function downloadGstInvoicePdf(id, invoiceNo) {
+  return downloadPdfFromEndpoint(
+    `/admin/invoices/${id}/pdf`,
+    `GST-Invoice-${invoiceNo || id}.pdf`,
+    { loadingMessage: 'Downloading GST invoice PDF…', successMessage: 'GST invoice downloaded' },
+  );
+}
