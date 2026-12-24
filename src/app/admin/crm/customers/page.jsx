@@ -11,6 +11,7 @@ import { CustomerPasswordDrawer } from '@/modules/crm/components/CustomerPasswor
 import { DataAuditPreviewModal } from '@/modules/crm/components/DataAuditPreviewModal';
 import CustomerCalendarScheduleCard from '@/components/crm/CustomerCalendarScheduleCard';
 import CustomerPlanDatesManager from '@/components/crm/CustomerPlanDatesManager';
+import { CustomerGstProfilesCard } from '@/modules/customer/components/CustomerGstProfilesCard';
 import { deletePosOrder, downloadSalesInvoicePdf, listPosOrders } from '@/modules/pos/pos-api';
 import { faKey } from '@fortawesome/free-solid-svg-icons';
 import {
@@ -1323,6 +1324,7 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
         {[
           { id: 'overview', label: 'Overview' },
           { id: 'orders', label: `Purchase History (${purchaseHistory.length})` },
+          { id: 'gst', label: 'GST & Billing' },
           { id: 'deals', label: `Deals (${related.deals?.length || 0})` },
           { id: 'visits', label: `Visits (${related.visits?.length || 0})` },
           { id: 'activities', label: `Activities (${related.activities?.length || 0})` },
@@ -1485,6 +1487,10 @@ function CustomerDetail({ row, onAssignTeam, onResetPassword }) {
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === 'gst' && (
+        <CustomerGstProfilesCard customerId={row?.id} customer={row} />
       )}
 
       {activeTab === 'orders' && (

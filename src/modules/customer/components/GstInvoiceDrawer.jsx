@@ -20,6 +20,7 @@ import {
   downloadGstInvoicePdf,
   generateGstInvoice,
   issueGstInvoice,
+  loadCustomerGstProfiles,
   loadGstSettings,
   updateGstSettings,
 } from '@/modules/customer/billing-api';
@@ -228,6 +229,8 @@ export function GstInvoiceDrawer({
   onSuccess,
 }) {
   const [gstSettings, setGstSettings] = React.useState(null);
+  const [customerProfiles, setCustomerProfiles] = React.useState([]);
+  const [selectedProfileId, setSelectedProfileId] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
   const [issuing, setIssuing] = React.useState(false);
   const [generatedInvoice, setGeneratedInvoice] = React.useState(null);
@@ -244,6 +247,7 @@ export function GstInvoiceDrawer({
     sacCode: '',
     gstRate: '18',
     updateCustomerBilling: true,
+    saveAsGstProfile: false,
     notes: '',
     description: '',
     quantity: 1,
@@ -251,10 +255,43 @@ export function GstInvoiceDrawer({
     discount: 0,
   });
 
+  const applyGstProfile = React.useCallback((p) => {
+    if (!p) return;
+    setForm((f) => ({
+      ...f,
+      billingName: p.legalName || f.billingName,
+      customerGstin: p.gstin || '',
+      billingAddress: p.billingAddress || f.billingAddress,
+      billingState: p.state || f.billingState,
+      billingStateCode: p.stateCode || f.billingStateCode,
+      placeOfSupply: p.state || f.placeOfSupply,
+      placeOfSupplyCode: p.stateCode || f.placeOfSupplyCode,
+    }));
+  }, []);
+
   React.useEffect(() => {
     if (!open) return;
     setGeneratedInvoice(null);
     loadGstSettings().then(setGstSettings).catch(() => {});
+
+    const custId = requestRecord?.customerId || sourceInvoice?.customerId;
+    if (custId) {
+      loadCustomerGstProfiles(custId)
+        .then((profiles) => {
+          setCustomerProfiles(profiles || []);
+          const def = (profiles || []).find((p) => p.isDefault) || (profiles || [])[0];
+          if (def && !requestRecord?.customerGstin) {
+            setSelectedProfileId(String(def.id));
+            applyGstProfile(def);
+          } else {
+            setSelectedProfileId('');
+          }
+        })
+        .catch(() => setCustomerProfiles([]));
+    } else {
+      setCustomerProfiles([]);
+      setSelectedProfileId('');
+    }
 
     const cust = requestRecord?.customer || sourceInvoice?.customer || {};
     const gstin = requestRecord?.customerGstin || sourceInvoice?.gstin || cust.gstin || '';
@@ -320,6 +357,8 @@ export function GstInvoiceDrawer({
         customerId: requestRecord?.customerId || sourceInvoice?.customerId,
         proposalId: requestRecord?.proposalId,
         workId: requestRecord?.workId,
+        gstProfileId: selectedProfileId ? Number(selectedProfileId) : undefined,
+        saveAsGstProfile: form.saveAsGstProfile,
         customerGstin: form.customerGstin || undefined,
         billingName: form.billingName || undefined,
         billingAddress: form.billingAddress || undefined,
@@ -385,9 +424,31 @@ export function GstInvoiceDrawer({
 
         {/* Customer Billing Details */}
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
-            <Building2 className="size-4 text-emerald-700" />
-            Customer Billing &amp; GST Details
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
+              <Building2 className="size-4 text-emerald-700" />
+              Customer Billing &amp; GST Details
+            </div>
+            {customerProfiles.length > 0 && (
+              <select
+                value={selectedProfileId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedProfileId(id);
+                  const found = customerProfiles.find((p) => String(p.id) === id);
+                  if (found) applyGstProfile(found);
+                }}
+                className="h-8 rounded-lg border border-emerald-300 bg-white px-2.5 text-xs font-semibold text-emerald-900"
+              >
+                <option value="">Custom / Manual Entry</option>
+                {customerProfiles.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.legalName} {p.gstin ? `(${p.gstin})` : '(Unregistered)'}
+                    {p.isDefault ? ' ★' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -452,15 +513,28 @@ export function GstInvoiceDrawer({
               </select>
             </div>
           </div>
-          <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-            <input
-              type="checkbox"
-              checked={form.updateCustomerBilling}
-              onChange={(e) => setForm((f) => ({ ...f, updateCustomerBilling: e.target.checked }))}
-              className="rounded border-slate-300"
-            />
-            Save updated billing address / GSTIN to customer profile
-          </label>
+          <div className="flex flex-wrap gap-4">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={form.updateCustomerBilling}
+                onChange={(e) => setForm((f) => ({ ...f, updateCustomerBilling: e.target.checked }))}
+                className="rounded border-slate-300"
+              />
+              Save updated billing address / GSTIN to customer profile
+            </label>
+            {!selectedProfileId && (
+              <label className="inline-flex items-center gap-2 text-xs text-emerald-800 font-medium">
+                <input
+                  type="checkbox"
+                  checked={form.saveAsGstProfile}
+                  onChange={(e) => setForm((f) => ({ ...f, saveAsGstProfile: e.target.checked }))}
+                  className="rounded border-slate-300"
+                />
+                Save as new Customer GST Profile
+              </label>
+            )}
+          </div>
         </div>
 
         {/* Service & GST Rate */}
