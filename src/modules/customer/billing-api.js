@@ -300,3 +300,33 @@ export async function downloadGstInvoicePdf(id, invoiceNo) {
     { loadingMessage: 'Downloading GST invoice PDF…', successMessage: 'GST invoice downloaded' },
   );
 }
+
+export async function validateGstinApi(gstin) {
+  const payload = await api.post('/admin/gstin/validate', { gstin });
+  return payload?.data?.data || payload?.data || payload;
+}
+
+export async function loadCustomerGstProfiles(customerId) {
+  const payload = await api.get(`/admin/customers/${customerId}/gst-profiles`);
+  return rowsOf(payload);
+}
+
+export function createCustomerGstProfile(customerId, values) {
+  return api.post(`/admin/customers/${customerId}/gst-profiles`, values);
+}
+
+export function updateCustomerGstProfile(customerId, profileId, values) {
+  return api.patch(`/admin/customers/${customerId}/gst-profiles/${profileId}`, values);
+}
+
+export function setDefaultCustomerGstProfile(customerId, profileId) {
+  return api.patch(`/admin/customers/${customerId}/gst-profiles/${profileId}/default`);
+}
+
+export function verifyCustomerGstProfile(customerId, profileId, isVerified) {
+  return api.patch(`/admin/customers/${customerId}/gst-profiles/${profileId}/verify`, { isVerified });
+}
+
+export function deleteCustomerGstProfile(customerId, profileId) {
+  return api.delete(`/admin/customers/${customerId}/gst-profiles/${profileId}`);
+}
