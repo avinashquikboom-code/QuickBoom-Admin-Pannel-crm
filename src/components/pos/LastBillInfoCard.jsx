@@ -2,8 +2,6 @@
 
 import * as React from 'react';
 import {
-  CheckCircle2,
-  Download,
   Loader2,
   MessageCircle,
   Printer,
@@ -59,7 +57,7 @@ export function LastBillInfoCard({ selectedCustomer, refreshTrigger = 0 }) {
       .catch((err) => {
         if (!cancelled) {
           setBill(null);
-          const msg = crmError(err) || 'Failed to load last proposal.';
+          const msg = crmError(err) || 'Failed to load last bill.';
           setError(msg);
           if (process.env.NODE_ENV !== 'production') {
             console.warn('[POS][LastBill]', {
@@ -121,30 +119,6 @@ export function LastBillInfoCard({ selectedCustomer, refreshTrigger = 0 }) {
     }
   };
 
-  const handleDownload = async () => {
-    if (!effectiveCustomerId || !bill?.invoiceId || printing) return;
-    setPrinting(true);
-    try {
-      const blob = await fetchCustomerLastBillPdfBlob(
-        effectiveCustomerId,
-        effectiveCustomerKind,
-        bill.invoiceId,
-      );
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${bill.invoiceNo || `Invoice-${bill.invoiceId}`}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => window.URL.revokeObjectURL(url), 2000);
-    } catch (err) {
-      toast.error(crmError(err) || 'Unable to download last bill PDF.');
-    } finally {
-      setPrinting(false);
-    }
-  };
-
   const handleConfirmResendWhatsapp = async () => {
     if (!effectiveCustomerId || !bill?.invoiceId || resending) return;
     setResending(true);
@@ -174,86 +148,50 @@ export function LastBillInfoCard({ selectedCustomer, refreshTrigger = 0 }) {
     <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-3">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
-        <h3 className="flex items-center gap-1.5 text-xs font-bold text-[#163A2E]">
-          <Receipt className="size-4 text-[#107569]" />
-          Last Proposal
+        <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#5b9e8c]">
+          <Receipt className="size-4" />
+          Last Bill Information
         </h3>
-        {bill?.status ? (
-          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
-            {String(bill.status).replace(/_/g, ' ')}
-          </span>
-        ) : null}
       </div>
 
       {/* States */}
       {loading ? (
         <div className="flex items-center gap-2 py-3 text-xs text-slate-500">
           <Loader2 className="size-4 animate-spin text-[#107569]" />
-          Loading last proposal…
+          Loading last bill…
         </div>
       ) : error ? (
         <p className="py-2 text-xs text-rose-600">{error}</p>
       ) : !bill ? (
-        <p className="py-2 text-xs text-slate-500">No previous proposal available.</p>
+        <p className="py-2 text-xs text-slate-500">No previous bill available.</p>
       ) : (
         <>
-          <div className="space-y-2 rounded-lg bg-slate-50/90 p-2.5 text-xs">
-            {bill.customerName && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-slate-500">Customer</span>
-                <span className="truncate font-semibold text-slate-800 max-w-[165px]">
-                  {bill.customerName}
-                </span>
-              </div>
-            )}
+          <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-slate-500">Last Proposal No.</span>
+              <span className="font-medium text-slate-500">Last Bill No.</span>
+              <span className="truncate font-bold text-slate-900 tabular-nums">{bill.invoiceNo}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-slate-500">Last Bill Amount</span>
               <span className="font-bold text-slate-900 tabular-nums">
-                {bill.invoiceNo}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-slate-500">Last Proposal Date</span>
-              <span className="font-semibold text-slate-700">
-                {bill.issueDate
-                  ? new Date(bill.issueDate).toLocaleDateString('en-IN', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })
-                  : '—'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-slate-500">Last Proposal Amount</span>
-              <span className="font-extrabold text-[#163A2E] tabular-nums">
                 {formatInrExact(bill.totalAmount)}
               </span>
             </div>
-            {bill.whatsappDeliveryStatus ? (
-              <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-1.5 text-[10.5px] text-slate-500">
-                <span>WhatsApp Status</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                  <CheckCircle2 className="size-3" />
-                  {bill.whatsappDeliveryStatus}
-                </span>
-              </div>
-            ) : null}
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-1 xl:grid-cols-2">
             <button
               type="button"
               disabled={printing}
               onClick={handlePrint}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-orange-600 disabled:opacity-60"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#e9a23b] px-2.5 text-xs font-bold text-slate-900 shadow-xs transition hover:bg-[#d8922e] disabled:opacity-60"
             >
               {printing ? (
                 <Loader2 className="size-3.5 animate-spin" />
               ) : (
                 <Printer className="size-3.5" />
               )}
-              <span>Last Proposal Print</span>
+              <span>Last Bill Print</span>
             </button>
 
             <button
@@ -270,16 +208,6 @@ export function LastBillInfoCard({ selectedCustomer, refreshTrigger = 0 }) {
               <span>Resend WhatsApp</span>
             </button>
           </div>
-
-          <button
-            type="button"
-            disabled={printing}
-            onClick={handleDownload}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
-          >
-            <Download className="size-3" />
-            Download PDF
-          </button>
         </>
       )}
 
