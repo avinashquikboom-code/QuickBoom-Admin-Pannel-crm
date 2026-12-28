@@ -6,32 +6,30 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   CheckCircle2,
-  CreditCard,
   Download,
   FileText,
+  History,
   Home,
-  LayoutDashboard,
-  Menu,
   Package,
   Plus,
+  Receipt,
   Search,
-  ShieldCheck,
   ShoppingCart,
   Sparkles,
   Trash2,
   User,
   UserPlus,
   Wallet,
-  X,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { PosFullScreenLoader } from '@/components/pos/PosFullScreenLoader';
-import { LastBillInfoCard } from '@/components/pos/LastBillInfoCard';
-import { PosCustomerProposalsModal } from '@/components/pos/PosCustomerProposalsModal';
 import { PosCustomerPaymentHistoryModal } from '@/components/pos/PosCustomerPaymentHistoryModal';
 import { PosGstinVerificationBox } from '@/components/pos/PosGstinVerificationBox';
 import { PosTelecallerCard } from '@/components/pos/PosTelecallerCard';
+import { PosProposalHistoryDrawer } from '@/components/pos/PosProposalHistoryDrawer';
+import { PosProposalListModal } from '@/components/pos/PosProposalListModal';
+import { PosInvoiceListModal } from '@/components/pos/PosInvoiceListModal';
 import { toast } from '@/hooks/use-toast';
 import { readSession } from '@/lib/auth/admin-session';
 import { crmError } from '@/modules/crm/crm-api';
@@ -41,11 +39,17 @@ import {
   downloadSalesInvoicePdf,
   fetchPosCatalog,
   fetchPosCustomerGstProfiles,
+  fetchPosCustomerPaymentHistory,
+  fetchPosCustomerProposals,
   fetchPosEligibleLeads,
   fetchPosPlans,
   fetchPosTaxConfig,
   fetchPosTelecallers,
+  generateInvoiceFromPosProposal,
+  generatePosProposal,
   listPosHoldBills,
+  listPosOrders,
+  listPosProposals,
   previewPosBilling,
   previewPosTax,
   resumePosHoldBill,
@@ -176,7 +180,15 @@ function PosTerminalInner() {
   const [stepLabel, setStepLabel] = React.useState('Validating session...');
   const [initError, setInitError] = React.useState('');
   const [loaderDismissed, setLoaderDismissed] = React.useState(false);
-  const [proposalsModalOpen, setProposalsModalOpen] = React.useState(false);
+  const [proposalHistoryOpen, setProposalHistoryOpen] = React.useState(false);
+  const [proposalListModalOpen, setProposalListModalOpen] = React.useState(false);
+  const [invoiceListModalOpen, setInvoiceListModalOpen] = React.useState(false);
+  const [proposalHistoryRefreshKey, setProposalHistoryRefreshKey] = React.useState(0);
+  const [selectedProposalIdForDrawer, setSelectedProposalIdForDrawer] = React.useState(null);
+  const [recentProposals, setRecentProposals] = React.useState([]);
+  const [recentProposalsLoading, setRecentProposalsLoading] = React.useState(false);
+  const [recentInvoices, setRecentInvoices] = React.useState([]);
+  const [recentInvoicesLoading, setRecentInvoicesLoading] = React.useState(false);
   const [paymentHistoryModalOpen, setPaymentHistoryModalOpen] = React.useState(false);
   const [verifyingGstin, setVerifyingGstin] = React.useState(false);
   const [gstinVerification, setGstinVerification] = React.useState(null);
@@ -303,7 +315,6 @@ function PosTerminalInner() {
   const billIdempotencyRef = React.useRef(
     `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
-  const [menuOpen, setMenuOpen] = React.useState(false);
 
   const runInitialization = React.useCallback(async () => {
     if (initInFlightRef.current) return;
@@ -797,9 +808,252 @@ function PosTerminalInner() {
   const effectiveGrandTotal = billingSummary.grandTotal;
   const effectiveRoundOff = billingSummary.roundOff;
 
+  React.useEffect(() => {
+    if (posState !== POS_STATE.READY) return;
+    let cancelled = false;
+
+    const loadSidebarHistory = async () => {
+      setRecentProposalsLoading(true);
+      setRecentInvoicesLoading(true);
+
+      const targetId =
+        selectedCustomer?.customerId ||
+        (selectedCustomer?.kind === 'LEAD' ? selectedCustomer?.leadId : null) ||
+        selectedCustomer?.id ||
+        null;
+      const targetKind = selectedCustomer?.customerId
+        ? 'CUSTOMER'
+        : selectedCustomer?.kind || 'CUSTOMER';
+
+      try {
+        const propRes = targetId
+          ? await fetchPosCustomerProposals(targetId, {
+              kind: targetKind,
+              limit: 3,
+              page: 1,
+            })
+          : await listPosProposals({ limit: 3, page: 1 });
+        if (!cancelled) {
+          const list = Array.isArray(propRes?.items)
+            ? propRes.items
+            : Array.isArray(propRes?.data)
+              ? propRes.data
+              : Array.isArray(propRes)
+                ? propRes
+                : [];
+          setRecentProposals(list.slice(0, 3));
+        }
+      } catch {
+        if (!cancelled) setRecentProposals([]);
+      } finally {
+        if (!cancelled) setRecentProposalsLoading(false);
+      }
+
+      try {
+        const invRes = targetId
+          ? await fetchPosCustomerPaymentHistory(targetId, {
+              kind: targetKind,
+              limit: 3,
+              page: 1,
+            })
+          : await listPosOrders({ limit: 3, page: 1 });
+        if (!cancelled) {
+          const list = Array.isArray(invRes?.items)
+            ? invRes.items
+            : Array.isArray(invRes?.invoices)
+              ? invRes.invoices
+              : Array.isArray(invRes?.data)
+                ? invRes.data
+                : Array.isArray(invRes)
+                  ? invRes
+                  : [];
+          setRecentInvoices(list.slice(0, 3));
+        }
+      } catch {
+        if (!cancelled) setRecentInvoices([]);
+      } finally {
+        if (!cancelled) setRecentInvoicesLoading(false);
+      }
+    };
+
+    loadSidebarHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    posState,
+    selectedCustomer?.id,
+    selectedCustomer?.customerId,
+    selectedCustomer?.leadId,
+    selectedCustomer?.kind,
+    lastBillRefreshKey,
+    proposalHistoryRefreshKey,
+  ]);
+
   const handleLoaderFadeComplete = React.useCallback(() => {
     setLoaderDismissed(true);
   }, []);
+
+  const buildSubmissionPayload = React.useCallback(
+    (validItems) => ({
+      idempotencyKey: billIdempotencyRef.current,
+      holdBillId: activeHoldBillId || undefined,
+      customerId:
+        selectedCustomer?.kind === 'CUSTOMER' ? selectedCustomer.id : undefined,
+      leadId:
+        selectedCustomer?.kind === 'LEAD' ? selectedCustomer.id : undefined,
+      walkInName: !selectedCustomer ? walkInName || undefined : undefined,
+      walkInPhone: !selectedCustomer ? walkInPhone || undefined : undefined,
+      storeName: storeInfo.name,
+      branchName: storeInfo.branch,
+      salespersonName: salesperson,
+      assignedEmployeeId: selectedTelecaller?.id || undefined,
+      discountType,
+      discountValue: Number(discountValue || 0),
+      extraCharges: Number(extraCharges || 0),
+      gstEnabled,
+      taxType: gstEnabled ? taxType : 'EXEMPT',
+      gstRate: gstRateOverride !== '' ? Number(gstRateOverride) : undefined,
+      taxInclusive,
+      gstProfileId: selectedGstProfileId ? Number(selectedGstProfileId) : undefined,
+      customerGstin: customGstin.trim() || undefined,
+      placeOfSupply: placeOfSupply || undefined,
+      placeOfSupplyCode: placeOfSupplyCode || undefined,
+      paymentMethod: 'PAY_LATER',
+      paidAmount: 0,
+      items: validItems.map((r) => ({
+        productId: r.productId ? Number(r.productId) : undefined,
+        planId: r.planId ? Number(r.planId) : undefined,
+        itemCode: r.itemCode || undefined,
+        mrp: Number(r.mrp || r.price || 0),
+        name: r.name,
+        description: r.description || undefined,
+        cycle: r.cycle,
+        qty: Number(r.qty || 1),
+        price: Number(r.price || 0),
+        discount: Number(r.discount || 0),
+        discountType: r.discountType || discountType,
+        manualOverride: r.discountSource === 'MANUAL',
+        taxClassification: r.taxClassification || 'TAXABLE',
+        taxInclusive: Boolean(r.taxInclusive),
+        taxPct: Number(r.taxPct || 0),
+      })),
+    }),
+    [
+      activeHoldBillId,
+      selectedCustomer,
+      walkInName,
+      walkInPhone,
+      storeInfo,
+      salesperson,
+      selectedTelecaller,
+      discountType,
+      discountValue,
+      extraCharges,
+      gstEnabled,
+      taxType,
+      gstRateOverride,
+      taxInclusive,
+      selectedGstProfileId,
+      customGstin,
+      placeOfSupply,
+      placeOfSupplyCode,
+    ],
+  );
+
+  const resetPosAfterSuccess = React.useCallback(() => {
+    setRows([createEmptyBillRow()]);
+    setDiscountType('PERCENTAGE');
+    setDiscountValue('0');
+    setExtraCharges('0');
+    setTaxPreview(null);
+    setActiveHoldBillId(null);
+
+    selectCustomer(null);
+    setSelectedTelecaller(null);
+    setCustomerQuery('');
+    setCustomerDropdownOpen(false);
+    setWalkInName('');
+    setWalkInPhone('');
+
+    setCustomerGstProfiles([]);
+    setSelectedGstProfileId('');
+    setCustomerFallbackBilling(null);
+    setCustomGstin('');
+    setGstinVerification(null);
+    setGstinVerifyError('');
+    setVerifyingGstin(false);
+    setPlaceOfSupply(taxConfig?.supplier?.companyState || '');
+    setPlaceOfSupplyCode(taxConfig?.supplier?.companyStateCode || '');
+    setTaxType('CGST_SGST');
+    setGstRateOverride('');
+    setTaxInclusive(Boolean(taxConfig?.gstDefaults?.taxInclusive));
+
+    billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setLastBillRefreshKey((k) => k + 1);
+  }, [selectCustomer, taxConfig]);
+
+  const handleHeaderGenerateProposal = async () => {
+    if (submittingBill) return;
+    const validItems = rows.filter(
+      (r) => String(r.name || '').trim() && Number(r.qty || 0) > 0,
+    );
+    if (validItems.length === 0 || effectiveGrandTotal <= 0) {
+      toast.error('Add at least one valid item before generating a proposal.');
+      return;
+    }
+    if (!selectedCustomer) {
+      toast.error('Select a customer or lead before generating a proposal.');
+      return;
+    }
+    if (telecallerRequired && !selectedTelecaller?.id) {
+      toast.error('Please select a telecaller before generating the proposal.');
+      return;
+    }
+    setSubmittingBill(true);
+    try {
+      const payload = buildSubmissionPayload(validItems);
+      const res = await generatePosProposal(payload);
+      const prop = res?.proposal;
+      resetPosAfterSuccess();
+      setProposalHistoryRefreshKey((k) => k + 1);
+      toast.success(
+        `Proposal ${prop?.proposalNumber || ''} generated (${formatInr(prop?.netTotal ?? effectiveGrandTotal)})`,
+      );
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to generate proposal.');
+    } finally {
+      setSubmittingBill(false);
+    }
+  };
+
+  const handleHeaderGenerateInvoice = async () => {
+    if (submittingBill) return;
+    const validItems = rows.filter(
+      (r) => String(r.name || '').trim() && Number(r.qty || 0) > 0,
+    );
+    if (validItems.length === 0 || effectiveGrandTotal <= 0) {
+      toast.error('Add at least one valid item before generating an invoice.');
+      return;
+    }
+    if (telecallerRequired && !selectedTelecaller?.id) {
+      toast.error('Please select a telecaller before generating the invoice.');
+      return;
+    }
+    setSubmittingBill(true);
+    try {
+      const payload = { ...buildSubmissionPayload(validItems), skipProposal: true };
+      const res = await createPosBill(payload);
+      const inv = res?.invoice;
+      setCompletedInvoice(inv);
+      resetPosAfterSuccess();
+      toast.success(`Invoice ${inv?.invoiceNo || ''} generated (${formatInr(inv?.totalAmount ?? effectiveGrandTotal)})`);
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to generate invoice.');
+    } finally {
+      setSubmittingBill(false);
+    }
+  };
 
   // ── STATE 1 & ERROR: POS_INITIALIZING / POS_ERROR ──────────────────────────
   if (posState === POS_STATE.INITIALIZING || posState === POS_STATE.ERROR) {
@@ -826,131 +1080,9 @@ function PosTerminalInner() {
         />
       )}
       <div className="fixed inset-0 z-40 flex h-dvh w-screen flex-col overflow-hidden bg-[#F3F6F4] text-slate-900">
-        {/* Slide-over POS Menu Drawer */}
-        {menuOpen && (
-          <div className="fixed inset-0 z-50 flex">
-            <div
-              onClick={() => setMenuOpen(false)}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
-            />
-            <aside className="relative z-10 flex h-full w-64 flex-col bg-[#163A2E] text-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-                <span className="text-sm font-bold tracking-tight">QB Suite POS</span>
-                <button
-                  type="button"
-                  onClick={() => setMenuOpen(false)}
-                  aria-label="Close navigation menu"
-                  className="inline-flex size-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-              <nav className="flex-1 space-y-1 overflow-y-auto p-3 text-xs font-medium">
-                <Link
-                  href="/admin/pos/orders"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <ShoppingCart className="size-4 text-emerald-300" />
-                  <span>Orders</span>
-                </Link>
-                <Link
-                  href="/admin/pos/returns"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <FileText className="size-4 text-emerald-300" />
-                  <span>Credit Note / Returns</span>
-                </Link>
-                <Link
-                  href="/admin/pos/registers"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <Package className="size-4 text-emerald-300" />
-                  <span>All Registers</span>
-                </Link>
-                <Link
-                  href="/admin/pos/hold-bills"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <FileText className="size-4 text-emerald-300" />
-                  <span>Hold Bills</span>
-                </Link>
-                <Link
-                  href="/admin/pos/payments"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <CreditCard className="size-4 text-emerald-300" />
-                  <span>Payment Transactions</span>
-                </Link>
-                <Link
-                  href="/admin/pos/reports"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <LayoutDashboard className="size-4 text-emerald-300" />
-                  <span>POS Reports</span>
-                </Link>
-                <div className="my-2 border-t border-white/10" />
-                <Link
-                  href="/admin/dashboard"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <LayoutDashboard className="size-4 text-emerald-300" />
-                  <span>Admin Dashboard</span>
-                </Link>
-                <Link
-                  href="/admin/master/point-of-sale"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <FileText className="size-4 text-emerald-300" />
-                  <span>POS Proposals</span>
-                </Link>
-                <Link
-                  href="/admin/crm/leads"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <UserPlus className="size-4 text-emerald-300" />
-                  <span>CRM Leads</span>
-                </Link>
-                <Link
-                  href="/admin/crm/customers"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <User className="size-4 text-emerald-300" />
-                  <span>Customers</span>
-                </Link>
-                <Link
-                  href="/admin/customer/invoices"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-emerald-50 hover:bg-white/10"
-                >
-                  <CreditCard className="size-4 text-emerald-300" />
-                  <span>Invoices</span>
-                </Link>
-              </nav>
-            </aside>
-          </div>
-        )}
-
       {/* Top POS Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#163A2E] px-4 py-2.5 text-white">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#22c55e] px-4 py-2.5 text-white">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Open navigation menu"
-            className="inline-flex size-8 items-center justify-center rounded-lg bg-white/10 text-white transition-colors hover:bg-white/20"
-          >
-            <Menu className="size-4" />
-          </button>
           <div className="flex items-center gap-2">
             <Image
               src="/app_logo.png"
@@ -963,7 +1095,7 @@ function PosTerminalInner() {
               <h1 className="text-sm font-bold leading-tight">
                 {storeInfo.name} — POS Terminal
               </h1>
-              <p className="text-[11px] text-emerald-200">
+              <p className="text-[11px] text-white">
                 {storeInfo.branch} • Cashier: {salesperson}
               </p>
             </div>
@@ -973,7 +1105,7 @@ function PosTerminalInner() {
         <div className="flex items-center gap-2">
           <Link
             href="/admin/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-white/20"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
           >
             <Home className="size-3.5" />
             <span>Home</span>
@@ -983,8 +1115,8 @@ function PosTerminalInner() {
 
       {/* Search Bar Row */}
       <div className="border-b border-slate-200 bg-white px-4 py-2.5">
-        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-12">
-          <div ref={customerBoxRef} className="relative lg:col-span-4">
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 md:items-center">
+          <div ref={customerBoxRef} className="relative md:col-span-4">
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
@@ -1036,7 +1168,7 @@ function PosTerminalInner() {
             )}
           </div>
 
-          <div ref={productBoxRef} className="relative lg:col-span-5">
+          <div ref={productBoxRef} className="relative md:col-span-5">
             <div className="relative">
               <Package className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-emerald-600" />
               <Input
@@ -1080,7 +1212,7 @@ function PosTerminalInner() {
             )}
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="md:col-span-3">
             <PosTelecallerCard
               variant="inline"
               telecallers={telecallers}
@@ -1093,12 +1225,12 @@ function PosTerminalInner() {
         </div>
       </div>
 
-      {/* Main Grid: Billing Table + Right Sidebar */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 lg:flex-row lg:overflow-hidden">
-        <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-slate-200 bg-white shadow-2xs">
+      {/* Main Grid: 72% Billing Table + 28% Right Sidebar */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 md:flex-row md:overflow-hidden">
+        <div className="flex min-h-[340px] min-w-0 flex-1 flex-col rounded-xl border border-slate-200 bg-white shadow-2xs md:w-[66%] lg:w-[72%]">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
             <div className="flex items-center gap-2">
-              <ShoppingCart className="size-4 text-[#16A34A]" />
+              <ShoppingCart className="size-4 text-[#22c55e]" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                 Billing Items ({rows.filter((r) => r.name.trim()).length})
               </h2>
@@ -1118,7 +1250,7 @@ function PosTerminalInner() {
                 type="button"
                 size="sm"
                 onClick={() => setRows((prev) => [...prev, createEmptyBillRow()])}
-                className="h-8 rounded-lg bg-[#163A2E] px-3 text-xs font-semibold text-white hover:bg-[#204C3D]"
+                className="h-8 rounded-lg bg-[#22c55e] px-3 text-xs font-semibold text-white hover:bg-[#16a34a]"
               >
                 <Plus className="mr-1 size-3.5" />
                 Add Row
@@ -1258,13 +1390,13 @@ function PosTerminalInner() {
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="px-3 py-2.5 w-10">#</th>
+                  <th className="px-3 py-2.5 w-14">Sr. No.</th>
                   <th className="px-3 py-2.5 min-w-[200px]">Item / Plan</th>
-                  <th className="px-3 py-2.5 w-20">Qty</th>
-                  <th className="px-3 py-2.5 w-32">Cycle</th>
+                  <th className="px-3 py-2.5 w-24">Quantity</th>
+                  <th className="px-3 py-2.5 w-32">Billing Cycle</th>
                   <th className="px-3 py-2.5 w-32">Unit Price</th>
                   <th className="px-3 py-2.5 w-32 text-right">Final Total</th>
-                  <th className="px-3 py-2.5 w-12 text-center">Del</th>
+                  <th className="px-3 py-2.5 w-14 text-center">Delete</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1395,47 +1527,181 @@ function PosTerminalInner() {
           </div>
         </div>
 
-        {/* Right Sidebar */}
-        <aside className="flex w-full shrink-0 flex-col gap-3 lg:w-[320px] lg:overflow-y-auto">
+        {/* Right Sidebar (28% on desktop, 34% on tablet, stacked on mobile) */}
+        <aside className="flex w-full shrink-0 flex-col gap-3 md:w-[34%] md:overflow-y-auto lg:w-[28%] lg:min-w-[300px]">
+          {/* A. Action Buttons */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={!selectedCustomer}
-              title={!selectedCustomer ? 'Select a customer first' : 'View customer proposals'}
-              onClick={() => setProposalsModalOpen(true)}
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-2xs transition-colors hover:border-emerald-300 hover:bg-emerald-50/40 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-slate-200 disabled:hover:bg-white"
+              disabled={submittingBill}
+              onClick={handleHeaderGenerateProposal}
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50/80 px-2.5 text-xs font-bold text-[#163A2E] shadow-2xs transition-colors hover:bg-emerald-100 disabled:opacity-60"
             >
-              <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-50 text-[#107569]">
-                <FileText className="size-4" />
-              </div>
-              <div>
-                <span className="block text-xs font-bold text-slate-900">
-                  Proposals
-                </span>
-                <span className="block text-[10px] text-slate-500">
-                  {selectedCustomer ? 'All sent proposals' : 'Select customer first'}
-                </span>
-              </div>
+              <FileText className="size-3.5 shrink-0 text-emerald-700" />
+              <span className="truncate">Generate Proposal</span>
             </button>
             <button
               type="button"
-              disabled={!selectedCustomer}
-              title={!selectedCustomer ? 'Select a customer first' : 'View customer payment history'}
-              onClick={() => setPaymentHistoryModalOpen(true)}
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-2xs transition-colors hover:border-emerald-300 hover:bg-emerald-50/40 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-slate-200 disabled:hover:bg-white"
+              disabled={submittingBill}
+              onClick={handleHeaderGenerateInvoice}
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50/80 px-2.5 text-xs font-bold text-[#163A2E] shadow-2xs transition-colors hover:bg-emerald-100 disabled:opacity-60"
             >
-              <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-50 text-[#107569]">
-                <Wallet className="size-4" />
-              </div>
-              <div>
-                <span className="block text-xs font-bold text-slate-900">
-                  Payment History
-                </span>
-                <span className="block text-[10px] text-slate-500">
-                  {selectedCustomer ? 'Invoices & payments' : 'Select customer first'}
-                </span>
-              </div>
+              <Receipt className="size-3.5 shrink-0 text-emerald-700" />
+              <span className="truncate">Generate Invoice</span>
             </button>
+          </div>
+
+          {/* B. Proposal History (Latest 3) */}
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <History className="size-3.5 text-emerald-600" />
+                Proposal History
+              </h3>
+              <button
+                type="button"
+                onClick={() => setProposalListModalOpen(true)}
+                className="text-[11px] font-semibold text-emerald-700 hover:underline"
+              >
+                View All
+              </button>
+            </div>
+            {recentProposalsLoading ? (
+              <p className="py-2 text-[11px] text-slate-400">Loading proposals...</p>
+            ) : recentProposals.length === 0 ? (
+              <p className="py-2 text-[11px] text-slate-400">
+                {selectedCustomer ? 'No proposals for this customer yet.' : 'No proposals found.'}
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {recentProposals.map((p) => {
+                  const dt = p.createdAt || p.posDate;
+                  const dtLabel = dt
+                    ? new Date(dt).toLocaleString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '—';
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedProposalIdForDrawer(p.id);
+                        setProposalHistoryOpen(true);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-left text-xs transition-colors hover:border-emerald-200 hover:bg-emerald-50/40"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-bold text-slate-900">
+                          {p.proposalNumber || `#${p.id}`}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500">{dtLabel}</div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="font-bold text-[#163A2E] tabular-nums">
+                          {formatInr(p.netTotal ?? p.totalAmount ?? 0)}
+                        </div>
+                        <span className="inline-block rounded bg-emerald-100/80 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-emerald-800">
+                          {String(p.status || 'DRAFT').replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* C. Invoice History (Latest 3) */}
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <Wallet className="size-3.5 text-emerald-600" />
+                Invoice History
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInvoiceListModalOpen(true)}
+                className="text-[11px] font-semibold text-emerald-700 hover:underline"
+              >
+                View All
+              </button>
+            </div>
+            {recentInvoicesLoading ? (
+              <p className="py-2 text-[11px] text-slate-400">Loading invoices...</p>
+            ) : recentInvoices.length === 0 ? (
+              <p className="py-2 text-[11px] text-slate-400">
+                {selectedCustomer ? 'No invoices for this customer yet.' : 'No invoices found.'}
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {recentInvoices.map((inv) => {
+                  const invId = inv.invoiceId || inv.id;
+                  const invNo = inv.invoiceNo || inv.invoiceNumber || `INV-${invId}`;
+                  const dt = inv.issueDate || inv.invoiceDate || inv.createdAt;
+                  const dtLabel = dt
+                    ? new Date(dt).toLocaleString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '—';
+                  const payStatus = String(inv.paymentStatus || inv.status || 'UNPAID');
+                  const totalAmt = inv.totalAmount ?? inv.invoiceTotal ?? 0;
+                  return (
+                    <button
+                      key={invId}
+                      type="button"
+                      onClick={() => {
+                        if (selectedCustomer) {
+                          setPaymentHistoryModalOpen(true);
+                        } else {
+                          setCompletedInvoice({
+                            id: invId,
+                            invoiceNo: invNo,
+                            status: payStatus,
+                            totalAmount: totalAmt,
+                            paidAmount: inv.paidAmount ?? 0,
+                            balanceAmount:
+                              inv.balanceAmount ?? inv.outstandingAmount ?? totalAmt,
+                            paymentMode: inv.paymentMode || inv.paymentMethod || '—',
+                            customer: inv.customer || { name: inv.customerName || 'Customer' },
+                            isWalkIn: inv.isWalkIn,
+                            walkInName: inv.walkInName,
+                          });
+                        }
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-left text-xs transition-colors hover:border-emerald-200 hover:bg-emerald-50/40"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-bold text-slate-900">{invNo}</div>
+                        <div className="text-[10.5px] text-slate-500">{dtLabel}</div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="font-bold text-[#163A2E] tabular-nums">
+                          {formatInr(totalAmt)}
+                        </div>
+                        <span
+                          className={`inline-block rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase ${
+                            payStatus === 'PAID'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : payStatus === 'PARTIALLY_PAID'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {payStatus.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2">
             <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -1531,7 +1797,7 @@ function PosTerminalInner() {
                   type="checkbox"
                   checked={gstEnabled}
                   onChange={(e) => setGstEnabled(e.target.checked)}
-                  className="rounded border-slate-300 accent-[#107569]"
+                  className="rounded border-slate-300 accent-[#22c55e]"
                 />
                 GST Enabled
               </label>
@@ -1596,18 +1862,13 @@ function PosTerminalInner() {
                     type="checkbox"
                     checked={taxInclusive}
                     onChange={(e) => setTaxInclusive(e.target.checked)}
-                    className="rounded border-slate-300 accent-[#107569]"
+                    className="rounded border-slate-300 accent-[#22c55e]"
                   />
                   Prices include GST (Tax-Inclusive)
                 </label>
               </div>
             )}
           </div>
-
-          <LastBillInfoCard
-            selectedCustomer={selectedCustomer}
-            refreshTrigger={lastBillRefreshKey}
-          />
 
           {hasSubscriptionPlan && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 shadow-2xs space-y-1.5">
@@ -1913,7 +2174,7 @@ function PosTerminalInner() {
                   setSubmittingBill(false);
                 }
               }}
-              className="h-9 shrink-0 whitespace-nowrap rounded-lg bg-[#16A34A] px-4 text-xs font-bold text-white shadow-sm hover:bg-[#15803D] disabled:opacity-60"
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg bg-[#22c55e] px-4 text-xs font-bold text-white shadow-sm hover:bg-[#16a34a] disabled:opacity-60"
             >
               {submittingBill
                 ? 'Processing...'
@@ -1925,11 +2186,94 @@ function PosTerminalInner() {
         </div>
       </footer>
 
-      <PosCustomerProposalsModal
-        open={proposalsModalOpen}
-        onClose={() => setProposalsModalOpen(false)}
-        selectedCustomer={selectedCustomer}
-        refreshTrigger={lastBillRefreshKey}
+      <PosProposalHistoryDrawer
+        open={proposalHistoryOpen}
+        onClose={() => {
+          setProposalHistoryOpen(false);
+          setSelectedProposalIdForDrawer(null);
+        }}
+        refreshKey={proposalHistoryRefreshKey}
+        initialExpandedId={selectedProposalIdForDrawer}
+      />
+
+      <PosProposalListModal
+        open={proposalListModalOpen}
+        onClose={() => setProposalListModalOpen(false)}
+        refreshKey={proposalHistoryRefreshKey}
+        telecallers={telecallers}
+        defaultBranch={storeInfo?.branch || ''}
+        onEditProposal={(prop) => {
+          const loadedRows = (prop.items || []).map((it) => ({
+            key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            productId: it.planSnapshot?.productId ? String(it.planSnapshot.productId) : '',
+            planId: it.planId ? String(it.planId) : '',
+            itemCode: it.planSnapshot?.code || '',
+            mrp: Number(it.unitPrice || 0),
+            name: it.planName || '',
+            description: it.planSnapshot?.description || '',
+            cycle: it.planType || 'MONTHLY',
+            qty: Number(it.quantity || 1),
+            price: Number(it.unitPrice || 0),
+            discount: Number(it.planSnapshot?.discount || 0),
+            taxClassification: it.planSnapshot?.taxClassification || 'TAXABLE',
+            taxPct: Number(it.planSnapshot?.taxPct || 0),
+            isCustom: !it.planId && !it.planSnapshot?.productId,
+          }));
+          if (loadedRows.length > 0) setRows(loadedRows);
+          if (prop.linkedCustomer?.id || prop.leadId) {
+            selectCustomer({
+              id: prop.linkedCustomer?.id || prop.leadId,
+              kind: prop.linkedCustomer?.id ? 'CUSTOMER' : 'LEAD',
+              name: prop.customerName,
+              phone: prop.customerPhone,
+              email: prop.customerEmail,
+            });
+            setCustomerQuery(prop.customerName || '');
+          }
+          if (prop.assignedEmployee?.id) {
+            const matchedTc = telecallers.find((t) => t.id === prop.assignedEmployee.id);
+            if (matchedTc) setSelectedTelecaller(matchedTc);
+          }
+          toast.info(`Loaded ${prop.proposalNumber} into POS for editing.`);
+        }}
+        onGenerateInvoice={async (prop) => {
+          if (
+            !prop.invoiceId &&
+            !window.confirm(
+              `Generate an invoice for proposal ${prop.proposalNumber} (${prop.customerName}, ${formatInr(prop.netTotal)})?`,
+            )
+          ) {
+            return false;
+          }
+          try {
+            const res = await generateInvoiceFromPosProposal(prop.id);
+            const inv = res?.invoice;
+            if (inv) setCompletedInvoice(inv);
+            setLastBillRefreshKey((k) => k + 1);
+            setProposalHistoryRefreshKey((k) => k + 1);
+            toast.success(
+              res?.alreadyExists || res?.deduplicated
+                ? `Invoice ${inv?.invoiceNo || ''} already exists for ${prop.proposalNumber}.`
+                : `Invoice ${inv?.invoiceNo || ''} generated from ${prop.proposalNumber}.`,
+            );
+            return true;
+          } catch (err) {
+            toast.error(crmError(err) || 'Failed to generate invoice from proposal.');
+            return false;
+          }
+        }}
+      />
+
+      <PosInvoiceListModal
+        open={invoiceListModalOpen}
+        onClose={() => setInvoiceListModalOpen(false)}
+        refreshKey={lastBillRefreshKey}
+        telecallers={telecallers}
+        defaultBranch={storeInfo?.branch || ''}
+        onViewInvoice={(inv) => {
+          setInvoiceListModalOpen(false);
+          setCompletedInvoice(inv);
+        }}
       />
 
       <PosCustomerPaymentHistoryModal
@@ -2020,7 +2364,7 @@ function PosTerminalInner() {
               <Button
                 type="button"
                 onClick={() => setCompletedInvoice(null)}
-                className="h-9 rounded-lg bg-[#163A2E] px-4 text-xs font-semibold text-white hover:bg-[#204C3D]"
+                className="h-9 rounded-lg bg-[#22c55e] px-4 text-xs font-semibold text-white hover:bg-[#16a34a]"
               >
                 New Bill
               </Button>

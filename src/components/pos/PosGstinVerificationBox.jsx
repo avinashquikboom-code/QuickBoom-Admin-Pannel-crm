@@ -260,7 +260,7 @@ export function PosGstinVerificationBox({
             type="button"
             disabled={verifyingGstin || !customGstin.trim()}
             onClick={() => runVerify(false)}
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#107569] px-2.5 text-[11px] font-semibold text-white hover:bg-[#0D5F55] disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#22c55e] px-2.5 text-[11px] font-semibold text-white hover:bg-[#16a34a] disabled:opacity-50"
           >
             <ShieldCheck className="size-3.5" />
             {verifyingGstin ? 'Verifying...' : 'Verify'}
