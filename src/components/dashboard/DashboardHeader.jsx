@@ -80,7 +80,7 @@ export function DashboardHeader({
 
       <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         {/* Left: Greeting, Date & Live Badge */}
-        <div className="min-w-0 space-y-1.5">
+        <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="flex size-9 sm:size-11 items-center justify-center rounded-xl bg-[#EAF7EF] text-[#173D30] border border-emerald-100 shadow-2xs">
               <Sparkles className="size-4 sm:size-5 text-[#173D30]" />
@@ -139,9 +139,9 @@ export function DashboardHeader({
         </div>
 
         {/* Right: Date Filter Presets & Refresh Action */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-nowrap items-center gap-2 shrink-0 overflow-x-auto max-w-full">
           {/* Quick Filter Presets */}
-          <div className="flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs overflow-x-auto max-w-full">
+          <div className="flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs shrink-0">
             {presets.map((preset) => {
               const isSelected = activePreset === preset.key;
               return (
@@ -168,7 +168,7 @@ export function DashboardHeader({
             size="sm"
             onClick={onRefresh}
             disabled={loading}
-            className="h-8 gap-1.5 rounded-xl border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-[#163A2E] transition-all duration-200 active:scale-95"
+            className="h-8 shrink-0 gap-1.5 rounded-xl border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-[#163A2E] transition-all duration-200 active:scale-95"
             title="Refresh live dashboard metrics"
           >
             <RotateCw

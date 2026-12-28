@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +19,16 @@ import { IntegrationsKpiGrid } from '@/components/integrations/IntegrationsKpiGr
 import { IntegrationCard } from '@/components/integrations/IntegrationCard';
 import { IntegrationConfigDrawer } from '@/components/integrations/IntegrationConfigDrawer';
 import { GoogleMapsIntegrationModal } from '@/components/integrations/GoogleMapsIntegrationModal';
+import { GstinConfigDrawer } from '@/components/integrations/GstinConfigDrawer';
+import { GstinApiDrawer } from '@/components/integrations/GstinApiDrawer';
+import {
+  disableGstinApi,
+  disconnectGstinApi,
+  enableGstinApi,
+  fetchCompanyGstSettings,
+  fetchGstinApiStatus,
+  testGstinApiConnection,
+} from '@/modules/pos/pos-api';
 import {
   RotateCw,
   Plus,
@@ -33,6 +44,7 @@ import {
   AlertCircle,
   X,
   Layers,
+  ShieldCheck,
 } from 'lucide-react';
 
 const PRESENTATION = {
@@ -108,12 +120,31 @@ const PRESENTATION = {
     categoryKey: 'EMAIL',
     description: 'Transactional and outgoing system emails, salary slips, and proposal dispatch.',
   },
+  GSTN: {
+    name: 'GSTN API Integration',
+    category: 'Tax & Compliance',
+    categoryKey: 'TAX',
+    description: 'GSTIN verification, GST taxpayer information and supported GST compliance services.',
+  },
+  GSTIN_CONFIG: {
+    name: 'GSTIN Configuration',
+    category: 'Tax & Compliance',
+    categoryKey: 'TAX',
+    description: 'Configure company GST registration details for GST invoices and tax-related operations.',
+  },
+  GSTINAPI: {
+    name: 'GSTINAPI.in',
+    category: 'Tax & Compliance',
+    categoryKey: 'TAX',
+    description: 'Automatically fetch and verify Indian GST registration details.',
+  },
 };
 
 const CATEGORIES = [
   { key: 'ALL', label: 'All', icon: Layers },
   { key: 'AI Providers', label: 'AI Providers', icon: Sparkles },
   { key: 'Payments', label: 'Payments', icon: CreditCard },
+  { key: 'Tax & Compliance', label: 'Tax & Compliance', icon: ShieldCheck },
   { key: 'Maps & Location', label: 'Maps', icon: MapPin },
   { key: 'Messaging', label: 'Messaging', icon: MessageSquare },
   { key: 'Storage', label: 'Storage', icon: HardDrive },
@@ -235,6 +266,7 @@ const FIELDS = {
 };
 
 export default function IntegrationsPage() {
+  const router = useRouter();
   const [rows, setRows] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -251,6 +283,10 @@ export default function IntegrationsPage() {
   const [mapsApiKey, setMapsApiKey] = React.useState('');
   const [mapsModalOpen, setMapsModalOpen] = React.useState(false);
   const [addDialogOpen, setAddDialogOpen] = React.useState(false);
+  const [companyGstSettings, setCompanyGstSettings] = React.useState(null);
+  const [gstinApiStatus, setGstinApiStatus] = React.useState(null);
+  const [gstinDrawerOpen, setGstinDrawerOpen] = React.useState(false);
+  const [gstinApiDrawerOpen, setGstinApiDrawerOpen] = React.useState(false);
 
   // Load integrations from backend
   React.useEffect(() => {
@@ -258,11 +294,17 @@ export default function IntegrationsPage() {
     if (refresh > 0) setRefreshing(true);
     else setLoading(true);
 
-    loadIntegrations()
-      .then((items) => {
+    Promise.all([
+      loadIntegrations(),
+      fetchCompanyGstSettings().catch(() => null),
+      fetchGstinApiStatus().catch(() => null),
+    ])
+      .then(([items, gstData, gstinApiData]) => {
         if (!alive) return;
         const normalized = Array.isArray(items) ? items : [];
         setRows(normalized);
+        setCompanyGstSettings(gstData || null);
+        setGstinApiStatus(gstinApiData?.data || gstinApiData || null);
         setError('');
         setLastSync(new Date());
       })
@@ -283,12 +325,15 @@ export default function IntegrationsPage() {
 
   // Keep the provider visible when a backend version omits its registry row.
   // This is only a presentation fallback; credentials remain in the existing provider record.
-  const hasElevenLabsRow = rows.some((row) =>
+  const visibleBackendRows = rows.filter(
+    (r) => r.provider !== 'GSTIN_META' && r.provider !== 'GSTN',
+  );
+  const hasElevenLabsRow = visibleBackendRows.some((row) =>
     String(row.provider || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === 'ELEVENLABS'
   );
-  const integrationRows = hasElevenLabsRow
-    ? rows
-    : [...rows, {
+  const withElevenLabs = hasElevenLabsRow
+    ? visibleBackendRows
+    : [...visibleBackendRows, {
         provider: 'ELEVENLABS',
         displayName: PRESENTATION.ELEVENLABS.name,
         category: PRESENTATION.ELEVENLABS.category,
@@ -299,13 +344,78 @@ export default function IntegrationsPage() {
         config: {},
       }];
 
+  const gstinConfigured = Boolean(
+    companyGstSettings?.isConfigured || companyGstSettings?.companyGstin,
+  );
+  const hasGstinApiRow = withElevenLabs.some((row) => row.provider === 'GSTINAPI');
+  const gstinApiConfigured = Boolean(gstinApiStatus?.hasApiKey);
+  const withGstinApi = hasGstinApiRow
+    ? withElevenLabs.map((row) =>
+        row.provider === 'GSTINAPI'
+          ? {
+              ...row,
+              configured: gstinApiConfigured || row.configured,
+              isEnabled: gstinApiStatus?.isEnabled ?? row.isEnabled,
+              apiKeyMasked: gstinApiStatus?.apiKeyMasked || '',
+              lastVerifiedAt: gstinApiStatus?.lastVerifiedAt || null,
+              lastTestAt: gstinApiStatus?.lastTestAt || null,
+              lastError: gstinApiStatus?.lastError || null,
+              successCount: gstinApiStatus?.successCount ?? 0,
+              failureCount: gstinApiStatus?.failureCount ?? 0,
+              connectionStatus: gstinApiStatus?.connectionStatus || 'CONFIGURATION_MISSING',
+              gstCategory: gstinApiStatus?.category || 'GST Verification',
+              lastTestedAt: gstinApiStatus?.lastTestAt || row.lastTestedAt,
+            }
+          : row,
+      )
+    : [
+        ...withElevenLabs,
+        {
+          provider: 'GSTINAPI',
+          displayName: PRESENTATION.GSTINAPI.name,
+          category: PRESENTATION.GSTINAPI.category,
+          isEnabled: Boolean(gstinApiStatus?.isEnabled),
+          configured: gstinApiConfigured,
+          source: gstinApiStatus?.source || 'NONE',
+          apiKeyMasked: gstinApiStatus?.apiKeyMasked || '',
+          lastVerifiedAt: gstinApiStatus?.lastVerifiedAt || null,
+          lastTestAt: gstinApiStatus?.lastTestAt || null,
+          lastError: gstinApiStatus?.lastError || null,
+          successCount: gstinApiStatus?.successCount ?? 0,
+          failureCount: gstinApiStatus?.failureCount ?? 0,
+          connectionStatus: gstinApiStatus?.connectionStatus || 'CONFIGURATION_MISSING',
+          gstCategory: gstinApiStatus?.category || 'GST Verification',
+          lastTestedAt: gstinApiStatus?.lastTestAt || null,
+          credentials: {},
+          config: gstinApiStatus || {},
+        },
+      ];
+  const integrationRows = withGstinApi;
+
   // Merge runtime status
   const normalizedRows = integrationRows.map((row) => ({
     ...row,
     displayName: PRESENTATION[row.provider]?.name || row.displayName || row.provider,
     category: PRESENTATION[row.provider]?.category || row.category || 'Other',
     description: PRESENTATION[row.provider]?.description || `Connect ${row.displayName || row.provider} with QB Suite.`,
-    status: row.provider === 'GOOGLE_BUSINESS_GROWTH' ? 'NOT_CONFIGURED' : calculateStatus(row, tests[row.provider]),
+    status:
+      row.provider === 'GOOGLE_BUSINESS_GROWTH'
+        ? 'NOT_CONFIGURED'
+        : row.provider === 'GSTIN_CONFIG'
+          ? row.configured
+            ? 'NOT_TESTED'
+            : 'NOT_CONFIGURED'
+          : row.provider === 'GSTINAPI'
+            ? row.connectionStatus === 'CONNECTED'
+              ? 'CONNECTED'
+              : row.connectionStatus === 'DISABLED'
+                ? 'DISABLED'
+                : row.connectionStatus === 'ERROR'
+                  ? 'ERROR'
+                  : row.connectionStatus === 'CONFIGURED'
+                    ? 'NOT_TESTED'
+                    : 'CONFIGURATION_MISSING'
+            : calculateStatus(row, tests[row.provider]),
   }));
   const activeFields = activeRow ? FIELDS[activeRow.provider] || activeRow.fields || [] : [];
 
@@ -356,7 +466,7 @@ export default function IntegrationsPage() {
   const otherRows = filteredRows.filter((r) => r.category !== 'AI Providers');
 
   // Grouped remaining categories
-  const otherCategories = ['Payments', 'Maps & Location', 'Messaging', 'Storage', 'Email'];
+  const otherCategories = ['Payments', 'Tax & Compliance', 'Maps & Location', 'Messaging', 'Storage', 'Email'];
   const groupedOther = otherCategories
     .map((cat) => ({
       name: cat,
@@ -366,6 +476,18 @@ export default function IntegrationsPage() {
 
   // Open drawer / modal
   const handleOpenConfig = (row) => {
+    if (row.provider === 'GSTIN_CONFIG') {
+      setGstinDrawerOpen(true);
+      return;
+    }
+    if (row.provider === 'GSTINAPI') {
+      setGstinApiDrawerOpen(true);
+      return;
+    }
+    if (row.provider === 'GSTN') {
+      router.push('/admin/settings/integrations/gstn');
+      return;
+    }
     if (row.provider === 'GOOGLE_MAPS') {
       setMapsApiKey('');
       setActiveRow(row);
@@ -441,6 +563,17 @@ export default function IntegrationsPage() {
 
     setTesting(row.provider);
     try {
+      if (row.provider === 'GSTINAPI') {
+        const res = await testGstinApiConnection({});
+        const msg = res?.message || 'Connected to GSTINAPI.in.';
+        setTests((prev) => ({
+          ...prev,
+          [row.provider]: { ok: true, message: msg, at: new Date().toLocaleTimeString() },
+        }));
+        toast.success(msg);
+        setRefresh((v) => v + 1);
+        return;
+      }
       const testPayload = ['ANTHROPIC', 'ELEVENLABS'].includes(row.provider)
         ? { ...(explicitPayload || {}), config: { ...(row.config || {}), ...(explicitPayload?.config || {}) } }
         : explicitPayload || {};
@@ -477,7 +610,12 @@ export default function IntegrationsPage() {
   const handleToggleStatus = async (row) => {
     if (row.isEnabled && !window.confirm(`Disable ${row.displayName}? AI and other requests using this provider will stop.`)) return;
     try {
-      await setIntegrationEnabled(row.provider, !row.isEnabled);
+      if (row.provider === 'GSTINAPI') {
+        if (row.isEnabled) await disableGstinApi();
+        else await enableGstinApi();
+      } else {
+        await setIntegrationEnabled(row.provider, !row.isEnabled);
+      }
       setRefresh((v) => v + 1);
       toast.success(`${row.displayName} ${row.isEnabled ? 'disabled' : 'enabled'}.`);
     } catch (err) {
@@ -495,7 +633,11 @@ export default function IntegrationsPage() {
       return;
     }
     try {
-      await disconnectIntegration(row.provider);
+      if (row.provider === 'GSTINAPI') {
+        await disconnectGstinApi();
+      } else {
+        await disconnectIntegration(row.provider);
+      }
       setRefresh((v) => v + 1);
       toast.success(`${row.displayName} disconnected.`);
       if (activeRow?.provider === row.provider) setActiveRow(null);
@@ -753,6 +895,7 @@ export default function IntegrationsPage() {
                     successMessage={
                       tests[row.provider]?.ok === true ? tests[row.provider].message : null
                     }
+                    fieldDefs={FIELDS[row.provider] || row.fields || []}
                     onConfigure={handleOpenConfig}
                     onTest={handleTestConnection}
                     onToggleStatus={handleToggleStatus}
@@ -795,10 +938,18 @@ export default function IntegrationsPage() {
                     successMessage={
                       tests[row.provider]?.ok === true ? tests[row.provider].message : null
                     }
+                    fieldDefs={FIELDS[row.provider] || row.fields || []}
                     onConfigure={handleOpenConfig}
                     onTest={handleTestConnection}
                     onToggleStatus={handleToggleStatus}
                     onDisconnect={handleDisconnect}
+                    configureLabel={
+                      row.provider === 'GSTIN_CONFIG'
+                        ? row.configured
+                          ? 'Edit'
+                          : 'Configure'
+                        : 'Configure'
+                    }
                   />
                 ))}
               </div>
@@ -806,6 +957,19 @@ export default function IntegrationsPage() {
           ))}
         </div>
       )}
+
+      <GstinConfigDrawer
+        open={gstinDrawerOpen}
+        onClose={() => setGstinDrawerOpen(false)}
+        initialMeta={rows.find((r) => r.provider === 'GSTIN_META') || null}
+        onSaved={() => setRefresh((v) => v + 1)}
+      />
+
+      <GstinApiDrawer
+        open={gstinApiDrawerOpen}
+        onClose={() => setGstinApiDrawerOpen(false)}
+        onSaved={() => setRefresh((v) => v + 1)}
+      />
 
       {/* Configuration Drawer */}
       <IntegrationConfigDrawer

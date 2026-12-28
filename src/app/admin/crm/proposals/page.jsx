@@ -701,6 +701,15 @@ export default function ProposalHistoryPage() {
                         <div>
                           <p className="text-slate-800 font-medium">{formatDate(row.createdAt)}</p>
                           <p className="text-[11px] text-slate-400">By: {createdByName}</p>
+                          {row.assignedEmployee && (
+                            <p className="text-[11px] font-semibold text-[#107569]">
+                              Telecaller:{' '}
+                              {[row.assignedEmployee.firstName, row.assignedEmployee.lastName]
+                                .filter(Boolean)
+                                .join(' ')}{' '}
+                              ({row.assignedEmployee.employeeCode || `#${row.assignedEmployee.id}`})
+                            </p>
+                          )}
                         </div>
                       </td>
 
@@ -895,6 +904,18 @@ export default function ProposalHistoryPage() {
                     <p className="text-xs text-slate-500 mt-0.5">
                       {selectedProposal.proposalNumber || `Proposal ID #${selectedProposal.id}`} · {selectedProposal.source === 'POS' ? 'POS' : 'Admin Panel'} · Created {formatDate(selectedProposal.createdAt)}
                     </p>
+                    {selectedProposal.assignedEmployee && (
+                      <p className="text-xs font-semibold text-[#107569] mt-0.5">
+                        Telecaller Attribution:{' '}
+                        {[
+                          selectedProposal.assignedEmployee.firstName,
+                          selectedProposal.assignedEmployee.lastName,
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}{' '}
+                        ({selectedProposal.assignedEmployee.employeeCode || `#${selectedProposal.assignedEmployee.id}`})
+                      </p>
+                    )}
                   </div>
                 </div>
                 <button
@@ -995,6 +1016,103 @@ export default function ProposalHistoryPage() {
                       </div>
                     )}
                   </div>
+
+                  {Array.isArray(selectedProposal.items) && selectedProposal.items.length > 0 && (
+                    <div className="pt-3 border-t border-slate-100 space-y-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Proposal Items ({selectedProposal.items.length})
+                      </span>
+                      <div className="overflow-x-auto rounded-lg border border-slate-200">
+                        <table className="w-full text-left text-[11px]">
+                          <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
+                            <tr>
+                              <th className="px-2.5 py-2">Item / Plan</th>
+                              <th className="px-2.5 py-2">Description</th>
+                              <th className="px-2.5 py-2 text-right">Qty</th>
+                              <th className="px-2.5 py-2">Cycle</th>
+                              <th className="px-2.5 py-2 text-right">Unit Price</th>
+                              <th className="px-2.5 py-2 text-right">Discount</th>
+                              <th className="px-2.5 py-2 text-right">Taxable</th>
+                              <th className="px-2.5 py-2 text-right">GST</th>
+                              <th className="px-2.5 py-2 text-right">Final Total</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {selectedProposal.items.map((it, idx) => (
+                              <tr key={it.id || idx} className="hover:bg-slate-50/70">
+                                <td className="px-2.5 py-2 font-semibold text-slate-900">
+                                  {it.planName}
+                                </td>
+                                <td className="px-2.5 py-2 text-slate-500">
+                                  {it.description || '—'}
+                                </td>
+                                <td className="px-2.5 py-2 text-right tabular-nums">
+                                  {it.quantity ?? 1}
+                                </td>
+                                <td className="px-2.5 py-2 text-slate-600">
+                                  {it.billingCycle || it.planType || 'MONTHLY'}
+                                </td>
+                                <td className="px-2.5 py-2 text-right tabular-nums">
+                                  {formatCurrency(it.unitPrice)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right tabular-nums text-emerald-700">
+                                  {Number(it.discount || 0) > 0 ? `-${formatCurrency(it.discount)}` : '₹0.00'}
+                                </td>
+                                <td className="px-2.5 py-2 text-right tabular-nums">
+                                  {formatCurrency(it.taxableAmount ?? it.lineTotal)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right tabular-nums">
+                                  {formatCurrency(it.taxAmount || 0)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-bold text-slate-900 tabular-nums">
+                                  {formatCurrency(it.lineTotal)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5 text-[11px]">
+                        <div>
+                          <span className="text-slate-400 block">Subtotal</span>
+                          <span className="font-bold text-slate-900">
+                            {formatCurrency(selectedProposal.originalAmount ?? selectedProposal.planPrice)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Total Discount</span>
+                          <span className="font-bold text-emerald-700">
+                            {formatCurrency(selectedProposal.discountAmount ?? selectedProposal.discount ?? 0)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Taxable Amount</span>
+                          <span className="font-bold text-slate-900">
+                            {formatCurrency(selectedProposal.taxableAmount ?? 0)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Total GST</span>
+                          <span className="font-bold text-slate-900">
+                            {formatCurrency(selectedProposal.taxAmount ?? 0)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Extra Charges</span>
+                          <span className="font-bold text-slate-900">
+                            {formatCurrency(selectedProposal.extraCharges ?? 0)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Net Payable</span>
+                          <span className="font-black text-[#163A2E]">
+                            {formatCurrency(selectedProposal.finalAmount ?? selectedProposal.planPrice)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* 3. Delivery Channels Logs */}

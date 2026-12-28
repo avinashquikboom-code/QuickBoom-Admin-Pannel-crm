@@ -6,6 +6,33 @@ export function ProviderLogo({ provider, className = 'size-8', size = 32 }) {
   const norm = String(provider || '').toUpperCase();
 
   switch (norm) {
+    case 'GSTIN_CONFIG':
+    case 'GSTINAPI':
+    case 'GSTN':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          width={size}
+          height={size}
+          className={className}
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect x="2" y="2" width="20" height="20" rx="6" fill="#E8F5EE" />
+          <path
+            d="M12 4.5L6.5 7v4.8c0 3.6 2.35 6.85 5.5 7.7 3.15-.85 5.5-4.1 5.5-7.7V7L12 4.5z"
+            fill="#107569"
+          />
+          <path
+            d="M9.5 12.2l1.7 1.7 3.4-3.6"
+            stroke="#FFFFFF"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+
     case 'OPENAI':
       return (
         <svg

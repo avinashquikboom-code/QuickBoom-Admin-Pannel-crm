@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { classifyApiError } from './api-error';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -10,6 +11,16 @@ export const getErrorMessage = (error: unknown): string => {
 
   if (error && typeof error === 'object') {
     const err = error as any;
+    const classified = classifyApiError(err);
+    if (
+      classified.category === 'NETWORK_DISCONNECTED' ||
+      classified.category === 'TIMEOUT' ||
+      classified.category === 'SERVER_ERROR' ||
+      classified.category === 'SERVICE_UNAVAILABLE' ||
+      classified.category === 'FORBIDDEN'
+    ) {
+      return classified.message;
+    }
 
     if (Array.isArray(err.response?.data?.errors) && err.response.data.errors.length > 0) {
       return err.response.data.errors.join(', ');
