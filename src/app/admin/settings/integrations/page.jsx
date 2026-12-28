@@ -45,6 +45,7 @@ import {
   X,
   Layers,
   ShieldCheck,
+  Mic,
 } from 'lucide-react';
 
 const PRESENTATION = {
@@ -64,7 +65,7 @@ const PRESENTATION = {
     name: 'Claude AI',
     category: 'AI Providers',
     categoryKey: 'AI',
-    description: 'Advanced AI models for business intelligence, content generation, data analysis and intelligent automation.',
+    description: 'Claude models for QB Nexus chat and voice answers, business intelligence, content generation and automation.',
   },
   ELEVENLABS: {
     name: 'ElevenLabs',
@@ -218,6 +219,23 @@ const FIELDS = {
   ],
   ANTHROPIC: [
     { key: 'apiKey', label: 'API Key', secret: true, required: true },
+    {
+      key: 'model',
+      label: 'Model',
+      group: 'config',
+      placeholder: 'claude-sonnet-5-5',
+      defaultValue: 'claude-sonnet-5-5',
+    },
+    {
+      key: 'maxTokens',
+      label: 'Max Tokens',
+      group: 'config',
+      type: 'number',
+      min: 1,
+      max: 64000,
+      defaultValue: 1024,
+      placeholder: '1024',
+    },
   ],
   ELEVENLABS: [
     {
@@ -323,34 +341,35 @@ export default function IntegrationsPage() {
     };
   }, [refresh]);
 
-  // Keep the provider visible when a backend version omits its registry row.
+  // Keep these providers visible when a backend version omits their registry row.
   // This is only a presentation fallback; credentials remain in the existing provider record.
   const visibleBackendRows = rows.filter(
     (r) => r.provider !== 'GSTIN_META' && r.provider !== 'GSTN',
   );
-  const hasElevenLabsRow = visibleBackendRows.some((row) =>
-    String(row.provider || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === 'ELEVENLABS'
-  );
-  const withElevenLabs = hasElevenLabsRow
-    ? visibleBackendRows
-    : [...visibleBackendRows, {
-        provider: 'ELEVENLABS',
-        displayName: PRESENTATION.ELEVENLABS.name,
-        category: PRESENTATION.ELEVENLABS.category,
-        isEnabled: true,
-        configured: false,
-        source: 'NONE',
-        credentials: {},
-        config: {},
-      }];
+  const FALLBACK_ROW_PROVIDERS = ['ELEVENLABS', 'ANTHROPIC'];
+  const missingFallbackRows = FALLBACK_ROW_PROVIDERS
+    .filter((provider) => !visibleBackendRows.some((row) =>
+      String(row.provider || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === provider
+    ))
+    .map((provider) => ({
+      provider,
+      displayName: PRESENTATION[provider].name,
+      category: PRESENTATION[provider].category,
+      isEnabled: true,
+      configured: false,
+      source: 'NONE',
+      credentials: {},
+      config: {},
+    }));
+  const withFallbackProviders = [...visibleBackendRows, ...missingFallbackRows];
 
   const gstinConfigured = Boolean(
     companyGstSettings?.isConfigured || companyGstSettings?.companyGstin,
   );
-  const hasGstinApiRow = withElevenLabs.some((row) => row.provider === 'GSTINAPI');
+  const hasGstinApiRow = withFallbackProviders.some((row) => row.provider === 'GSTINAPI');
   const gstinApiConfigured = Boolean(gstinApiStatus?.hasApiKey);
   const withGstinApi = hasGstinApiRow
-    ? withElevenLabs.map((row) =>
+    ? withFallbackProviders.map((row) =>
         row.provider === 'GSTINAPI'
           ? {
               ...row,
@@ -662,6 +681,16 @@ export default function IntegrationsPage() {
               >
                 <CreditCard className="mr-1.5 size-3.5 text-[#20C466]" />
                 Meta Billing & Payments
+              </Button>
+            </Link>
+            <Link href="/admin/settings/integrations/voice-test">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 px-3 text-xs font-semibold border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-2xs"
+              >
+                <Mic className="mr-1.5 size-3.5 text-[#20C466]" />
+                Test QB Nexus voice
               </Button>
             </Link>
             <Button

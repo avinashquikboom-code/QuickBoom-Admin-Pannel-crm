@@ -211,6 +211,8 @@ const SENSITIVE_KEYS = [
   'authorization',
   'apikey',
   'paymentsecret',
+  // IAP settings: appStore.privateKeyPem.
+  'privatekey',
 ];
 
 function redactData(obj: any): any {

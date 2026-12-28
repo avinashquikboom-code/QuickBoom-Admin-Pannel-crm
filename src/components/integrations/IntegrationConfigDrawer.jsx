@@ -152,6 +152,11 @@ export function IntegrationConfigDrawer({
             Speech Engine ID, default voice ID, and callback port are managed in the backend environment. Choose your personal voice in QB Nexus settings.
           </div>
         )}
+        {row.provider === 'ANTHROPIC' && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs leading-relaxed text-amber-900">
+            QB Nexus uses Claude when it is selected as the primary or fallback provider in QB Nexus settings. Model and max tokens are saved here.
+          </div>
+        )}
 
         {/* Enable / Disable Status Banner */}
         <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-slate-50/70 p-3.5">
