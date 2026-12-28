@@ -26,6 +26,7 @@ import { Input } from '@/components/common/Input';
 import { PosFullScreenLoader } from '@/components/pos/PosFullScreenLoader';
 import { PosCustomerPaymentHistoryModal } from '@/components/pos/PosCustomerPaymentHistoryModal';
 import { PosGstinVerificationBox } from '@/components/pos/PosGstinVerificationBox';
+import { LastBillInfoCard } from '@/components/pos/LastBillInfoCard';
 import { PosTelecallerCard } from '@/components/pos/PosTelecallerCard';
 import { PosProposalHistoryDrawer } from '@/components/pos/PosProposalHistoryDrawer';
 import { PosProposalListModal } from '@/components/pos/PosProposalListModal';
@@ -1869,6 +1870,11 @@ function PosTerminalInner() {
               </div>
             )}
           </div>
+
+          <LastBillInfoCard
+            selectedCustomer={selectedCustomer}
+            refreshTrigger={lastBillRefreshKey}
+          />
 
           {hasSubscriptionPlan && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 shadow-2xs space-y-1.5">
