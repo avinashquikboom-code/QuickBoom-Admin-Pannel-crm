@@ -9,21 +9,29 @@ import {
   CreditCard,
   Download,
   FileText,
+  Home,
   LayoutDashboard,
   Menu,
   Package,
   Plus,
   Search,
+  ShieldCheck,
   ShoppingCart,
   Sparkles,
   Trash2,
   User,
   UserPlus,
+  Wallet,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { PosFullScreenLoader } from '@/components/pos/PosFullScreenLoader';
+import { LastBillInfoCard } from '@/components/pos/LastBillInfoCard';
+import { PosCustomerProposalsModal } from '@/components/pos/PosCustomerProposalsModal';
+import { PosCustomerPaymentHistoryModal } from '@/components/pos/PosCustomerPaymentHistoryModal';
+import { PosGstinVerificationBox } from '@/components/pos/PosGstinVerificationBox';
+import { PosTelecallerCard } from '@/components/pos/PosTelecallerCard';
 import { toast } from '@/hooks/use-toast';
 import { readSession } from '@/lib/auth/admin-session';
 import { crmError } from '@/modules/crm/crm-api';
@@ -32,11 +40,17 @@ import {
   createPosHoldBill,
   downloadSalesInvoicePdf,
   fetchPosCatalog,
+  fetchPosCustomerGstProfiles,
   fetchPosEligibleLeads,
   fetchPosPlans,
+  fetchPosTaxConfig,
+  fetchPosTelecallers,
   listPosHoldBills,
+  previewPosBilling,
+  previewPosTax,
   resumePosHoldBill,
 } from '@/modules/pos/pos-api';
+import { calculateBillingSummary } from '@/modules/pos/pos-billing-engine';
 import api from '../../../../lib/api';
 
 const POS_STATE = {
@@ -50,6 +64,8 @@ const PLAN_TYPES = [
   { value: 'QUARTERLY', label: 'Quarterly', priceKey: 'quarterlyPrice' },
   { value: 'HALF_YEARLY', label: 'Half-Yearly', priceKey: 'halfYearlyPrice' },
   { value: 'YEARLY', label: 'Yearly', priceKey: 'yearlyPrice' },
+  { value: 'ADD_ON', label: 'Add-on', priceKey: null },
+  { value: 'ONE_TIME', label: 'One-Time', priceKey: null },
 ];
 
 function round2(v) {
@@ -87,11 +103,22 @@ function createEmptyBillRow() {
     itemCode: '',
     mrp: 0,
     name: '',
+    description: '',
     cycle: 'MONTHLY',
     qty: 1,
     price: 0,
     discount: 0,
+    taxClassification: 'TAXABLE',
     taxPct: 0,
+    isCustom: false,
+  };
+}
+
+function createCustomBillRow() {
+  return {
+    ...createEmptyBillRow(),
+    isCustom: true,
+    cycle: 'ONE_TIME',
   };
 }
 
@@ -107,6 +134,40 @@ export default function PosTerminalPage() {
   );
 }
 
+const POS_SELECTED_CUSTOMER_KEY = 'qb_pos_selected_customer';
+
+const normalizeSelectedCustomer = (raw) => {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawKind = String(raw.kind || raw.customerType || 'CUSTOMER').toUpperCase();
+  const explicitCustomerId = Number(
+    raw.customerId ?? raw.linkedCustomerId ?? (rawKind !== 'LEAD' ? raw.id : 0),
+  );
+  const explicitLeadId = Number(
+    raw.leadId ?? (rawKind === 'LEAD' ? raw.id : 0),
+  );
+  const customerId =
+    Number.isInteger(explicitCustomerId) && explicitCustomerId > 0
+      ? explicitCustomerId
+      : null;
+  const leadId =
+    Number.isInteger(explicitLeadId) && explicitLeadId > 0 ? explicitLeadId : null;
+  const id = customerId ?? leadId ?? (Number(raw.id) > 0 ? Number(raw.id) : null);
+  if (!id) return null;
+  const kind = customerId ? 'CUSTOMER' : 'LEAD';
+  return {
+    ...raw,
+    id,
+    customerId,
+    leadId,
+    kind,
+    customerType: kind,
+    name: raw.companyName || raw.name || 'Customer',
+    companyName: raw.companyName || null,
+    phone: raw.phone || '',
+    email: raw.email || '',
+  };
+};
+
 function PosTerminalInner() {
   const searchParams = useSearchParams();
   const resumeHoldIdParam = searchParams.get('resumeHoldId');
@@ -115,6 +176,51 @@ function PosTerminalInner() {
   const [stepLabel, setStepLabel] = React.useState('Validating session...');
   const [initError, setInitError] = React.useState('');
   const [loaderDismissed, setLoaderDismissed] = React.useState(false);
+  const [proposalsModalOpen, setProposalsModalOpen] = React.useState(false);
+  const [paymentHistoryModalOpen, setPaymentHistoryModalOpen] = React.useState(false);
+  const [verifyingGstin, setVerifyingGstin] = React.useState(false);
+  const [gstinVerification, setGstinVerification] = React.useState(null);
+  const [gstinVerifyError, setGstinVerifyError] = React.useState('');
+
+  const selectCustomer = React.useCallback((raw) => {
+    const normalized = normalizeSelectedCustomer(raw);
+    setSelectedCustomer(normalized);
+    if (typeof window !== 'undefined') {
+      try {
+        if (normalized) {
+          window.sessionStorage.setItem(
+            POS_SELECTED_CUSTOMER_KEY,
+            JSON.stringify(normalized),
+          );
+        } else {
+          window.sessionStorage.removeItem(POS_SELECTED_CUSTOMER_KEY);
+        }
+      } catch (_) {}
+    }
+    if (process.env.NODE_ENV !== 'production') {
+      console.info('[POS][CustomerSelection]', {
+        customerId: normalized?.customerId ?? null,
+        leadId: normalized?.leadId ?? null,
+        customerType: normalized?.customerType ?? null,
+        name: normalized?.name ?? null,
+      });
+    }
+    return normalized;
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = window.sessionStorage.getItem(POS_SELECTED_CUSTOMER_KEY);
+      if (saved) {
+        const parsed = normalizeSelectedCustomer(JSON.parse(saved));
+        if (parsed) {
+          setSelectedCustomer(parsed);
+          setCustomerQuery(parsed.companyName || parsed.name || '');
+        }
+      }
+    } catch (_) {}
+  }, []);
 
   // Track completed steps so Retry only re-runs failed steps
   const completedStepsRef = React.useRef({
@@ -135,11 +241,34 @@ function PosTerminalInner() {
   const [salesperson, setSalesperson] = React.useState('Admin');
   const [products, setProducts] = React.useState([]);
   const [customers, setCustomers] = React.useState([]);
+  const [telecallers, setTelecallers] = React.useState([]);
+  const [telecallerRequired, setTelecallerRequired] = React.useState(true);
+  const [telecallersLoading, setTelecallersLoading] = React.useState(false);
+  const [selectedTelecaller, setSelectedTelecaller] = React.useState(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    setTelecallersLoading(true);
+    fetchPosTelecallers()
+      .then((res) => {
+        if (!alive) return;
+        setTelecallers(Array.isArray(res?.telecallers) ? res.telecallers : []);
+        setTelecallerRequired(Boolean(res?.telecallerSelectionRequired));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setTelecallersLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Billing State (POS_READY)
   const [customerQuery, setCustomerQuery] = React.useState('');
   const [customerDropdownOpen, setCustomerDropdownOpen] = React.useState(false);
   const [selectedCustomer, setSelectedCustomer] = React.useState(null);
+  const [lastBillRefreshKey, setLastBillRefreshKey] = React.useState(0);
   const [walkInName, setWalkInName] = React.useState('');
   const [walkInPhone, setWalkInPhone] = React.useState('');
   const customerBoxRef = React.useRef(null);
@@ -152,6 +281,20 @@ function PosTerminalInner() {
   const [discountType, setDiscountType] = React.useState('PERCENTAGE');
   const [discountValue, setDiscountValue] = React.useState('0');
   const [extraCharges, setExtraCharges] = React.useState('0');
+
+  // GST Configuration & Customer GST Profile State
+  const [taxConfig, setTaxConfig] = React.useState(null);
+  const [gstEnabled, setGstEnabled] = React.useState(true);
+  const [taxType, setTaxType] = React.useState('CGST_SGST');
+  const [gstRateOverride, setGstRateOverride] = React.useState('');
+  const [taxInclusive, setTaxInclusive] = React.useState(false);
+  const [customerGstProfiles, setCustomerGstProfiles] = React.useState([]);
+  const [selectedGstProfileId, setSelectedGstProfileId] = React.useState('');
+  const [customGstin, setCustomGstin] = React.useState('');
+  const [placeOfSupply, setPlaceOfSupply] = React.useState('');
+  const [placeOfSupplyCode, setPlaceOfSupplyCode] = React.useState('');
+  const [customerFallbackBilling, setCustomerFallbackBilling] = React.useState(null);
+  const [taxPreview, setTaxPreview] = React.useState(null);
   const [heldBills, setHeldBills] = React.useState([]);
   const [activeHoldBillId, setActiveHoldBillId] = React.useState(null);
   const [submittingBill, setSubmittingBill] = React.useState(false);
@@ -183,25 +326,25 @@ function PosTerminalInner() {
         setStepLabel('Validating authentication & permissions...');
         const session = readSession();
         if (!session?.user) {
-          const authRes = await api.get('/auth/profile').catch(() => null);
+          const authRes = await api.get('/auth/profile');
           if (!authRes?.data) {
-            throw new Error('Authentication session invalid or expired. Please sign in again.');
+            throw new Error('Session expired. Please sign in again.');
           }
         }
         done.auth = true;
         updateProgress();
       }
 
-      // 2. Store & Branch Configuration
+      // 2. Store & Branch Configuration (optional graceful fallback)
       if (!done.store) {
         setStepLabel('Loading store & branch configuration...');
         const settingsRes = await api
-          .get('/settings/general')
+          .get('/admin/settings/general')
           .catch(() => null);
         const cfg = settingsRes?.data?.data || settingsRes?.data || {};
         setStoreInfo({
-          name: cfg.companyName || cfg.businessName || 'QB Suite Store',
-          branch: cfg.branchName || cfg.city || 'Main Branch',
+          name: cfg.companyName || cfg.businessName || cfg.companyLegalName || 'QB Suite Store',
+          branch: cfg.branchName || cfg.city || cfg.companyState || 'Main Branch',
         });
         done.store = true;
         updateProgress();
@@ -221,13 +364,16 @@ function PosTerminalInner() {
         updateProgress();
       }
 
-      // 4. Product & Inventory Data
+      // 4. Product & Inventory Data (mandatory for POS checkout)
+      let sharedCatalog = null;
       if (!done.products) {
         setStepLabel('Loading products & inventory...');
-        const catalog = await fetchPosCatalog().catch(() => null);
-        const plansList = catalog?.plans?.length ? catalog.plans : await fetchPosPlans();
-        const invProducts = Array.isArray(catalog?.products)
-          ? catalog.products.map((p) => ({
+        sharedCatalog = await fetchPosCatalog();
+        const plansList = sharedCatalog?.plans?.length
+          ? sharedCatalog.plans
+          : await fetchPosPlans();
+        const invProducts = Array.isArray(sharedCatalog?.products)
+          ? sharedCatalog.products.map((p) => ({
               ...p,
               isInventoryProduct: true,
               code: p.sku,
@@ -247,7 +393,7 @@ function PosTerminalInner() {
       if (!done.customers) {
         setStepLabel('Loading customer directory...');
         const [catalog, leadsList] = await Promise.all([
-          fetchPosCatalog().catch(() => ({ customers: [] })),
+          sharedCatalog ? Promise.resolve(sharedCatalog) : fetchPosCatalog().catch(() => ({ customers: [] })),
           fetchPosEligibleLeads('').catch(() => []),
         ]);
         const registered = (Array.isArray(catalog?.customers) ? catalog.customers : []).map(
@@ -262,11 +408,23 @@ function PosTerminalInner() {
         updateProgress();
       }
 
-      // 6. POS Settings & Payment Configuration
+      // 6. POS Settings & Payment Configuration (optional graceful fallback)
       if (!done.payment) {
-        setStepLabel('Loading held bills...');
-        const holds = await listPosHoldBills({ status: 'HELD' }).catch(() => []);
+        setStepLabel('Loading tax config & held bills...');
+        const [holds, tConfig] = await Promise.all([
+          listPosHoldBills({ status: 'HELD' }).catch(() => []),
+          fetchPosTaxConfig().catch(() => null),
+        ]);
         setHeldBills(Array.isArray(holds) ? holds : []);
+        if (tConfig) {
+          setTaxConfig(tConfig);
+          if (tConfig.supplier?.companyState) {
+            setPlaceOfSupply((prev) => prev || tConfig.supplier.companyState);
+          }
+          if (tConfig.supplier?.companyStateCode) {
+            setPlaceOfSupplyCode((prev) => prev || tConfig.supplier.companyStateCode);
+          }
+        }
         done.payment = true;
         updateProgress();
       }
@@ -275,7 +433,17 @@ function PosTerminalInner() {
       setStepLabel('POS Ready');
       setPosState(POS_STATE.READY);
     } catch (err) {
-      setInitError(crmError(err) || err?.message || 'Failed to initialize POS terminal.');
+      const status = err?.response?.status;
+      const isNetworkError = !err?.response && Boolean(err?.request || err?.code === 'ERR_NETWORK' || /network|reach|econnrefused|timeout/i.test(err?.message || ''));
+      let friendlyMsg = crmError(err) || err?.message || 'Failed to initialize POS terminal.';
+      if (status === 401) {
+        friendlyMsg = 'Session expired. Please sign in again to access POS.';
+      } else if (status === 403) {
+        friendlyMsg = 'Permission denied. Your account does not have POS access.';
+      } else if (isNetworkError) {
+        friendlyMsg = 'Backend server unavailable. Ensure the local API server is running on port 3000 and retry.';
+      }
+      setInitError(friendlyMsg);
       setPosState(POS_STATE.ERROR);
     } finally {
       initInFlightRef.current = false;
@@ -297,10 +465,10 @@ function PosTerminalInner() {
       : [createEmptyBillRow()];
     setRows(restoredRows);
     if (hb.customerSnapshot) {
-      setSelectedCustomer(hb.customerSnapshot);
-      setCustomerQuery(hb.customerSnapshot.name || '');
+      const norm = selectCustomer(hb.customerSnapshot);
+      setCustomerQuery(norm?.name || hb.customerSnapshot.name || '');
     } else {
-      setSelectedCustomer(null);
+      selectCustomer(null);
       setCustomerQuery('');
     }
     setDiscountType(hb.discountType || 'PERCENTAGE');
@@ -389,6 +557,27 @@ function PosTerminalInner() {
     const isProd = Boolean(item?.isInventoryProduct);
     const cycle = isProd ? 'ONE_TIME' : firstCycle(item);
     const price = isProd ? round2(item.unitPrice) : priceForCycle(item, cycle);
+    const taxClassification = String(item?.taxClassification || 'TAXABLE').toUpperCase();
+    const taxPct = taxClassification === 'TAXABLE' ? Number(item?.taxRate || 0) : 0;
+
+    // Evaluate active automatic discount from backend catalog fields
+    let autoDiscAmt = 0;
+    let discSource = 'NONE';
+    const now = new Date();
+    const startsOk = !item?.discountStartsAt || new Date(item.discountStartsAt) <= now;
+    const endsOk = !item?.discountEndsAt || new Date(item.discountEndsAt) >= now;
+    if (item?.discountIsActive && Number(item?.discountValue || 0) > 0 && startsOk && endsOk) {
+      const dType = String(item.discountType || 'PERCENTAGE').toUpperCase();
+      const dVal = Number(item.discountValue);
+      autoDiscAmt = dType === 'FLAT' ? Math.min(price, round2(dVal)) : round2((price * Math.min(100, dVal)) / 100);
+      if (item.maxDiscountAmount && Number(item.maxDiscountAmount) > 0) {
+        autoDiscAmt = Math.min(autoDiscAmt, round2(item.maxDiscountAmount));
+      }
+      if (autoDiscAmt > 0) {
+        discSource = isProd ? 'PRODUCT_AUTO' : 'PLAN_AUTO';
+      }
+    }
+
     const newRow = {
       key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       productId: isProd ? String(item.id) : '',
@@ -399,8 +588,13 @@ function PosTerminalInner() {
       cycle,
       qty: 1,
       price,
-      discount: 0,
-      taxPct: isProd ? Number(item.taxRate || 0) : 0,
+      discount: autoDiscAmt,
+      discountType: discSource !== 'NONE' ? 'FLAT' : undefined,
+      discountSource: discSource,
+      taxClassification,
+      taxInclusive: Boolean(item?.taxInclusive),
+      sacHsnCode: item?.sacHsnCode || '',
+      taxPct,
     };
     setRows((prev) => {
       if (prev.length === 1 && !prev[0].name.trim() && Number(prev[0].price) === 0) {
@@ -437,39 +631,171 @@ function PosTerminalInner() {
     );
   };
 
-  const lineCalc = React.useMemo(
+  const billingSummary = React.useMemo(
     () =>
-      rows.map((r) => {
-        const qty = Math.max(0, Number(r.qty || 0));
-        const price = Math.max(0, Number(r.price || 0));
-        const disc = Math.max(0, Number(r.discount || 0));
-        const taxPct = Math.max(0, Number(r.taxPct || 0));
-        const base = round2(qty * price);
-        const afterDisc = Math.max(0, round2(base - disc));
-        const tax = round2((afterDisc * taxPct) / 100);
-        return { base, disc, tax, total: round2(afterDisc + tax) };
+      calculateBillingSummary(rows, {
+        gstEnabled,
+        taxType,
+        gstRateOverride,
+        taxInclusive,
+        discountType,
+        discountValue,
+        extraCharges,
       }),
-    [rows],
+    [
+      rows,
+      gstEnabled,
+      taxType,
+      gstRateOverride,
+      taxInclusive,
+      discountType,
+      discountValue,
+      extraCharges,
+    ],
   );
 
-  const subtotal = round2(lineCalc.reduce((s, l) => s + l.base, 0));
-  const lineDiscTotal = round2(lineCalc.reduce((s, l) => s + l.disc, 0));
-  const taxTotal = round2(lineCalc.reduce((s, l) => s + l.tax, 0));
-  const numDisc = Math.max(0, Number(discountValue || 0));
-  const globalDisc =
-    discountType === 'PERCENTAGE'
-      ? round2((Math.max(0, subtotal - lineDiscTotal) * Math.min(100, numDisc)) / 100)
-      : Math.min(Math.max(0, subtotal - lineDiscTotal), round2(numDisc));
-  const totalDiscount = round2(lineDiscTotal + globalDisc);
-  const extra = Math.max(0, round2(Number(extraCharges || 0)));
-  const rawTotal = round2(Math.max(0, subtotal - totalDiscount) + taxTotal + extra);
-  const grandTotal = Math.round(rawTotal);
-  const roundOff = round2(grandTotal - rawTotal);
+  const lineCalc = billingSummary.items;
+  const subtotal = billingSummary.subtotal;
+  const lineDiscTotal = billingSummary.itemDiscountTotal;
+  const taxTotal = billingSummary.totalTax;
+  const totalDiscount = billingSummary.totalDiscount;
+  const extra = billingSummary.extraCharges;
+  const grandTotal = billingSummary.grandTotal;
+  const roundOff = billingSummary.roundOff;
 
   const hasSubscriptionPlan = React.useMemo(
     () => rows.some((r) => Boolean(r.planId) && String(r.name || '').trim()),
     [rows],
   );
+
+  // Load customer GST profiles when selectedCustomer changes
+  React.useEffect(() => {
+    if (!selectedCustomer?.id) {
+      setCustomerGstProfiles([]);
+      setSelectedGstProfileId('');
+      setCustomGstin('');
+      setCustomerFallbackBilling(null);
+      if (taxConfig?.supplier?.companyState) {
+        setPlaceOfSupply(taxConfig.supplier.companyState);
+      }
+      if (taxConfig?.supplier?.companyStateCode) {
+        setPlaceOfSupplyCode(taxConfig.supplier.companyStateCode);
+      }
+      setTaxType('CGST_SGST');
+      return;
+    }
+
+    let cancelled = false;
+    fetchPosCustomerGstProfiles(selectedCustomer.id, selectedCustomer.kind || 'CUSTOMER')
+      .then((res) => {
+        if (cancelled) return;
+        const profiles = Array.isArray(res?.profiles) ? res.profiles : [];
+        setCustomerGstProfiles(profiles);
+        setCustomerFallbackBilling(res?.fallbackBilling || null);
+
+        const def = profiles.find((p) => p.isDefault) || profiles[0];
+        if (def) {
+          setSelectedGstProfileId(String(def.id));
+          setCustomGstin(def.gstin || '');
+          const posState = def.state || taxConfig?.supplier?.companyState || '';
+          const posCode = def.stateCode || taxConfig?.supplier?.companyStateCode || '';
+          setPlaceOfSupply(posState);
+          setPlaceOfSupplyCode(posCode);
+          if (taxConfig?.supplier?.companyStateCode && posCode) {
+            setTaxType(posCode === taxConfig.supplier.companyStateCode ? 'CGST_SGST' : 'IGST');
+          }
+        } else {
+          setSelectedGstProfileId('');
+          const fb = res?.fallbackBilling || {};
+          setCustomGstin(fb.gstin || '');
+          const posState = fb.state || taxConfig?.supplier?.companyState || '';
+          const posCode = fb.stateCode || taxConfig?.supplier?.companyStateCode || '';
+          setPlaceOfSupply(posState);
+          setPlaceOfSupplyCode(posCode);
+          if (taxConfig?.supplier?.companyStateCode && posCode) {
+            setTaxType(posCode === taxConfig.supplier.companyStateCode ? 'CGST_SGST' : 'IGST');
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCustomerGstProfiles([]);
+          setSelectedGstProfileId('');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCustomer?.id, selectedCustomer?.kind, taxConfig?.supplier?.companyState, taxConfig?.supplier?.companyStateCode]);
+
+  // Backend-verified live GST preview
+  React.useEffect(() => {
+    const validItems = rows.filter((r) => String(r.name || '').trim() && Number(r.qty || 0) > 0);
+    if (validItems.length === 0) {
+      setTaxPreview(null);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      previewPosBilling({
+        customerId: selectedCustomer?.kind === 'CUSTOMER' ? selectedCustomer.id : undefined,
+        leadId: selectedCustomer?.kind === 'LEAD' ? selectedCustomer.id : undefined,
+        gstProfileId: selectedGstProfileId ? Number(selectedGstProfileId) : undefined,
+        customerGstin: customGstin.trim() || undefined,
+        placeOfSupply: placeOfSupply || undefined,
+        placeOfSupplyCode: placeOfSupplyCode || undefined,
+        gstEnabled,
+        taxType: gstEnabled ? taxType : 'EXEMPT',
+        gstRate: gstRateOverride !== '' ? Number(gstRateOverride) : undefined,
+        taxInclusive,
+        discountType,
+        discountValue: Number(discountValue || 0),
+        extraCharges: Number(extraCharges || 0),
+        items: validItems.map((r) => ({
+          productId: r.productId ? Number(r.productId) : undefined,
+          planId: r.planId ? Number(r.planId) : undefined,
+          name: r.name,
+          qty: Number(r.qty || 1),
+          price: Number(r.price || 0),
+          discount: Number(r.discount || 0),
+          discountType: r.discountType || discountType,
+          manualOverride: r.discountSource === 'MANUAL',
+          taxClassification: r.taxClassification || 'TAXABLE',
+          taxInclusive: Boolean(r.taxInclusive),
+          taxPct: Number(r.taxPct || 0),
+        })),
+      })
+        .then((res) => setTaxPreview(res || null))
+        .catch(() => {});
+    }, 180);
+
+    return () => clearTimeout(timer);
+  }, [
+    rows,
+    selectedCustomer?.id,
+    selectedCustomer?.kind,
+    selectedGstProfileId,
+    customGstin,
+    placeOfSupply,
+    placeOfSupplyCode,
+    gstEnabled,
+    taxType,
+    gstRateOverride,
+    taxInclusive,
+    discountType,
+    discountValue,
+    extraCharges,
+  ]);
+
+  const effectiveSubtotal = billingSummary.subtotal;
+  const effectiveTaxable = billingSummary.taxableAmount;
+  const effectiveTaxTotal = billingSummary.totalTax;
+  const effectiveCgst = billingSummary.cgstAmount;
+  const effectiveSgst = billingSummary.sgstAmount;
+  const effectiveIgst = billingSummary.igstAmount;
+  const effectiveGrandTotal = billingSummary.grandTotal;
+  const effectiveRoundOff = billingSummary.roundOff;
 
   const handleLoaderFadeComplete = React.useCallback(() => {
     setLoaderDismissed(true);
@@ -646,11 +972,11 @@ function PosTerminalInner() {
 
         <div className="flex items-center gap-2">
           <Link
-            href="/admin/master/point-of-sale"
+            href="/admin/dashboard"
             className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-white/20"
           >
-            <FileText className="size-3.5" />
-            <span>Proposals</span>
+            <Home className="size-3.5" />
+            <span>Home</span>
           </Link>
         </div>
       </header>
@@ -658,7 +984,7 @@ function PosTerminalInner() {
       {/* Search Bar Row */}
       <div className="border-b border-slate-200 bg-white px-4 py-2.5">
         <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-12">
-          <div ref={customerBoxRef} className="relative lg:col-span-5">
+          <div ref={customerBoxRef} className="relative lg:col-span-4">
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
@@ -691,8 +1017,8 @@ function PosTerminalInner() {
                       key={`${c.kind || 'CUST'}-${c.id}`}
                       type="button"
                       onClick={() => {
-                        setSelectedCustomer(c);
-                        setCustomerQuery(c.companyName || c.name || '');
+                        const norm = selectCustomer(c);
+                        setCustomerQuery(norm?.companyName || norm?.name || '');
                         setCustomerDropdownOpen(false);
                       }}
                       className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-emerald-50"
@@ -710,7 +1036,7 @@ function PosTerminalInner() {
             )}
           </div>
 
-          <div ref={productBoxRef} className="relative lg:col-span-7">
+          <div ref={productBoxRef} className="relative lg:col-span-5">
             <div className="relative">
               <Package className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-emerald-600" />
               <Input
@@ -753,6 +1079,17 @@ function PosTerminalInner() {
               </div>
             )}
           </div>
+
+          <div className="lg:col-span-3">
+            <PosTelecallerCard
+              variant="inline"
+              telecallers={telecallers}
+              selectedTelecaller={selectedTelecaller}
+              onSelectTelecaller={setSelectedTelecaller}
+              required={telecallerRequired}
+              loading={telecallersLoading}
+            />
+          </div>
         </div>
       </div>
 
@@ -766,27 +1103,44 @@ function PosTerminalInner() {
                 Billing Items ({rows.filter((r) => r.name.trim()).length})
               </h2>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setRows((prev) => [...prev, createEmptyBillRow()])}
-              className="h-8 rounded-lg bg-[#163A2E] px-3 text-xs font-semibold text-white hover:bg-[#204C3D]"
-            >
-              <Plus className="mr-1 size-3.5" />
-              Add Row
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setRows((prev) => [...prev, createCustomBillRow()])}
+                className="h-8 rounded-lg border-emerald-200 bg-emerald-50/50 px-3 text-xs font-semibold text-[#163A2E] hover:bg-emerald-100"
+              >
+                <Plus className="mr-1 size-3.5" />
+                Add Custom Item
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setRows((prev) => [...prev, createEmptyBillRow()])}
+                className="h-8 rounded-lg bg-[#163A2E] px-3 text-xs font-semibold text-white hover:bg-[#204C3D]"
+              >
+                <Plus className="mr-1 size-3.5" />
+                Add Row
+              </Button>
+            </div>
           </div>
 
           {/* Mobile Card List for Billing Items */}
           <div className="space-y-2.5 p-3 md:hidden">
             {rows.map((r, i) => {
-              const calc = lineCalc[i] || { total: 0 };
+              const calc = lineCalc[i] || { finalTotal: 0 };
               return (
                 <div key={r.key} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-bold text-slate-500">Item #{i + 1}</span>
                     <div className="flex items-center gap-2">
-                      <span className="font-extrabold text-[#163A2E]">{formatInr(calc.total)}</span>
+                      {calc.totalDiscount > 0 && (
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          -{formatInr(calc.totalDiscount)}
+                        </span>
+                      )}
+                      <span className="font-extrabold text-[#163A2E]">{formatInr(calc.finalTotal)}</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -806,9 +1160,18 @@ function PosTerminalInner() {
                     type="text"
                     value={r.name}
                     onChange={(e) => updateRow(r.key, { name: e.target.value })}
-                    placeholder="Item or service name..."
+                    placeholder={r.isCustom ? 'Custom item or service name *' : 'Item or service name...'}
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   />
+                  {r.isCustom && (
+                    <input
+                      type="text"
+                      value={r.description || ''}
+                      onChange={(e) => updateRow(r.key, { description: e.target.value })}
+                      placeholder="Description (optional)..."
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[11px]"
+                    />
+                  )}
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] font-semibold text-slate-500">Qty</label>
@@ -821,6 +1184,20 @@ function PosTerminalInner() {
                       />
                     </div>
                     <div>
+                      <label className="text-[10px] font-semibold text-slate-500">Cycle</label>
+                      <select
+                        value={r.cycle}
+                        onChange={(e) => updateRow(r.key, { cycle: e.target.value })}
+                        className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                      >
+                        {PLAN_TYPES.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
                       <label className="text-[10px] font-semibold text-slate-500">Unit Price</label>
                       <input
                         type="number"
@@ -830,6 +1207,47 @@ function PosTerminalInner() {
                         className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold"
                       />
                     </div>
+                    {r.isCustom && (
+                      <>
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-500">Discount</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={r.discount || 0}
+                            onChange={(e) =>
+                              updateRow(r.key, {
+                                discount: e.target.value,
+                                discountSource: Number(e.target.value || 0) > 0 ? 'MANUAL' : 'NONE',
+                              })
+                            }
+                            className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-500">GST %</label>
+                          <select
+                            value={r.taxClassification === 'EXEMPT' ? 'EXEMPT' : String(r.taxPct || 0)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === 'EXEMPT') {
+                                updateRow(r.key, { taxClassification: 'EXEMPT', taxPct: 0 });
+                              } else {
+                                updateRow(r.key, { taxClassification: 'TAXABLE', taxPct: Number(val) });
+                              }
+                            }}
+                            className="mt-0.5 h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                          >
+                            <option value="0">0% (No GST)</option>
+                            <option value="5">5% GST</option>
+                            <option value="12">12% GST</option>
+                            <option value="18">18% GST</option>
+                            <option value="28">28% GST</option>
+                            <option value="EXEMPT">Exempt</option>
+                          </select>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -837,32 +1255,88 @@ function PosTerminalInner() {
           </div>
 
           <div className="hidden flex-1 overflow-auto md:block">
-            <table className="w-full min-w-[780px] text-left text-xs">
+            <table className="w-full text-left text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="px-3 py-2.5 w-10">#</th>
-                  <th className="px-3 py-2.5">Item / Plan</th>
+                  <th className="px-3 py-2.5 min-w-[200px]">Item / Plan</th>
                   <th className="px-3 py-2.5 w-20">Qty</th>
                   <th className="px-3 py-2.5 w-32">Cycle</th>
-                  <th className="px-3 py-2.5 w-28">Unit Price</th>
-                  <th className="px-3 py-2.5 w-28 text-right">Total</th>
+                  <th className="px-3 py-2.5 w-32">Unit Price</th>
+                  <th className="px-3 py-2.5 w-32 text-right">Final Total</th>
                   <th className="px-3 py-2.5 w-12 text-center">Del</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r, i) => {
-                  const calc = lineCalc[i] || { total: 0 };
+                  const calc = billingSummary.items[i] || {
+                    finalTotal: 0,
+                  };
+                  const itemTotal = calc.finalTotal;
+
                   return (
                     <tr key={r.key} className="hover:bg-emerald-50/30">
                       <td className="px-3 py-2 font-mono text-slate-400">{i + 1}</td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="text"
-                          value={r.name}
-                          onChange={(e) => updateRow(r.key, { name: e.target.value })}
-                          placeholder="Item or service name..."
-                          className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
-                        />
+                      <td className="px-3 py-2 space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={r.name}
+                            onChange={(e) => updateRow(r.key, { name: e.target.value })}
+                            placeholder={r.isCustom ? 'Custom item / service name *' : 'Item or service name...'}
+                            className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
+                          />
+                          {r.isCustom && (
+                            <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-[#107569] border border-emerald-200">
+                              Custom
+                            </span>
+                          )}
+                        </div>
+                        {r.isCustom && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={r.description || ''}
+                              onChange={(e) => updateRow(r.key, { description: e.target.value })}
+                              placeholder="Description (optional)..."
+                              className="h-7 min-w-[140px] flex-1 rounded-md border border-slate-200 px-2 text-[11px] text-slate-600"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              value={r.discount || ''}
+                              onChange={(e) =>
+                                updateRow(r.key, {
+                                  discount: e.target.value,
+                                  discountSource: Number(e.target.value || 0) > 0 ? 'MANUAL' : 'NONE',
+                                })
+                              }
+                              placeholder="Disc"
+                              title="Item Discount"
+                              className="h-7 w-16 rounded-md border border-slate-200 px-1.5 text-[11px]"
+                            />
+                            <select
+                              value={r.taxClassification === 'EXEMPT' ? 'EXEMPT' : String(r.taxPct || 0)}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val === 'EXEMPT') {
+                                  updateRow(r.key, { taxClassification: 'EXEMPT', taxPct: 0 });
+                                } else {
+                                  updateRow(r.key, { taxClassification: 'TAXABLE', taxPct: Number(val) });
+                                }
+                              }}
+                              title="GST Rate"
+                              className="h-7 rounded-md border border-slate-200 bg-white px-1.5 text-[11px]"
+                            >
+                              <option value="0">GST 0%</option>
+                              <option value="5">GST 5%</option>
+                              <option value="12">GST 12%</option>
+                              <option value="18">GST 18%</option>
+                              <option value="28">GST 28%</option>
+                              <option value="EXEMPT">Exempt</option>
+                            </select>
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2">
                         <input
@@ -895,10 +1369,10 @@ function PosTerminalInner() {
                           className="h-8 w-full rounded-lg border border-slate-200 px-2 text-xs font-semibold"
                         />
                       </td>
-                      <td className="px-3 py-2 text-right font-bold text-slate-900">
-                        {formatInr(calc.total)}
+                      <td className="px-3 py-2 text-right font-bold text-slate-900 tabular-nums">
+                        {formatInr(itemTotal)}
                       </td>
-                      <td className="px-3 py-2 text-center">
+                      <td className="px-2.5 py-2 text-center">
                         <button
                           type="button"
                           onClick={() =>
@@ -922,20 +1396,60 @@ function PosTerminalInner() {
         </div>
 
         {/* Right Sidebar */}
-        <aside className="flex w-full shrink-0 flex-col gap-3 lg:w-[320px]">
+        <aside className="flex w-full shrink-0 flex-col gap-3 lg:w-[320px] lg:overflow-y-auto">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={!selectedCustomer}
+              title={!selectedCustomer ? 'Select a customer first' : 'View customer proposals'}
+              onClick={() => setProposalsModalOpen(true)}
+              className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-2xs transition-colors hover:border-emerald-300 hover:bg-emerald-50/40 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-slate-200 disabled:hover:bg-white"
+            >
+              <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-50 text-[#107569]">
+                <FileText className="size-4" />
+              </div>
+              <div>
+                <span className="block text-xs font-bold text-slate-900">
+                  Proposals
+                </span>
+                <span className="block text-[10px] text-slate-500">
+                  {selectedCustomer ? 'All sent proposals' : 'Select customer first'}
+                </span>
+              </div>
+            </button>
+            <button
+              type="button"
+              disabled={!selectedCustomer}
+              title={!selectedCustomer ? 'Select a customer first' : 'View customer payment history'}
+              onClick={() => setPaymentHistoryModalOpen(true)}
+              className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-2xs transition-colors hover:border-emerald-300 hover:bg-emerald-50/40 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-slate-200 disabled:hover:bg-white"
+            >
+              <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-50 text-[#107569]">
+                <Wallet className="size-4" />
+              </div>
+              <div>
+                <span className="block text-xs font-bold text-slate-900">
+                  Payment History
+                </span>
+                <span className="block text-[10px] text-slate-500">
+                  {selectedCustomer ? 'Invoices & payments' : 'Select customer first'}
+                </span>
+              </div>
+            </button>
+          </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2">
             <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <User className="size-3.5 text-emerald-600" />
               Customer Info
             </h3>
             {selectedCustomer ? (
-              <div className="rounded-lg bg-slate-50 p-2.5 text-xs space-y-1">
+              <div className="rounded-lg bg-slate-50 p-2.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-900">{selectedCustomer.name}</span>
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedCustomer(null);
+                      selectCustomer(null);
                       setCustomerQuery('');
                     }}
                     className="text-[11px] font-semibold text-rose-600 hover:underline"
@@ -945,6 +1459,47 @@ function PosTerminalInner() {
                 </div>
                 <div className="text-slate-600">{selectedCustomer.phone || '—'}</div>
                 <div className="text-slate-600">{selectedCustomer.email || '—'}</div>
+                {customerGstProfiles.length > 0 ? (
+                  <div className="pt-1.5 border-t border-slate-200/70 space-y-1">
+                    <label className="block text-[10px] font-bold uppercase text-slate-500">
+                      Customer GST Profile
+                    </label>
+                    <select
+                      value={selectedGstProfileId}
+                      onChange={(e) => {
+                        const pid = e.target.value;
+                        setSelectedGstProfileId(pid);
+                        const found = customerGstProfiles.find((p) => String(p.id) === pid);
+                        if (found) {
+                          setCustomGstin(found.gstin || '');
+                          setPlaceOfSupply(found.state || '');
+                          setPlaceOfSupplyCode(found.stateCode || '');
+                          if (taxConfig?.supplier?.companyStateCode && found.stateCode) {
+                            setTaxType(
+                              found.stateCode === taxConfig.supplier.companyStateCode
+                                ? 'CGST_SGST'
+                                : 'IGST',
+                            );
+                          }
+                        }
+                      }}
+                      className="h-7 w-full rounded border border-emerald-200 bg-white px-2 text-[11px] font-semibold text-slate-800"
+                    >
+                      <option value="">Custom / Manual GST</option>
+                      {customerGstProfiles.map((p) => (
+                        <option key={p.id} value={String(p.id)}>
+                          {p.legalName} {p.gstin ? `(${p.gstin})` : '(Unregistered)'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="pt-1 text-[10.5px] font-medium text-amber-700">
+                    {customerFallbackBilling?.gstin
+                      ? `GSTIN: ${customerFallbackBilling.gstin}`
+                      : 'B2C / No GSTIN registered'}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -964,6 +1519,95 @@ function PosTerminalInner() {
               </div>
             )}
           </div>
+
+          {/* GST Configuration Card */}
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                GST Configuration
+              </h3>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#163A2E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={gstEnabled}
+                  onChange={(e) => setGstEnabled(e.target.checked)}
+                  className="rounded border-slate-300 accent-[#107569]"
+                />
+                GST Enabled
+              </label>
+            </div>
+
+            {gstEnabled && (
+              <div className="space-y-2 text-xs">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      GST Type
+                    </label>
+                    <select
+                      value={taxType}
+                      onChange={(e) => setTaxType(e.target.value)}
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold"
+                    >
+                      <option value="CGST_SGST">CGST + SGST</option>
+                      <option value="IGST">IGST</option>
+                      <option value="EXEMPT">Exempt / Zero</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      GST Rate (%)
+                    </label>
+                    <select
+                      value={gstRateOverride}
+                      onChange={(e) => setGstRateOverride(e.target.value)}
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold"
+                    >
+                      <option value="">Item Default</option>
+                      {(taxConfig?.gstRates || [0, 5, 12, 18, 28]).map((r) => (
+                        <option key={r} value={String(r)}>
+                          {r}%
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <PosGstinVerificationBox
+                  customGstin={customGstin}
+                  setCustomGstin={setCustomGstin}
+                  gstinVerification={gstinVerification}
+                  setGstinVerification={setGstinVerification}
+                  gstinVerifyError={gstinVerifyError}
+                  setGstinVerifyError={setGstinVerifyError}
+                  verifyingGstin={verifyingGstin}
+                  setVerifyingGstin={setVerifyingGstin}
+                  selectedCustomer={selectedCustomer}
+                  setCustomerGstProfiles={setCustomerGstProfiles}
+                  supplierStateCode={taxConfig?.supplier?.companyStateCode}
+                  setPlaceOfSupply={setPlaceOfSupply}
+                  setPlaceOfSupplyCode={setPlaceOfSupplyCode}
+                  setTaxType={setTaxType}
+                  placeOfSupply={placeOfSupply}
+                />
+
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={taxInclusive}
+                    onChange={(e) => setTaxInclusive(e.target.checked)}
+                    className="rounded border-slate-300 accent-[#107569]"
+                  />
+                  Prices include GST (Tax-Inclusive)
+                </label>
+              </div>
+            )}
+          </div>
+
+          <LastBillInfoCard
+            selectedCustomer={selectedCustomer}
+            refreshTrigger={lastBillRefreshKey}
+          />
 
           {hasSubscriptionPlan && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 shadow-2xs space-y-1.5">
@@ -1014,10 +1658,10 @@ function PosTerminalInner() {
       {/* Bottom Summary & Payment Controls */}
       <footer className="relative z-20 shrink-0 border-t border-slate-200 bg-white px-4 py-3 shadow-lg">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="grid flex-1 min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6 text-xs">
+          <div className="grid flex-1 min-w-0 grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7 text-xs">
             <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
               <span className="text-[10px] text-slate-500 block">Subtotal</span>
-              <span className="font-bold text-slate-900">{formatInr(subtotal)}</span>
+              <span className="font-bold text-slate-900">{formatInr(effectiveSubtotal)}</span>
             </div>
             <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
               <span className="text-[10px] text-slate-500 block">Discount Type</span>
@@ -1026,23 +1670,37 @@ function PosTerminalInner() {
                 onChange={(e) => setDiscountType(e.target.value)}
                 className="w-full bg-transparent text-xs font-bold outline-none"
               >
-                <option value="PERCENTAGE">%</option>
-                <option value="FLAT">₹</option>
+                <option value="PERCENTAGE">Percentage (%)</option>
+                <option value="FLAT">Fixed (₹)</option>
               </select>
             </div>
             <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
-              <span className="text-[10px] text-slate-500 block">Discount</span>
+              <span className="text-[10px] text-slate-500 block">
+                Discount ({discountType === 'PERCENTAGE' ? `${Number(discountValue || 0)}% = ` : ''}
+                {formatInr(billingSummary.totalDiscount)})
+              </span>
               <input
                 type="number"
                 min={0}
+                max={discountType === 'PERCENTAGE' ? 100 : undefined}
                 value={discountValue}
-                onChange={(e) => setDiscountValue(e.target.value)}
+                onChange={(e) => {
+                  let val = e.target.value;
+                  if (discountType === 'PERCENTAGE' && val !== '' && Number(val) > 100) {
+                    val = '100';
+                  }
+                  setDiscountValue(val);
+                }}
                 className="w-full bg-transparent text-xs font-bold outline-none"
               />
             </div>
             <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
-              <span className="text-[10px] text-slate-500 block">Tax</span>
-              <span className="font-bold text-slate-900">{formatInr(taxTotal)}</span>
+              <span className="text-[10px] text-slate-500 block">Taxable</span>
+              <span className="font-bold text-slate-900">{formatInr(effectiveTaxable)}</span>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
+              <span className="text-[10px] text-slate-500 block">Total GST</span>
+              <span className="font-bold text-slate-900">{formatInr(effectiveTaxTotal)}</span>
             </div>
             <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
               <span className="text-[10px] text-slate-500 block">Extra Charges</span>
@@ -1056,10 +1714,13 @@ function PosTerminalInner() {
             </div>
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5">
               <span className="text-[10px] font-semibold text-emerald-700 block">
-                Net Payable ({roundOff >= 0 ? `+${roundOff}` : roundOff})
+                Net Payable
+                {effectiveRoundOff !== 0
+                  ? ` (${effectiveRoundOff >= 0 ? `+${effectiveRoundOff}` : effectiveRoundOff})`
+                  : ''}
               </span>
               <span className="text-base font-extrabold text-[#163A2E]">
-                {formatInr(grandTotal)}
+                {formatInr(effectiveGrandTotal)}
               </span>
             </div>
           </div>
@@ -1070,7 +1731,7 @@ function PosTerminalInner() {
               variant="outline"
               onClick={() => {
                 setRows([createEmptyBillRow()]);
-                setSelectedCustomer(null);
+                selectCustomer(null);
                 setCustomerQuery('');
                 setWalkInName('');
                 setWalkInPhone('');
@@ -1115,7 +1776,8 @@ function PosTerminalInner() {
                   });
                   setHeldBills((prev) => [createdHold, ...prev]);
                   setRows([createEmptyBillRow()]);
-                  setSelectedCustomer(null);
+                  selectCustomer(null);
+                  setSelectedTelecaller(null);
                   setCustomerQuery('');
                   setWalkInName('');
                   setWalkInPhone('');
@@ -1148,6 +1810,10 @@ function PosTerminalInner() {
                   toast.error('Select a customer to send a subscription plan.');
                   return;
                 }
+                if (telecallerRequired && !selectedTelecaller?.id) {
+                  toast.error('Please select a telecaller before sending the proposal.');
+                  return;
+                }
                 setSubmittingBill(true);
                 try {
                   const payload = {
@@ -1166,9 +1832,18 @@ function PosTerminalInner() {
                     storeName: storeInfo.name,
                     branchName: storeInfo.branch,
                     salespersonName: salesperson,
+                    assignedEmployeeId: selectedTelecaller?.id || undefined,
                     discountType,
                     discountValue: Number(discountValue || 0),
                     extraCharges: Number(extraCharges || 0),
+                    gstEnabled,
+                    taxType: gstEnabled ? taxType : 'EXEMPT',
+                    gstRate: gstRateOverride !== '' ? Number(gstRateOverride) : undefined,
+                    taxInclusive,
+                    gstProfileId: selectedGstProfileId ? Number(selectedGstProfileId) : undefined,
+                    customerGstin: customGstin.trim() || undefined,
+                    placeOfSupply: placeOfSupply || undefined,
+                    placeOfSupplyCode: placeOfSupplyCode || undefined,
                     paymentMethod: 'PAY_LATER',
                     paidAmount: 0,
                     items: validItems.map((r) => ({
@@ -1177,10 +1852,15 @@ function PosTerminalInner() {
                       itemCode: r.itemCode || undefined,
                       mrp: Number(r.mrp || r.price || 0),
                       name: r.name,
+                      description: r.description || undefined,
                       cycle: r.cycle,
                       qty: Number(r.qty || 1),
                       price: Number(r.price || 0),
                       discount: Number(r.discount || 0),
+                      discountType: r.discountType || discountType,
+                      manualOverride: r.discountSource === 'MANUAL',
+                      taxClassification: r.taxClassification || 'TAXABLE',
+                      taxInclusive: Boolean(r.taxInclusive),
                       taxPct: Number(r.taxPct || 0),
                     })),
                   };
@@ -1189,15 +1869,39 @@ function PosTerminalInner() {
                   const res = await createPosBill(payload);
                   const inv = res?.invoice;
                   setCompletedInvoice(inv);
+
+                  // Reset billing items & proposal calculations
                   setRows([createEmptyBillRow()]);
-                  setSelectedCustomer(null);
-                  setCustomerQuery('');
-                  setWalkInName('');
-                  setWalkInPhone('');
+                  setDiscountType('PERCENTAGE');
                   setDiscountValue('0');
                   setExtraCharges('0');
+                  setTaxPreview(null);
                   setActiveHoldBillId(null);
+
+                  // Reset Customer Info & Telecaller Assignment
+                  selectCustomer(null);
+                  setSelectedTelecaller(null);
+                  setCustomerQuery('');
+                  setCustomerDropdownOpen(false);
+                  setWalkInName('');
+                  setWalkInPhone('');
+
+                  // Reset customer-specific GST Configuration & verification state (preserving company defaults)
+                  setCustomerGstProfiles([]);
+                  setSelectedGstProfileId('');
+                  setCustomerFallbackBilling(null);
+                  setCustomGstin('');
+                  setGstinVerification(null);
+                  setGstinVerifyError('');
+                  setVerifyingGstin(false);
+                  setPlaceOfSupply(taxConfig?.supplier?.companyState || '');
+                  setPlaceOfSupplyCode(taxConfig?.supplier?.companyStateCode || '');
+                  setTaxType('CGST_SGST');
+                  setGstRateOverride('');
+                  setTaxInclusive(Boolean(taxConfig?.gstDefaults?.taxInclusive));
+
                   billIdempotencyRef.current = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                  setLastBillRefreshKey((k) => k + 1);
                   toast.success(
                     wasSubscriptionOrder
                       ? `Plan sent to customer (${inv?.invoiceNo || ''}) — awaiting payment in Customer App`
@@ -1220,6 +1924,20 @@ function PosTerminalInner() {
           </div>
         </div>
       </footer>
+
+      <PosCustomerProposalsModal
+        open={proposalsModalOpen}
+        onClose={() => setProposalsModalOpen(false)}
+        selectedCustomer={selectedCustomer}
+        refreshTrigger={lastBillRefreshKey}
+      />
+
+      <PosCustomerPaymentHistoryModal
+        open={paymentHistoryModalOpen}
+        onClose={() => setPaymentHistoryModalOpen(false)}
+        selectedCustomer={selectedCustomer}
+        refreshTrigger={lastBillRefreshKey}
+      />
 
       {/* Completed Invoice Modal */}
       {completedInvoice && (

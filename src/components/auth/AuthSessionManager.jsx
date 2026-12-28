@@ -24,7 +24,7 @@ export function AuthSessionManager({ children }) {
   const [showExpiryWarning, setShowExpiryWarning] = React.useState(false);
   const [countdownSeconds, setCountdownSeconds] = React.useState(WARNING_LEAD_SECONDS);
   const [extendingSession, setExtendingSession] = React.useState(false);
-  const [connectionBanner, setConnectionBanner] = React.useState(false);
+  const [connectionError, setConnectionError] = React.useState(null);
   const lastActivityRef = React.useRef(Date.now());
 
   // 1. Initialize & restore session cleanly on mount / page refresh
@@ -87,12 +87,24 @@ export function AuthSessionManager({ children }) {
       }
     });
 
-    const onConnectionError = () => setConnectionBanner(true);
+    const onConnectionError = (event) => {
+      const detail = event?.detail || {};
+      setConnectionError({
+        message:
+          detail.message ||
+          'Unable to connect to the server. Check your internet connection.',
+        category: detail.category || 'NETWORK_DISCONNECTED',
+        status: detail.status ?? 0,
+      });
+    };
+    const onConnectionRestored = () => setConnectionError(null);
     window.addEventListener('qb-api-connection-error', onConnectionError);
+    window.addEventListener('qb-api-connection-restored', onConnectionRestored);
 
     return () => {
       unsubscribe();
       window.removeEventListener('qb-api-connection-error', onConnectionError);
+      window.removeEventListener('qb-api-connection-restored', onConnectionRestored);
     };
   }, [pathname, router]);
 
@@ -189,16 +201,16 @@ export function AuthSessionManager({ children }) {
 
   return (
     <>
-      {connectionBanner ? (
+      {connectionError ? (
         <div
           role="status"
           className="fixed right-4 bottom-4 z-[90] flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900 shadow-lg"
         >
-          <span>Temporary server or network issue. Your session remains active.</span>
+          <span>{connectionError.message} Your session remains active.</span>
           <button
             type="button"
             onClick={() => {
-              setConnectionBanner(false);
+              setConnectionError(null);
               window.location.reload();
             }}
             className="rounded-lg bg-[#123D32] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#176B50]"
@@ -207,7 +219,7 @@ export function AuthSessionManager({ children }) {
           </button>
           <button
             type="button"
-            onClick={() => setConnectionBanner(false)}
+            onClick={() => setConnectionError(null)}
             className="text-amber-700 hover:text-amber-950"
             aria-label="Dismiss"
           >

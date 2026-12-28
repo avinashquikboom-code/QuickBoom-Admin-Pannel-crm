@@ -13,6 +13,7 @@ import { toast } from 'react-hot-toast';
 import { useAuthStore } from './store';
 import { useEmployeeAuthStore } from './employee-store';
 import { getErrorMessage } from './utils';
+import { classifyApiError } from './api-error';
 
 const apiBaseURL =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
@@ -26,6 +27,7 @@ const isEmployeePortalRoute = () =>
 
 const api = axios.create({
   baseURL: apiBaseURL,
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
     'x-client-type': 'admin',
@@ -458,6 +460,7 @@ async function refreshCurrentSession(): Promise<string> {
           reason: refreshErr?.message,
         });
       } else {
+        const classifiedRefreshErr = classifyApiError(refreshErr);
         if (!status || status >= 500) {
           refreshCooldownUntil = Date.now() + REFRESH_FAILURE_COOLDOWN_MS;
           refreshCooldownError = refreshErr;
@@ -466,13 +469,23 @@ async function refreshCurrentSession(): Promise<string> {
           httpStatus: status || 0,
           endpoint: '/auth/refresh',
           baseUrl: apiBaseURL,
-          category: status ? `HTTP_${status}` : 'NETWORK',
+          category: classifiedRefreshErr.category,
           requestId: refreshErr?.response?.headers?.['x-request-id'],
           cooldownMs: !status || status >= 500 ? REFRESH_FAILURE_COOLDOWN_MS : 0,
-          reason: refreshErr?.message || 'Transient refresh failure',
+          reason: classifiedRefreshErr.backendException || classifiedRefreshErr.message,
         });
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('qb-api-connection-error', { detail: { status: status || 0, retryable: true } }));
+          window.dispatchEvent(
+            new CustomEvent('qb-api-connection-error', {
+              detail: {
+                status: classifiedRefreshErr.status,
+                category: classifiedRefreshErr.category,
+                message: classifiedRefreshErr.message,
+                endpoint: '/auth/refresh',
+                retryable: true,
+              },
+            }),
+          );
         }
       }
 
@@ -696,6 +709,10 @@ api.interceptors.response.use(
       );
     }
 
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('qb-api-connection-restored'));
+    }
+
     if (response.data instanceof Blob) {
       const cd =
         response.headers?.['content-disposition'] ||
@@ -723,12 +740,15 @@ api.interceptors.response.use(
     if (originalRequest?.qbAdminSession) return Promise.reject(error);
     const startTime = (originalRequest as any)?.__startTime;
     const duration = startTime ? Date.now() - startTime : 0;
+    const classified = classifyApiError(error);
+    const requestId =
+      error?.response?.headers?.['x-request-id'] ||
+      (originalRequest as any)?.__requestId ||
+      null;
 
     if (process.env.NODE_ENV !== 'production') {
-      const logFn = error.response ? console.error : console.warn;
-      logFn(
-        `[ADMIN_ERROR] ${originalRequest?.method?.toUpperCase()} ${originalRequest?.url} → ${error.response?.status || 'NETWORK_ERROR'} (${duration}ms)`,
-        error.response?.data || error.message
+      console.warn(
+        `[ADMIN_API_ERROR] ${originalRequest?.method?.toUpperCase() || 'REQ'} ${originalRequest?.url || ''} -> ${classified.status || 'NETWORK_ERROR'} (${duration}ms) [${classified.category}]${requestId ? ` reqId=${requestId}` : ''}${classified.backendException ? ` - ${classified.backendException}` : ''}`
       );
     }
 
@@ -858,13 +878,35 @@ api.interceptors.response.use(
       emitApiAuthEvent('AUTH_PERMISSION_DENIED', {
         endpoint: originalRequest?.url,
         httpStatus: 403,
+        category: classified.category,
+        requestId,
       });
-    } else if (!status || status >= 500 || status === 429 || status === 408) {
+    } else if (classified.isTransient) {
       emitApiAuthEvent('AUTH_NETWORK_ERROR', {
         endpoint: originalRequest?.url,
-        httpStatus: status || 0,
-        reason: error?.message,
+        httpStatus: classified.status,
+        category: classified.category,
+        requestId,
+        reason: classified.backendException || classified.message,
       });
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.dispatchEvent === 'function' &&
+        typeof CustomEvent === 'function'
+      ) {
+        window.dispatchEvent(
+          new CustomEvent('qb-api-connection-error', {
+            detail: {
+              status: classified.status,
+              category: classified.category,
+              message: classified.message,
+              endpoint: originalRequest?.url,
+              requestId,
+              retryable: true,
+            },
+          }),
+        );
+      }
     }
     const message = getErrorMessage(error);
 
