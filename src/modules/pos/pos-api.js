@@ -30,6 +30,9 @@ export const fetchPosEligibleLeads = (search = '') =>
 export const createPosProposal = (payload) =>
   api.post('/admin/pos/proposals', payload).then(unwrap);
 
+export const generatePosProposal = (payload) =>
+  api.post('/admin/pos/proposals/generate', payload).then(unwrap);
+
 export const listPosProposals = (params = {}) =>
   api.get('/admin/pos/proposals', { params }).then((res) => res.data?.data ? res.data : unwrap(res));
 
@@ -349,3 +352,6 @@ export const fetchCompanyGstSettings = () =>
 
 export const saveCompanyGstSettings = (payload) =>
   api.put('/admin/gst-settings', payload).then(unwrap);
+
+export const generateInvoiceFromPosProposal = (proposalId) =>
+  api.post(`/admin/pos/proposals/${proposalId}/invoice`).then(unwrap);
