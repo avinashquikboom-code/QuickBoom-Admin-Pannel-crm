@@ -47,6 +47,7 @@ function toInputDate(val) {
 export default function CustomerCalendarScheduleCard({ customerId }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const [autoEnabled, setAutoEnabled] = useState(true);
@@ -56,6 +57,7 @@ export default function CustomerCalendarScheduleCard({ customerId }) {
   const load = useCallback(async () => {
     if (!customerId) return;
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await api.get(`/admin/customers/${customerId}/calendar-schedule`);
       const payload = res?.data || res;
@@ -71,8 +73,13 @@ export default function CustomerCalendarScheduleCard({ customerId }) {
             payload?.calculatedScheduledStartDate,
         ),
       );
-    } catch {
+    } catch (err) {
       setData(null);
+      setErrorMsg(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Failed to load calendar settings.',
+      );
     } finally {
       setLoading(false);
     }
@@ -229,6 +236,10 @@ export default function CustomerCalendarScheduleCard({ customerId }) {
         <div className="flex items-center justify-center py-6 text-xs text-slate-500">
           <Loader2 className="mr-2 h-4 w-4 animate-spin text-emerald-600" />
           Loading calendar settings...
+        </div>
+      ) : errorMsg ? (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+          {errorMsg}
         </div>
       ) : !data ? (
         <p className="text-xs text-slate-400">
