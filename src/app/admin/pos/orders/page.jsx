@@ -161,12 +161,15 @@ export default function PosOrdersPage() {
   const [selectedOrder, setSelectedOrder] = React.useState(null);
   const [detailLoading, setDetailLoading] = React.useState(false);
 
-  // Record Payment Modal
+  // Record Payment State
   const [payModalOpen, setPayModalOpen] = React.useState(false);
+  const [payMode, setPayMode] = React.useState('OFFLINE');
   const [payAmount, setPayAmount] = React.useState('');
   const [payMethod, setPayMethod] = React.useState('UPI');
   const [payRef, setPayRef] = React.useState('');
+  const [payDate, setPayDate] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [payBusy, setPayBusy] = React.useState(false);
+  const payIdempotencyRef = React.useRef(`ord-pay-${Date.now()}`);
 
   // Return / Credit Note Modal
   const [returnModalOpen, setReturnModalOpen] = React.useState(false);
@@ -220,6 +223,13 @@ export default function PosOrdersPage() {
     try {
       const detail = await getPosOrderById(id);
       setSelectedOrder(detail);
+      const rem = Number(detail?.remainingAmount ?? detail?.balanceAmount ?? 0);
+      setPayAmount(rem > 0 ? String(rem) : '');
+      setPayMode('OFFLINE');
+      setPayMethod('UPI');
+      setPayRef('');
+      setPayDate(new Date().toISOString().slice(0, 10));
+      payIdempotencyRef.current = `ord-pay-${id}-${Date.now()}`;
     } catch (err) {
       toast.error(crmError(err) || 'Failed to load invoice details.');
     } finally {
@@ -282,7 +292,7 @@ export default function PosOrdersPage() {
     e.preventDefault();
     if (!selectedOrder || payBusy) return;
     const numericAmount = Number(payAmount);
-    const maxDue = Number(selectedOrder.balanceAmount || 0);
+    const maxDue = Number(selectedOrder.remainingAmount ?? selectedOrder.balanceAmount ?? 0);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       toast.error('Enter a valid payment amount greater than zero.');
       return;
@@ -291,18 +301,26 @@ export default function PosOrdersPage() {
       toast.error(`Payment amount cannot exceed remaining due (${formatInr(maxDue)}).`);
       return;
     }
+    if (payMode === 'ONLINE' && !payRef.trim()) {
+      toast.error('Gateway Payment ID / Transaction Reference is required for Online payments.');
+      return;
+    }
     setPayBusy(true);
     try {
       await recordInvoicePayment(selectedOrder.id, {
         amount: numericAmount,
-        paymentMode: 'OFFLINE',
+        paymentMode: payMode,
         paymentMethod: payMethod,
         transactionRef: payRef.trim() || undefined,
+        gatewayPaymentId: payMode === 'ONLINE' ? payRef.trim() : undefined,
+        paymentDate: payDate ? new Date(`${payDate}T10:00:00.000Z`).toISOString() : undefined,
+        idempotencyKey: payIdempotencyRef.current,
       });
       toast.success('Payment recorded successfully.');
       setPayModalOpen(false);
       setPayAmount('');
       setPayRef('');
+      payIdempotencyRef.current = `ord-pay-${selectedOrder.id}-${Date.now()}`;
       await openOrderDetail(selectedOrder.id);
       fetchOrders();
     } catch (err) {
@@ -1087,6 +1105,149 @@ export default function PosOrdersPage() {
                     <span>{formatInr(selectedOrder.remainingAmount ?? selectedOrder.balanceAmount)}</span>
                   </div>
                 </div>
+
+                {/* Inline Record Payment Section */}
+                {Number(selectedOrder.remainingAmount ?? selectedOrder.balanceAmount ?? 0) > 0.01 && (
+                  <form
+                    onSubmit={handleRecordPayment}
+                    className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#163A2E]">
+                        <CreditCard className="size-3.5 text-emerald-700" />
+                        Record Payment
+                      </h3>
+                      <span className="text-[11px] font-semibold text-amber-700">
+                        Remaining: {formatInr(selectedOrder.remainingAmount ?? selectedOrder.balanceAmount)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 rounded-lg bg-white p-2.5 text-[11px] border border-emerald-100">
+                      <div>
+                        <span className="block text-slate-500">Total Plan Amount</span>
+                        <span className="font-bold text-slate-900">{formatInr(selectedOrder.totalAmount)}</span>
+                      </div>
+                      <div>
+                        <span className="block text-slate-500">Previously Paid</span>
+                        <span className="font-bold text-emerald-700">{formatInr(selectedOrder.paidAmount)}</span>
+                      </div>
+                      <div>
+                        <span className="block text-slate-500">Remaining</span>
+                        <span className="font-bold text-amber-700">{formatInr(selectedOrder.remainingAmount ?? selectedOrder.balanceAmount)}</span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Amount Received (INR) *
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          max={Number(selectedOrder.remainingAmount ?? selectedOrder.balanceAmount ?? 0)}
+                          required
+                          value={payAmount}
+                          onChange={(e) => setPayAmount(e.target.value)}
+                          className="h-9 bg-white text-xs font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Payment Date *
+                        </label>
+                        <Input
+                          type="date"
+                          required
+                          value={payDate}
+                          onChange={(e) => setPayDate(e.target.value)}
+                          className="h-9 bg-white text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Payment Mode *
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {['OFFLINE', 'ONLINE'].map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => {
+                                setPayMode(mode);
+                                setPayMethod(mode === 'ONLINE' ? 'RAZORPAY' : 'CASH');
+                              }}
+                              className={`h-9 rounded-lg border text-xs font-bold transition-colors ${
+                                payMode === mode
+                                  ? 'border-[#16A34A] bg-[#16A34A] text-white'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              {mode === 'OFFLINE' ? 'Offline' : 'Online'}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Payment Method *
+                        </label>
+                        <select
+                          value={payMethod}
+                          onChange={(e) => setPayMethod(e.target.value)}
+                          className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold"
+                        >
+                          {payMode === 'ONLINE' ? (
+                            <>
+                              <option value="RAZORPAY">Razorpay</option>
+                              <option value="UPI">UPI</option>
+                              <option value="NET_BANKING">Net Banking</option>
+                              <option value="CARD">Card</option>
+                            </>
+                          ) : (
+                            <>
+                              <option value="CASH">Cash</option>
+                              <option value="UPI">UPI</option>
+                              <option value="BANK_TRANSFER">Bank Transfer</option>
+                              <option value="CARD">Card</option>
+                              <option value="CHEQUE">Cheque</option>
+                            </>
+                          )}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                        {payMode === 'ONLINE'
+                          ? 'Gateway Payment ID / Transaction Ref *'
+                          : 'Transaction Reference / UTR (Optional)'}
+                      </label>
+                      <Input
+                        value={payRef}
+                        required={payMode === 'ONLINE'}
+                        onChange={(e) => setPayRef(e.target.value)}
+                        placeholder={
+                          payMode === 'ONLINE'
+                            ? 'e.g. pay_Px9AbC123456'
+                            : 'UTR / Cheque / Receipt reference'
+                        }
+                        className="h-9 bg-white text-xs"
+                      />
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button
+                        type="submit"
+                        disabled={payBusy}
+                        className="h-9 bg-[#163A2E] px-4 text-xs font-semibold text-white hover:bg-[#204C3D]"
+                      >
+                        {payBusy ? 'Saving...' : 'Save Payment'}
+                      </Button>
+                    </div>
+                  </form>
+                )}
 
                 {Array.isArray(selectedOrder.payments) && selectedOrder.payments.length > 0 && (
                   <div className="overflow-hidden rounded-xl border border-slate-200">
