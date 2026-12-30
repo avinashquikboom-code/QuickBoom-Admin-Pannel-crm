@@ -128,10 +128,12 @@ export default function DataCapturePage() {
         setUsageError(false);
       })
       .catch((error) => {
-        console.error('[DataCaptureUsage]', {
+        if (!active) return;
+        console.warn('[DataCaptureUsage]', {
           status: error?.response?.status ?? 'network-error',
+          message: error?.response?.data?.message || error?.message || 'Request failed',
         });
-        if (active) setUsageError(true);
+        setUsageError(true);
       });
     return () => {
       active = false;
