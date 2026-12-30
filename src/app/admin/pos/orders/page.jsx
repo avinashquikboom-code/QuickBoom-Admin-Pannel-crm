@@ -52,10 +52,10 @@ const ALL_COLUMNS = [
   { key: 'dueDate', label: 'Due Date' },
   { key: 'customerName', label: 'Customer Name' },
   { key: 'totalAmount', label: 'Total Amount' },
-  { key: 'dueAmount', label: 'Due Amount' },
+  { key: 'amountPaid', label: 'Amount Paid' },
+  { key: 'remainingAmount', label: 'Remaining Amount' },
   { key: 'paymentMode', label: 'Payment Mode' },
   { key: 'paymentStatus', label: 'Payment Status' },
-  { key: 'creditApplied', label: 'Credit Applied' },
   { key: 'orderType', label: 'Order Type' },
   { key: 'createdBy', label: 'Created By' },
   { key: 'channel', label: 'Channel' },
@@ -67,6 +67,7 @@ function formatInr(amount) {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number(amount || 0));
 }
@@ -244,10 +245,6 @@ export default function PosOrdersPage() {
       (c) => c.label,
     );
     const rows = orders.map((o) => {
-      const creditApplied = (o.salesReturns || []).reduce(
-        (s, r) => s + Number(r.returnAmount || 0),
-        0,
-      );
       const map = {
         invoiceNo: o.invoiceNo,
         date: formatDate(o.issueDate),
@@ -255,10 +252,11 @@ export default function PosOrdersPage() {
         dueDate: formatDate(o.dueDate),
         customerName: resolveOrderCustomerName(o),
         totalAmount: o.totalAmount,
-        dueAmount: o.balanceAmount,
-        paymentMode: o.paymentMode,
+        amountPaid: o.paidAmount ?? 0,
+        remainingAmount:
+          o.remainingAmount ?? Math.max(0, Number(o.totalAmount || 0) - Number(o.paidAmount || 0)),
+        paymentMode: o.paymentModeDisplay || '—',
         paymentStatus: o.status,
-        creditApplied,
         orderType: o.isWalkIn ? 'Walk-In' : 'Registered',
         createdBy: o.salespersonName || 'Admin',
         channel: 'POS Terminal',
@@ -471,7 +469,7 @@ export default function PosOrdersPage() {
           <p className="mt-1 text-lg font-bold text-emerald-700">{formatInr(summary.totalPaid)}</p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-          <p className="text-[11px] font-semibold text-slate-500">Due Amount</p>
+          <p className="text-[11px] font-semibold text-slate-500">Remaining Amount</p>
           <p className="mt-1 text-lg font-bold text-amber-700">{formatInr(summary.totalDue)}</p>
         </div>
       </div>
@@ -633,7 +631,13 @@ export default function PosOrdersPage() {
                   <span className="font-bold text-slate-900">{formatInr(o.totalAmount)}</span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>{o.paymentMode || '—'} • Due: {formatInr(o.balanceAmount)}</span>
+                  <span>
+                    {o.paymentModeDisplay || '—'} • Paid: {formatInr(o.paidAmount || 0)} • Rem:{' '}
+                    {formatInr(
+                      o.remainingAmount ??
+                        Math.max(0, Number(o.totalAmount || 0) - Number(o.paidAmount || 0)),
+                    )}
+                  </span>
                   <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
@@ -707,10 +711,22 @@ export default function PosOrdersPage() {
                     </button>
                   </th>
                 )}
-                {visibleCols.dueAmount && <th className="px-3 py-2.5 text-right whitespace-nowrap">Due Amount</th>}
+                {visibleCols.amountPaid && (
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                    <button type="button" onClick={() => toggleSort('paidAmount')} className="inline-flex items-center gap-1">
+                      Amount Paid <ArrowUpDown className="size-3" />
+                    </button>
+                  </th>
+                )}
+                {visibleCols.remainingAmount && (
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                    <button type="button" onClick={() => toggleSort('balanceAmount')} className="inline-flex items-center gap-1">
+                      Remaining Amount <ArrowUpDown className="size-3" />
+                    </button>
+                  </th>
+                )}
                 {visibleCols.paymentMode && <th className="px-3 py-2.5 whitespace-nowrap">Payment Mode</th>}
                 {visibleCols.paymentStatus && <th className="px-3 py-2.5 whitespace-nowrap">Payment Status</th>}
-                {visibleCols.creditApplied && <th className="px-3 py-2.5 text-right whitespace-nowrap">Credit Applied</th>}
                 {visibleCols.orderType && <th className="px-3 py-2.5 whitespace-nowrap">Order Type</th>}
                 {visibleCols.createdBy && <th className="px-3 py-2.5 whitespace-nowrap">Created By</th>}
                 {visibleCols.channel && <th className="px-3 py-2.5 whitespace-nowrap">Channel</th>}
@@ -734,10 +750,6 @@ export default function PosOrdersPage() {
               ) : (
                 orders.map((o) => {
                   const custName = resolveOrderCustomerName(o);
-                  const creditApplied = (o.salesReturns || []).reduce(
-                    (s, r) => s + Number(r.returnAmount || 0),
-                    0,
-                  );
                   return (
                     <tr
                       key={o.id}
@@ -781,28 +793,41 @@ export default function PosOrdersPage() {
                         </td>
                       )}
                       {visibleCols.totalAmount && (
-                        <td className="px-3 py-2.5 text-right font-bold text-slate-900 whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
                           {formatInr(o.totalAmount)}
                         </td>
                       )}
-                      {visibleCols.dueAmount && (
-                        <td className="px-3 py-2.5 text-right font-semibold text-amber-700 whitespace-nowrap">
-                          {formatInr(o.balanceAmount)}
+                      {visibleCols.amountPaid && (
+                        <td className="px-3 py-2.5 text-right font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                          {formatInr(o.paidAmount || 0)}
+                        </td>
+                      )}
+                      {visibleCols.remainingAmount && (
+                        <td className="px-3 py-2.5 text-right font-semibold text-amber-700 tabular-nums whitespace-nowrap">
+                          {formatInr(
+                            o.remainingAmount ??
+                              Math.max(0, Number(o.totalAmount || 0) - Number(o.paidAmount || 0)),
+                          )}
                         </td>
                       )}
                       {visibleCols.paymentMode && (
-                        <td className="px-3 py-2.5 font-medium text-slate-700 whitespace-nowrap">
-                          {o.paymentMode || '—'}
+                        <td
+                          className="px-3 py-2.5 font-medium text-slate-700 whitespace-nowrap"
+                          title={
+                            Array.isArray(o.paymentMethodBreakdown) &&
+                            o.paymentMethodBreakdown.length > 0
+                              ? o.paymentMethodBreakdown
+                                  .map((b) => `${b.label}: ${formatInr(b.amount)}`)
+                                  .join(' | ')
+                              : undefined
+                          }
+                        >
+                          {o.paymentModeDisplay || '—'}
                         </td>
                       )}
                       {visibleCols.paymentStatus && (
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           <StatusPill value={o.status} />
-                        </td>
-                      )}
-                      {visibleCols.creditApplied && (
-                        <td className="px-3 py-2.5 text-right text-slate-700 whitespace-nowrap">
-                          {formatInr(creditApplied)}
                         </td>
                       )}
                       {visibleCols.orderType && (
@@ -1058,10 +1083,46 @@ export default function PosOrdersPage() {
                     <span>{formatInr(selectedOrder.paidAmount)}</span>
                   </div>
                   <div className="flex justify-between text-amber-700 font-semibold">
-                    <span>Due</span>
-                    <span>{formatInr(selectedOrder.balanceAmount)}</span>
+                    <span>Remaining Amount</span>
+                    <span>{formatInr(selectedOrder.remainingAmount ?? selectedOrder.balanceAmount)}</span>
                   </div>
                 </div>
+
+                {Array.isArray(selectedOrder.payments) && selectedOrder.payments.length > 0 && (
+                  <div className="overflow-hidden rounded-xl border border-slate-200">
+                    <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2">
+                      <span className="font-bold uppercase text-[11px] text-slate-500">
+                        Payment Breakdown ({selectedOrder.paymentModeDisplay || '—'})
+                      </span>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {selectedOrder.payments.map((p) => (
+                        <div key={p.id} className="flex items-center justify-between px-3.5 py-2 text-xs">
+                          <div>
+                            <div className="font-semibold text-slate-900">
+                              {p.paymentMethod || '—'}{' '}
+                              <span className="text-[10px] font-normal text-slate-500">
+                                ({p.paymentMode || 'OFFLINE'})
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] text-slate-500">
+                              {formatDateTime(p.paymentDate || p.createdAt)}
+                              {p.transactionRef ? ` • Ref: ${p.transactionRef}` : ''}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="font-bold text-slate-900 tabular-nums">
+                              {formatInr(p.amount)}
+                            </div>
+                            <span className="text-[10px] font-semibold uppercase text-slate-500">
+                              {p.status}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
