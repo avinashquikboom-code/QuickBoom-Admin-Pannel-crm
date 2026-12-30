@@ -216,7 +216,19 @@ export default function CustomerCalendarScheduleCard({ customerId }) {
         <div className="flex items-center gap-2">
           <Calendar className="h-4 w-4 text-emerald-600" />
           <div>
-            <h4 className="text-sm font-bold text-slate-900">Calendar Settings</h4>
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-sm font-bold text-slate-900">Calendar Settings</h4>
+              {data?.source && (
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
+                  {String(data.source).replace(/_/g, ' ')}
+                </span>
+              )}
+              {data?.planName && (
+                <span className="text-[11px] font-semibold text-slate-600">
+                  • {data.planName}
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-slate-500">
               Customer-specific start date, delay (default 2 days), and schedule controls
             </p>
