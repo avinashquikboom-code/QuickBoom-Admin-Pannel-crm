@@ -160,8 +160,15 @@ export const bulkDeletePosReturns = (ids) =>
 export const getPosReports = (params = {}) =>
   api.get('/admin/pos/reports', { params }).then(unwrap);
 
-export const recordInvoicePayment = (invoiceId, payload) =>
-  api.post(`/invoices/${invoiceId}/record-payment`, payload).then(unwrap);
+export const recordInvoicePayment = (invoiceId, payload = {}) => {
+  const mode = String(payload?.paymentMode || '').toUpperCase();
+  const normalizedPayload = {
+    ...payload,
+    paymentMode: mode === 'ONLINE' ? 'ONLINE' : 'OFFLINE',
+    paymentMethod: String(payload?.paymentMethod || 'CASH').toUpperCase(),
+  };
+  return api.post(`/invoices/${invoiceId}/record-payment`, normalizedPayload).then(unwrap);
+};
 
 export const downloadSalesInvoicePdf = async (invoiceId, filename) => {
   try {

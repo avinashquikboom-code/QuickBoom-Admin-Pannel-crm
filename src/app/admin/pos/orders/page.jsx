@@ -282,13 +282,24 @@ export default function PosOrdersPage() {
 
   const handleRecordPayment = async (e) => {
     e.preventDefault();
-    if (!selectedOrder) return;
+    if (!selectedOrder || payBusy) return;
+    const numericAmount = Number(payAmount);
+    const maxDue = Number(selectedOrder.balanceAmount || 0);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      toast.error('Enter a valid payment amount greater than zero.');
+      return;
+    }
+    if (numericAmount > maxDue + 0.01) {
+      toast.error(`Payment amount cannot exceed remaining due (${formatInr(maxDue)}).`);
+      return;
+    }
     setPayBusy(true);
     try {
       await recordInvoicePayment(selectedOrder.id, {
-        amount: Number(payAmount),
+        amount: numericAmount,
+        paymentMode: 'OFFLINE',
         paymentMethod: payMethod,
-        transactionRef: payRef || undefined,
+        transactionRef: payRef.trim() || undefined,
       });
       toast.success('Payment recorded successfully.');
       setPayModalOpen(false);
@@ -1060,13 +1071,19 @@ export default function PosOrdersPage() {
       {payModalOpen && selectedOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form onSubmit={handleRecordPayment} className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Record Payment ({selectedOrder.invoiceNo})</h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Record Payment ({selectedOrder.invoiceNo})</h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Remaining Due: <span className="font-bold text-amber-700">{formatInr(selectedOrder.balanceAmount)}</span>
+              </p>
+            </div>
             <Input type="number" step="0.01" min="0.01" max={selectedOrder.balanceAmount} required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="h-9 text-xs" />
             <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="h-9 w-full rounded-lg border border-slate-200 px-2.5 text-xs">
               <option value="CASH">Cash</option>
               <option value="UPI">UPI</option>
               <option value="CARD">Card</option>
               <option value="BANK_TRANSFER">Bank Transfer</option>
+              <option value="CHEQUE">Cheque</option>
             </select>
             <Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UTR / Ref (Optional)" className="h-9 text-xs" />
             <div className="flex justify-end gap-2 pt-2">
