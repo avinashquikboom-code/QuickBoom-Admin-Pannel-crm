@@ -169,6 +169,7 @@ export async function proxy(request) {
 
     if (!adminSession && posSession && posSession.split('.').length === 3 && !isJwtExpiredSoon(posSession)) {
       let posValidOrTransient = false;
+      let posUnauthorizedSubRoute = false;
       for (const base of CANDIDATE_API_BASES) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 4500);
@@ -178,7 +179,17 @@ export async function proxy(request) {
             cache: 'no-store',
             signal: controller.signal,
           });
-          if (res.ok || res.status >= 500 || res.status === 429 || res.status === 408) {
+          if (res.ok) {
+            const body = await res.json().catch(() => ({}));
+            const posCtx = body?.data || body || {};
+            if (pathname.startsWith('/admin/pos/') && !posCtx.isAdmin && !posCtx.canAccessAllBranches) {
+              posUnauthorizedSubRoute = true;
+              break;
+            }
+            posValidOrTransient = true;
+            break;
+          }
+          if (res.status >= 500 || res.status === 429 || res.status === 408) {
             posValidOrTransient = true;
             break;
           }
@@ -190,6 +201,9 @@ export async function proxy(request) {
         } finally {
           clearTimeout(timer);
         }
+      }
+      if (posUnauthorizedSubRoute) {
+        return NextResponse.redirect(new URL('/admin/pos', request.url));
       }
       if (posValidOrTransient) {
         return NextResponse.next();
