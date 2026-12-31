@@ -19,8 +19,10 @@ import {
   hrmError,
   loadEmployeeAccountStatus,
   resetEmployeePassword,
+  resetEmployeePosPassword,
   setEmployeeForcePasswordChange,
   setEmployeePassword,
+  setEmployeePosPassword,
 } from '@/modules/hrm/hrm-api';
 import {
   CheckCircle2,
@@ -148,6 +150,9 @@ export function EmployeePasswordDialog({
   }, [open, mode, employee?.recordId]);
 
   const strength = React.useMemo(() => evaluatePasswordStrength(newPassword), [newPassword]);
+  const isPosMode = mode === 'pos_set' || mode === 'pos_reset';
+  const isPosPasswordValid = newPassword.trim().length >= 4;
+  const isPasswordInputValid = isPosMode ? isPosPasswordValid : strength.isValid;
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
 
   const handleGenerate = () => {
@@ -172,7 +177,12 @@ export function EmployeePasswordDialog({
     e.preventDefault();
     if (!employee?.recordId) return;
 
-    if (!strength.isValid) {
+    if (isPosMode) {
+      if (!isPosPasswordValid) {
+        toast.error('POS password must be at least 4 characters long.');
+        return;
+      }
+    } else if (!strength.isValid) {
       toast.error('Password must be 8+ characters with uppercase, lowercase, number, and special character.');
       return;
     }
@@ -183,6 +193,28 @@ export function EmployeePasswordDialog({
 
     setSubmitting(true);
     try {
+      if (isPosMode) {
+        const payload = {
+          newPassword,
+          confirmPassword,
+          mode: mode === 'pos_reset' ? 'RESET' : 'SET',
+        };
+        const res =
+          mode === 'pos_reset'
+            ? await resetEmployeePosPassword(employee.recordId, payload)
+            : await setEmployeePosPassword(employee.recordId, payload);
+
+        toast.success(
+          res?.message ||
+            (mode === 'pos_reset'
+              ? 'POS Terminal password reset successfully.'
+              : 'POS Terminal password set successfully.'),
+        );
+        onSuccess?.();
+        onOpenChange(false);
+        return;
+      }
+
       const payload = {
         newPassword,
         confirmPassword,
@@ -234,16 +266,24 @@ export function EmployeePasswordDialog({
   const title =
     mode === 'status'
       ? 'Employee Account Status'
-      : mode === 'reset'
-        ? 'Reset Employee Password'
-        : 'Set Employee Password';
+      : mode === 'pos_reset'
+        ? 'Reset POS Password'
+        : mode === 'pos_set'
+          ? 'Set POS Password'
+          : mode === 'reset'
+            ? 'Reset Employee Password'
+            : 'Set Employee Password';
 
   const description =
     mode === 'status'
       ? 'Inspect authentication account status, active sessions, and login security settings.'
-      : mode === 'reset'
-        ? 'Reset the employee password directly without OTP. Active sessions will be signed out.'
-        : 'Manually set a password for this employee without OTP. Active sessions will be signed out.';
+      : mode === 'pos_reset'
+        ? 'Reset the separate POS Terminal password for this employee. Regular employee password remains unchanged; active POS sessions are invalidated.'
+        : mode === 'pos_set'
+          ? 'Set a separate POS Terminal password for this employee without changing their regular employee password.'
+          : mode === 'reset'
+            ? 'Reset the employee password directly without OTP. Active sessions will be signed out.'
+            : 'Manually set a password for this employee without OTP. Active sessions will be signed out.';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -439,7 +479,7 @@ export function EmployeePasswordDialog({
                 </button>
               </div>
 
-              {newPassword.length > 0 && (
+              {!isPosMode && newPassword.length > 0 && (
                 <div className="space-y-1.5 pt-1">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-slate-500">Password strength</span>
@@ -499,7 +539,8 @@ export function EmployeePasswordDialog({
               )}
             </div>
 
-            <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+            {!isPosMode && (
+              <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
               <label className="flex items-start gap-2.5 text-xs cursor-pointer">
                 <Checkbox
                   checked={forcePasswordChange}
@@ -537,6 +578,7 @@ export function EmployeePasswordDialog({
                 </div>
               </div>
             </div>
+            )}
 
             <DialogFooter>
               <Button
@@ -549,13 +591,17 @@ export function EmployeePasswordDialog({
               </Button>
               <Button
                 type="submit"
-                disabled={submitting || !strength.isValid || !passwordsMatch}
+                disabled={submitting || !isPasswordInputValid || !passwordsMatch}
               >
                 {submitting
                   ? 'Saving...'
-                  : mode === 'reset'
-                    ? 'Reset Password'
-                    : 'Set Password'}
+                  : mode === 'pos_reset'
+                    ? 'Reset POS Password'
+                    : mode === 'pos_set'
+                      ? 'Set POS Password'
+                      : mode === 'reset'
+                        ? 'Reset Password'
+                        : 'Set Password'}
               </Button>
             </DialogFooter>
           </form>

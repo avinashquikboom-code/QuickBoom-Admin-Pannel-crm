@@ -19,6 +19,8 @@ export function EmployeeTable({
     onSetPassword,
     onResetPassword,
     onForcePasswordChange,
+    onSetPosPassword,
+    onResetPosPassword,
     onViewAccountStatus,
     canEdit = false,
     canDelete = false,
@@ -166,6 +168,14 @@ export function EmployeeTable({
                         onForcePasswordChange && {
                             label: 'Force Password Change',
                             onClick: () => onForcePasswordChange(emp),
+                        },
+                        onSetPosPassword && {
+                            label: 'Set POS Password',
+                            onClick: () => onSetPosPassword(emp),
+                        },
+                        onResetPosPassword && {
+                            label: 'Reset POS Password',
+                            onClick: () => onResetPosPassword(emp),
                         },
                         onViewAccountStatus && {
                             label: 'View Account Status',

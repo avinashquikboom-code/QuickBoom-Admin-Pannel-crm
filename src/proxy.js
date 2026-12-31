@@ -161,8 +161,78 @@ export async function proxy(request) {
     return NextResponse.next();
   }
 
+  // POS Terminal routes (/admin/pos*) may be accessed by EITHER an Admin session OR an isolated POS session
+  if (pathname.startsWith('/admin/pos')) {
+    const adminSession = request.cookies.get(SESSION_COOKIE)?.value;
+    const posSession = request.cookies.get('qb_pos_session')?.value;
+    const posRefresh = request.cookies.get('qb_pos_refresh')?.value;
+
+    if (!adminSession && posSession && posSession.split('.').length === 3 && !isJwtExpiredSoon(posSession)) {
+      let posValidOrTransient = false;
+      for (const base of CANDIDATE_API_BASES) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        try {
+          const res = await fetch(`${base}/pos/me`, {
+            headers: { Authorization: `Bearer ${posSession}`, Accept: 'application/json' },
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          if (res.ok || res.status >= 500 || res.status === 429 || res.status === 408) {
+            posValidOrTransient = true;
+            break;
+          }
+          if (res.status === 401 || res.status === 403) {
+            break;
+          }
+        } catch {
+          continue;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      if (posValidOrTransient) {
+        return NextResponse.next();
+      }
+    }
+
+    if (!adminSession && posRefresh) {
+      const refreshed = await tryServerRefresh(posRefresh);
+      if (refreshed.status === 'refreshed') {
+        const nextRes = NextResponse.next();
+        const secure = isHttps(request);
+        nextRes.cookies.set('qb_pos_session', refreshed.accessToken, {
+          path: '/',
+          httpOnly: true,
+          sameSite: 'lax',
+          secure,
+          maxAge: SEVEN_DAYS,
+        });
+        nextRes.cookies.set('qb_pos_refresh', refreshed.refreshToken, {
+          path: '/',
+          httpOnly: true,
+          sameSite: 'lax',
+          secure,
+          maxAge: SEVEN_DAYS,
+        });
+        return nextRes;
+      }
+      if (refreshed.status === 'transient_error') {
+        return NextResponse.next();
+      }
+    }
+  }
+
   const session = request.cookies.get(SESSION_COOKIE)?.value;
   const refresh = request.cookies.get(REFRESH_COOKIE)?.value;
+
+  // Prevent POS-only users from navigating to non-POS Admin / HRM routes
+  if (!session && !refresh && !pathname.startsWith('/admin/pos')) {
+    const posSession = request.cookies.get('qb_pos_session')?.value;
+    if (posSession) {
+      return NextResponse.redirect(new URL('/admin/pos', request.url));
+    }
+  }
 
   if (session === '1') {
     return NextResponse.next();

@@ -3,13 +3,14 @@
 import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   CheckCircle2,
   Download,
   FileText,
   History,
   Home,
+  LogOut,
   Package,
   Plus,
   Receipt,
@@ -33,6 +34,7 @@ import { PosProposalListModal } from '@/components/pos/PosProposalListModal';
 import { PosInvoiceListModal } from '@/components/pos/PosInvoiceListModal';
 import { toast } from '@/hooks/use-toast';
 import { readSession } from '@/lib/auth/admin-session';
+import { getStoredPosContext, logoutPos } from '@/lib/auth/pos-login';
 import { crmError } from '@/modules/crm/crm-api';
 import {
   createPosBill,
@@ -251,7 +253,9 @@ function PosTerminalInner() {
     name: 'QB Suite Store',
     branch: 'Main Branch',
   });
+  const router = useRouter();
   const [salesperson, setSalesperson] = React.useState('Admin');
+  const [posSessionCtx, setPosSessionCtx] = React.useState(null);
   const [products, setProducts] = React.useState([]);
   const [customers, setCustomers] = React.useState([]);
   const [telecallers, setTelecallers] = React.useState([]);
@@ -334,13 +338,27 @@ function PosTerminalInner() {
 
     try {
       // 1. Authentication & Permission Validation
+      let resolvedPosCtx = null;
       if (!done.auth) {
         setStepLabel('Validating authentication & permissions...');
         const session = readSession();
         if (!session?.user) {
-          const authRes = await api.get('/auth/profile');
-          if (!authRes?.data) {
-            throw new Error('Session expired. Please sign in again.');
+          const posSessRes = await fetch('/api/auth/pos/session', { cache: 'no-store' }).catch(() => null);
+          const posSess = posSessRes ? await posSessRes.json().catch(() => null) : null;
+          if (posSess?.authenticated && posSess?.posContext) {
+            resolvedPosCtx = posSess.posContext;
+            if (posSess.token) {
+              try {
+                window.sessionStorage.setItem('qb_pos_access_token', posSess.token);
+                window.sessionStorage.setItem('qb_pos_context', JSON.stringify(posSess.posContext));
+              } catch {}
+            }
+            setPosSessionCtx(posSess.posContext);
+          } else {
+            const authRes = await api.get('/auth/profile');
+            if (!authRes?.data) {
+              throw new Error('Session expired. Please sign in again.');
+            }
           }
         }
         done.auth = true;
@@ -350,14 +368,22 @@ function PosTerminalInner() {
       // 2. Store & Branch Configuration (optional graceful fallback)
       if (!done.store) {
         setStepLabel('Loading store & branch configuration...');
-        const settingsRes = await api
-          .get('/admin/settings/general')
-          .catch(() => null);
-        const cfg = settingsRes?.data?.data || settingsRes?.data || {};
-        setStoreInfo({
-          name: cfg.companyName || cfg.businessName || cfg.companyLegalName || 'QB Suite Store',
-          branch: cfg.branchName || cfg.city || cfg.companyState || 'Main Branch',
-        });
+        const activePosCtx = resolvedPosCtx || getStoredPosContext();
+        if (activePosCtx && !activePosCtx.isAdmin) {
+          setStoreInfo({
+            name: 'QB Suite Store',
+            branch: activePosCtx.assignedBranch || 'Main Branch',
+          });
+        } else {
+          const settingsRes = await api
+            .get('/admin/settings/general')
+            .catch(() => null);
+          const cfg = settingsRes?.data?.data || settingsRes?.data || {};
+          setStoreInfo({
+            name: cfg.companyName || cfg.businessName || cfg.companyLegalName || 'QB Suite Store',
+            branch: cfg.branchName || cfg.city || cfg.companyState || 'Main Branch',
+          });
+        }
         done.store = true;
         updateProgress();
       }
@@ -365,8 +391,10 @@ function PosTerminalInner() {
       // 3. Salesperson Information
       if (!done.salesperson) {
         setStepLabel('Loading salesperson profile...');
+        const activePosCtx = resolvedPosCtx || getStoredPosContext();
         const user = readSession()?.user;
         const name =
+          activePosCtx?.employeeName ||
           [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() ||
           user?.name ||
           user?.email ||
@@ -1104,13 +1132,28 @@ function PosTerminalInner() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link
-            href="/admin/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
-          >
-            <Home className="size-3.5" />
-            <span>Home</span>
-          </Link>
+          {posSessionCtx && !posSessionCtx.isAdmin ? (
+            <button
+              type="button"
+              onClick={async () => {
+                await logoutPos();
+                router.push('/login?mode=pos');
+                router.refresh();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+            >
+              <LogOut className="size-3.5" />
+              <span>POS Logout</span>
+            </button>
+          ) : (
+            <Link
+              href="/admin/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+            >
+              <Home className="size-3.5" />
+              <span>Home</span>
+            </Link>
+          )}
         </div>
       </header>
 
