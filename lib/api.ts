@@ -192,10 +192,24 @@ export function getPersistedAuthSession() {
     } catch {}
   }
 
-  const token = isValidTokenString(session.token) ? session.token.trim() : null;
+  let token = isValidTokenString(session.token) ? session.token.trim() : null;
   let refreshToken = isValidTokenString(session.refreshToken) ? session.refreshToken.trim() : null;
-  const user = session.user || null;
-  const customerId = session.customerId || user?.customerId || null;
+  let user = session.user || null;
+  let customerId = session.customerId || user?.customerId || null;
+
+  // Isolated POS Terminal session fallback (never leaks into non-POS admin routes)
+  if (!isEmployeeRoute && !token && typeof window !== 'undefined' && window.location.pathname.startsWith('/admin/pos')) {
+    try {
+      const posTok = window.sessionStorage.getItem('qb_pos_access_token');
+      const posCtxRaw = window.sessionStorage.getItem('qb_pos_context');
+      const posCtx = posCtxRaw ? JSON.parse(posCtxRaw) : null;
+      if (isValidTokenString(posTok)) {
+        token = posTok!.trim();
+        customerId = posCtx?.customerId || customerId;
+        user = user || (posCtx ? { id: posCtx.employeeId, name: posCtx.employeeName, customerId: posCtx.customerId, posScope: 'POS_ONLY', posContext: posCtx } : null);
+      }
+    } catch {}
+  }
 
   return { token, refreshToken, user, customerId };
 }
@@ -347,6 +361,16 @@ async function refreshCurrentSession(): Promise<string> {
       });
 
       if (!refreshToken) {
+        if (!isEmployeeRoute && typeof window !== 'undefined' && window.location.pathname.startsWith('/admin/pos')) {
+          const posRes = await fetch('/api/auth/pos/refresh', { method: 'POST', cache: 'no-store' });
+          const posData = await posRes.json().catch(() => ({}));
+          if (posRes.ok && posData?.token) {
+            try {
+              window.sessionStorage.setItem('qb_pos_access_token', posData.token);
+            } catch {}
+            return posData.token;
+          }
+        }
         // Keep the session intact until the failure handler verifies ownership
         // and clears both browser credentials and the server session cookie.
         throw new Error('No refresh token available');

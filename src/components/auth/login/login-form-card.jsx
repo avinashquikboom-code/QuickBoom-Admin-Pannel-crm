@@ -9,18 +9,23 @@ import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { loginAdmin, validateLoginForm } from '@/lib/auth/admin-login';
 import { loginDeveloper, validateDeveloperLoginForm } from '@/lib/auth/developer-login';
-import { faTerminal } from '@fortawesome/free-solid-svg-icons';
+import { loginPos, validatePosLoginForm } from '@/lib/auth/pos-login';
+import { faCashRegister, faTerminal } from '@fortawesome/free-solid-svg-icons';
 import { LOGIN_BRAND, QbSuiteLogoMark } from './login-branding-panel';
 
 export function LoginFormCard({ className, loginMode: controlledMode, onModeChange }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [localMode, setLocalMode] = React.useState(() =>
-    searchParams.get('mode') === 'developer' ? 'developer' : 'admin',
-  );
+  const [localMode, setLocalMode] = React.useState(() => {
+    const m = searchParams.get('mode');
+    if (m === 'developer') return 'developer';
+    if (m === 'pos') return 'pos';
+    return 'admin';
+  });
   const loginMode = controlledMode ?? localMode;
   const setLoginMode = onModeChange ?? setLocalMode;
   const isDevMode = loginMode === 'developer';
+  const isPosMode = loginMode === 'pos';
   const ui = isDevMode
     ? {
         card: 'border-white/10 bg-[#0F1916] shadow-[0_12px_40px_rgba(0,0,0,0.45)]',
@@ -79,10 +84,17 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
     setFormNotice(null);
     const errors = isDevMode
       ? validateDeveloperLoginForm({ email, password })
-      : validateLoginForm({ email, password });
+      : isPosMode
+        ? validatePosLoginForm({ email, password })
+        : validateLoginForm({ email, password });
     setFieldErrors(errors);
     if (!email.trim() && !password) {
-      toast.error('Please enter your login ID/email and password.', { id: 'login-missing-fields' });
+      toast.error(
+        isPosMode
+          ? 'Please enter your Employee ID or registered email and password.'
+          : 'Please enter your login ID/email and password.',
+        { id: 'login-missing-fields' },
+      );
     }
     if (Object.keys(errors).length > 0) {
       return;
@@ -90,6 +102,26 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
 
     setLoading(true);
     const trimmedEmail = email.trim();
+
+    if (isPosMode) {
+      loginPos({ email: trimmedEmail, password, remember })
+        .then(() => {
+          toast.success('POS Terminal login successful. Welcome!', { id: 'pos-login-success' });
+          const next = searchParams.get('next');
+          const destination =
+            next && next.startsWith('/admin/pos') ? next : '/admin/pos';
+          router.push(destination);
+          router.refresh();
+        })
+        .catch((error) => {
+          const message = error?.message || 'Unable to sign in to POS Terminal.';
+          setFormNotice({ level: error?.level || 'error', message });
+          const notify = error?.level === 'warning' ? toast.warning : toast.error;
+          notify(message, { id: `pos-login-${message}` });
+        })
+        .finally(() => setLoading(false));
+      return;
+    }
 
     if (isDevMode) {
       loginDeveloper({ email: trimmedEmail, password, remember })
@@ -140,7 +172,7 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
       )}
     >
       <div className={cn(
-          'mb-5 grid grid-cols-2 gap-1.5 rounded-2xl border p-1',
+          'mb-5 grid grid-cols-3 gap-1 rounded-2xl border p-1',
           isDevMode ? 'border-white/10 bg-[#0B1210]' : 'border-[#E2E8E5] bg-[#F3F8F5]',
         )}
       >
@@ -148,29 +180,44 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
           type="button"
           onClick={() => switchMode('admin')}
           className={cn(
-            'flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all',
-            !isDevMode
+            'flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap',
+            loginMode === 'admin'
               ? 'bg-white text-[#123D32] shadow-xs'
               : isDevMode
                 ? 'text-[#8AA399] hover:text-white'
                 : 'text-[#64748B] hover:text-[#123D32]',
           )}
         >
-          <span className={cn('size-1.5 rounded-full', !isDevMode ? 'bg-[#123D32]' : 'bg-transparent')} />
+          <span className={cn('size-1.5 rounded-full shrink-0', loginMode === 'admin' ? 'bg-[#123D32]' : 'bg-transparent')} />
           Admin Login
         </button>
         <button
           type="button"
           onClick={() => switchMode('developer')}
           className={cn(
-            'flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all',
+            'flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap',
             isDevMode
               ? 'bg-[#34D399] text-[#04130E] shadow-xs'
               : 'text-[#64748B] hover:text-[#123D32]',
           )}
         >
-          <span className={cn('size-1.5 rounded-full', isDevMode ? 'bg-[#04130E]' : 'bg-transparent')} />
+          <span className={cn('size-1.5 rounded-full shrink-0', isDevMode ? 'bg-[#04130E]' : 'bg-transparent')} />
           Developer Login
+        </button>
+        <button
+          type="button"
+          onClick={() => switchMode('pos')}
+          className={cn(
+            'flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap',
+            isPosMode
+              ? 'bg-white text-[#123D32] shadow-xs'
+              : isDevMode
+                ? 'text-[#8AA399] hover:text-white'
+                : 'text-[#64748B] hover:text-[#123D32]',
+          )}
+        >
+          <span className={cn('size-1.5 rounded-full shrink-0', isPosMode ? 'bg-[#22C55E]' : 'bg-transparent')} />
+          POS Login
         </button>
       </div>
 
@@ -178,6 +225,10 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
         {isDevMode ? (
           <div className="flex size-10 items-center justify-center rounded-[12px] border border-[#34D399]/30 bg-[#34D399]/10">
             <FontAwesomeIcon icon={faTerminal} className="size-[18px] text-[#34D399]" aria-hidden />
+          </div>
+        ) : isPosMode ? (
+          <div className="flex size-10 items-center justify-center rounded-[12px] border border-[#22C55E]/30 bg-[#E8F1EC]">
+            <FontAwesomeIcon icon={faCashRegister} className="size-[18px] text-[#123D32]" aria-hidden />
           </div>
         ) : (
           <QbSuiteLogoMark size="sm" />
@@ -187,18 +238,25 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
             className="text-xl font-bold tracking-tight sm:text-2xl"
             style={{ color: ui.title }}
           >
-            {isDevMode ? 'Developer Workspace' : 'Welcome Back'}
+            {isDevMode ? 'Developer Workspace' : isPosMode ? 'POS Terminal Login' : 'Welcome Back'}
           </h2>
           {isDevMode && (
             <span className="rounded-md border border-[#34D399]/30 bg-[#34D399]/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#34D399]">
               Dev
             </span>
           )}
+          {isPosMode && (
+            <span className="rounded-md border border-[#22C55E]/30 bg-[#E8F1EC] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#123D32]">
+              POS
+            </span>
+          )}
         </div>
         <p className="mt-1.5 text-sm" style={{ color: ui.muted }}>
           {isDevMode
             ? 'Sign in with your Development Department credentials'
-            : 'Sign in to your QB Suite Admin account to continue'}
+            : isPosMode
+              ? 'Sign in to access your assigned POS terminal.'
+              : 'Sign in to your QB Suite Admin account to continue'}
         </p>
       </div>
 
@@ -237,7 +295,11 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
             className="block text-[13px] font-semibold"
             style={{ color: ui.label }}
           >
-            {isDevMode ? 'Employee Email / Login ID' : 'Email Address'}
+            {isDevMode
+              ? 'Employee Email / Login ID'
+              : isPosMode
+                ? 'Employee ID or Email Address'
+                : 'Email Address'}
           </label>
           <div className="relative">
             <FontAwesomeIcon
@@ -249,10 +311,16 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
             <input
               id="admin-login-email"
               name="email"
-              type={isDevMode ? 'text' : 'email'}
+              type={isDevMode || isPosMode ? 'text' : 'email'}
               inputMode="email"
               autoComplete="username"
-              placeholder={isDevMode ? 'dev@company.com or EMP-001' : 'name@company.com'}
+              placeholder={
+                isDevMode
+                  ? 'dev@company.com or EMP-001'
+                  : isPosMode
+                    ? 'Enter your Employee ID or registered email'
+                    : 'name@company.com'
+              }
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
@@ -374,7 +442,7 @@ export function LoginFormCard({ className, loginMode: controlledMode, onModeChan
           ) : (
             <>
               <FontAwesomeIcon icon={icons.signIn} className="size-4" aria-hidden />
-              {isDevMode ? 'Login as Developer' : 'Sign In'}
+              {isDevMode ? 'Login as Developer' : isPosMode ? 'Sign In to POS Terminal' : 'Sign In'}
             </>
           )}
         </button>

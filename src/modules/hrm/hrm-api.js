@@ -131,6 +131,16 @@ export async function resetEmployeePassword(id, payload) {
   return res?.data || res;
 }
 
+export async function setEmployeePosPassword(id, payload) {
+  const res = await api.post(`/employees/${id}/set-pos-password`, payload);
+  return res?.data || res;
+}
+
+export async function resetEmployeePosPassword(id, payload) {
+  const res = await api.post(`/employees/${id}/reset-pos-password`, payload);
+  return res?.data || res;
+}
+
 export async function setEmployeeForcePasswordChange(id, forcePasswordChange) {
   const res = await api.patch(`/employees/${id}/force-password-change`, { forcePasswordChange });
   return res?.data || res;

@@ -8,9 +8,121 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/common/Avatar'
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/common/Button';
 import { toast } from '@/hooks/use-toast';
-import { faClock, faIndianRupeeSign, faLocationDot, faPhone, faUser, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
+import api from '../../../../../lib/api';
+import { faCashRegister, faClock, faIndianRupeeSign, faLocationDot, faPhone, faUser, faUsers, faWallet } from '@fortawesome/free-solid-svg-icons';
 import { faCalendar, faEnvelope } from '@fortawesome/free-regular-svg-icons';
 export function EmployeeDetail({ employee, open, onOpenChange, }) {
+    const [posLoading, setPosLoading] = React.useState(false);
+    const [posSaving, setPosSaving] = React.useState(false);
+    const [posAllowed, setPosAllowed] = React.useState(false);
+    const [posOverride, setPosOverride] = React.useState('INHERIT');
+    const [posBranch, setPosBranch] = React.useState('');
+    const [posError, setPosError] = React.useState('');
+
+    const empRecordId = employee?.recordId || employee?.rawId || (Number.isInteger(Number(employee?.id)) ? Number(employee.id) : null);
+
+    const applyPermissionsPayload = React.useCallback((payload) => {
+        const modules = Array.isArray(payload?.modules) ? payload.modules : [];
+        const posMod = modules.find(
+            (m) => String(m?.moduleKey || m?.key || '').toUpperCase() === 'POS',
+        );
+        if (posMod) {
+            setPosAllowed(Boolean(posMod.effective));
+            setPosOverride(posMod.override || 'INHERIT');
+            return Boolean(posMod.effective);
+        }
+        return null;
+    }, []);
+
+    React.useEffect(() => {
+        if (!open || !empRecordId) return;
+        let active = true;
+        setPosLoading(true);
+        setPosError('');
+        setPosBranch(employee?.branch || employee?.location || 'Head Office');
+        api.get(`/employees/${empRecordId}/permissions`)
+            .then((res) => {
+                if (!active) return;
+                const payload = res?.data?.data || res?.data || {};
+                const found = applyPermissionsPayload(payload);
+                if (found === null) {
+                    setPosAllowed(false);
+                    setPosOverride('INHERIT');
+                }
+            })
+            .catch((err) => {
+                if (!active) return;
+                setPosError(err?.response?.data?.message || 'Failed to load POS access status.');
+            })
+            .finally(() => {
+                if (active) setPosLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [open, empRecordId, employee?.branch, employee?.location, applyPermissionsPayload]);
+
+    const handleTogglePosAccess = async (nextAllowed) => {
+        if (!empRecordId || posSaving) return;
+        const trimmedBranch = String(posBranch || '').trim();
+        if (nextAllowed && !trimmedBranch) {
+            setPosError('Please specify an assigned branch/store before enabling POS Login.');
+            toast.error('Please specify an assigned branch/store before enabling POS Login.');
+            return;
+        }
+        const prevAllowed = posAllowed;
+        const prevOverride = posOverride;
+        const nextOverride = nextAllowed ? 'ALLOW' : 'DENY';
+        setPosSaving(true);
+        setPosError('');
+        try {
+            if (trimmedBranch && trimmedBranch !== (employee?.branch || '')) {
+                await api.patch(`/employees/${empRecordId}`, { branch: trimmedBranch });
+            }
+            const res = await api.put(`/employees/${empRecordId}/permissions`, {
+                overrides: [{ moduleKey: 'POS', override: nextOverride }],
+            });
+            const payload = res?.data?.data || res?.data || {};
+            const persistedEffective = applyPermissionsPayload(payload);
+            if (persistedEffective === null) {
+                throw new Error('Server did not return updated POS permission state.');
+            }
+            toast.success(
+                persistedEffective
+                    ? `POS Terminal login enabled for ${employee.name} (${trimmedBranch || 'Head Office'})`
+                    : `POS Terminal login disabled for ${employee.name}`,
+            );
+        } catch (err) {
+            setPosAllowed(prevAllowed);
+            setPosOverride(prevOverride);
+            const msg = err?.response?.data?.message || err?.message || 'Failed to update POS access permission.';
+            setPosError(msg);
+            toast.error(msg);
+        } finally {
+            setPosSaving(false);
+        }
+    };
+
+    const handleSaveBranch = async () => {
+        if (!empRecordId || posSaving) return;
+        const trimmedBranch = String(posBranch || '').trim();
+        if (!trimmedBranch) {
+            setPosError('Branch name cannot be empty.');
+            return;
+        }
+        setPosSaving(true);
+        setPosError('');
+        try {
+            await api.patch(`/employees/${empRecordId}`, { branch: trimmedBranch });
+            toast.success(`Assigned branch updated to "${trimmedBranch}"`);
+        } catch (err) {
+            const msg = err?.response?.data?.message || err?.message || 'Failed to update assigned branch.';
+            setPosError(msg);
+            toast.error(msg);
+        } finally {
+            setPosSaving(false);
+        }
+    };
 
     if (!employee)
         return null;
@@ -200,6 +312,78 @@ export function EmployeeDetail({ employee, open, onOpenChange, }) {
               </div>
             </div>
           </div>
+
+          {/* POS Terminal Access Permission */}
+          {empRecordId && (
+            <div className="space-y-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                POS Terminal Access
+              </h4>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <FontAwesomeIcon icon={faCashRegister} className="size-4 text-emerald-700 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold text-slate-900">
+                        Allow POS Login
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {posLoading
+                          ? 'Loading permission status...'
+                          : posOverride === 'ALLOW'
+                            ? 'Explicitly Allowed'
+                            : posOverride === 'DENY'
+                              ? 'Explicitly Denied'
+                              : 'Role Default'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={posLoading || posSaving}
+                    onClick={() => handleTogglePosAccess(!posAllowed)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out disabled:opacity-50 ${
+                      posAllowed ? 'bg-[#16A34A]' : 'bg-slate-300'
+                    }`}
+                    role="switch"
+                    aria-checked={posAllowed}
+                    aria-label="Allow POS Login"
+                  >
+                    <span
+                      className={`pointer-events-none inline-block size-5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                        posAllowed ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-slate-200/80 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={posBranch}
+                    onChange={(e) => setPosBranch(e.target.value)}
+                    placeholder="Assigned POS Branch"
+                    disabled={posSaving}
+                    className="flex-1 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-emerald-600"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={posSaving || posLoading}
+                    onClick={handleSaveBranch}
+                    className="h-8 text-[11px] px-2.5"
+                  >
+                    Save Branch
+                  </Button>
+                </div>
+
+                {posError ? (
+                  <p className="text-[11px] font-medium text-rose-600">{posError}</p>
+                ) : null}
+              </div>
+            </div>
+          )}
 
           {/* Quick Actions */}
           <div className="pt-2 flex items-center gap-2">

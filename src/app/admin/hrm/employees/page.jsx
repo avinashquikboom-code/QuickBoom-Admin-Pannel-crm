@@ -366,6 +366,16 @@ export default function EmployeesPage() {
               toast.error(hrmError(err));
             }
           }}
+          onSetPosPassword={(employee) => {
+            setPasswordDialogEmployee(employee);
+            setPasswordDialogMode('pos_set');
+            setPasswordDialogOpen(true);
+          }}
+          onResetPosPassword={(employee) => {
+            setPasswordDialogEmployee(employee);
+            setPasswordDialogMode('pos_reset');
+            setPasswordDialogOpen(true);
+          }}
           onViewAccountStatus={(employee) => {
             setPasswordDialogEmployee(employee);
             setPasswordDialogMode('status');

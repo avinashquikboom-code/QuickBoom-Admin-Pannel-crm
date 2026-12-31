@@ -11,7 +11,9 @@ import { useSearchParams } from 'next/navigation';
 
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '1.0.0';
 
-function MobileBrandMark({ isDev }) {
+function MobileBrandMark({ loginMode }) {
+  const isDev = loginMode === 'developer';
+  const isPos = loginMode === 'pos';
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="flex items-center gap-2.5">
@@ -24,13 +26,13 @@ function MobileBrandMark({ isDev }) {
             className="mt-1 text-[10px] font-semibold uppercase tracking-[0.2em]"
             style={{ color: LOGIN_BRAND.muted }}
           >
-            {isDev ? 'Developer Workspace' : 'Admin Panel'}
+            {isDev ? 'Developer Workspace' : isPos ? 'POS Terminal' : 'Admin Panel'}
           </p>
         </div>
       </div>
       <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8E5] bg-white px-2.5 py-1 text-[11px] font-medium text-[#123D32]">
         <span className="size-1.5 rounded-full bg-[#22C55E]" />
-        Operations
+        {isPos ? 'Point of Sale' : 'Operations'}
       </span>
     </div>
   );
@@ -38,9 +40,12 @@ function MobileBrandMark({ isDev }) {
 
 function AdminLoginScreenInner() {
   const searchParams = useSearchParams();
-  const [loginMode, setLoginMode] = React.useState(() =>
-    searchParams.get('mode') === 'developer' ? 'developer' : 'admin',
-  );
+  const [loginMode, setLoginMode] = React.useState(() => {
+    const m = searchParams.get('mode');
+    if (m === 'developer') return 'developer';
+    if (m === 'pos') return 'pos';
+    return 'admin';
+  });
   const isDev = loginMode === 'developer';
   return (
     <div className="flex min-h-dvh w-full flex-col overflow-x-hidden bg-white lg:h-dvh lg:max-h-dvh lg:flex-row lg:overflow-hidden">
@@ -54,7 +59,7 @@ function AdminLoginScreenInner() {
       >
         {/* Top spacer / mobile compact brand */}
         <div className="mx-auto w-full max-w-[460px] lg:hidden">
-          <MobileBrandMark isDev={isDev} />
+          <MobileBrandMark loginMode={loginMode} />
         </div>
         <div className="hidden lg:block" />
 
