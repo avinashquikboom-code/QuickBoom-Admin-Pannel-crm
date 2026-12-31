@@ -25,10 +25,16 @@ import {
   bulkDeletePosOrders,
   createPosReturn,
   deletePosOrder,
+  downloadInvoicePaymentReceiptPdf,
+  downloadPosProposalPdf,
   downloadSalesInvoicePdf,
+  fetchInvoicePaymentReceiptBlob,
   fetchPosCatalog,
+  generateInvoiceFromPosProposal,
   getPosOrderById,
+  getPosProposalById,
   listPosOrders,
+  listPosProposals,
   recordInvoicePayment,
 } from '@/modules/pos/pos-api';
 
@@ -129,7 +135,9 @@ function resolveOrderCustomerName(o) {
 }
 
 export default function PosOrdersPage() {
+  const [viewMode, setViewMode] = React.useState('ALL');
   const [orders, setOrders] = React.useState([]);
+  const [proposalCount, setProposalCount] = React.useState(0);
   const [customers, setCustomers] = React.useState([]);
   const [summary, setSummary] = React.useState({
     totalSales: 0,
@@ -160,6 +168,9 @@ export default function PosOrdersPage() {
   // Detail Drawer
   const [selectedOrder, setSelectedOrder] = React.useState(null);
   const [detailLoading, setDetailLoading] = React.useState(false);
+  const [selectedProposal, setSelectedProposal] = React.useState(null);
+  const [proposalDetailLoading, setProposalDetailLoading] = React.useState(false);
+  const [convertingProposalId, setConvertingProposalId] = React.useState(null);
 
   // Record Payment State
   const [payModalOpen, setPayModalOpen] = React.useState(false);
@@ -188,10 +199,41 @@ export default function PosOrdersPage() {
       .catch(() => {});
   }, []);
 
+  const mapProposalToRow = React.useCallback((p) => {
+    const netTotal = Number(p.netTotal || 0);
+    const paidAmount = Number(p.paidAmount || 0);
+    const remainingAmount =
+      p.balanceAmount != null ? Number(p.balanceAmount) : Math.max(0, netTotal - paidAmount);
+    return {
+      id: `prop-${p.id}`,
+      __isProposal: true,
+      proposalId: p.id,
+      invoiceNo: p.proposalNumber,
+      issueDate: p.posDate || p.createdAt,
+      createdAt: p.createdAt,
+      dueDate: p.validUntil || null,
+      customerDisplayName: p.customerName || p.linkedCustomer?.name || 'Customer',
+      customerPhone: p.customerPhone || p.linkedCustomer?.phone || null,
+      totalAmount: netTotal,
+      paidAmount,
+      remainingAmount,
+      paymentModeDisplay: p.invoiceId ? 'Converted' : '—',
+      status: p.paymentStatus || 'UNPAID',
+      isWalkIn: false,
+      salespersonName: p.createdByName || p.telecallerName || 'Admin',
+      telecallerName: p.telecallerName || null,
+      branchName: p.branchName || null,
+      orderStatus: p.status || 'SENT',
+      invoiceId: p.invoiceId || null,
+      invoiceNoLinked: p.invoiceNo || null,
+      rawProposal: p,
+    };
+  }, []);
+
   const fetchOrders = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await listPosOrders({
+      const commonParams = {
         page,
         limit: 20,
         search: search.trim() || undefined,
@@ -199,24 +241,99 @@ export default function PosOrdersPage() {
         fromDate: datePreset === 'CUSTOM' && fromDate ? fromDate : undefined,
         toDate: datePreset === 'CUSTOM' && toDate ? toDate : undefined,
         customerId: customerId !== 'ALL' ? customerId : undefined,
-        paymentStatus,
-        orderStatus,
-        sortBy,
-        sortDir,
-      });
-      setOrders(Array.isArray(res?.items) ? res.items : []);
-      setTotalPages(Number(res?.totalPages || 1));
-      if (res?.summary) setSummary(res.summary);
+      };
+      const [ordersRes, proposalsRes] = await Promise.all([
+        viewMode === 'PROPOSALS'
+          ? Promise.resolve(null)
+          : listPosOrders({
+              ...commonParams,
+              paymentStatus,
+              orderStatus,
+              sortBy,
+              sortDir,
+            }),
+        viewMode === 'ORDERS'
+          ? listPosProposals({ ...commonParams, page: 1, limit: 1 })
+          : listPosProposals({
+              ...commonParams,
+              paymentStatus: paymentStatus !== 'ALL' ? paymentStatus : undefined,
+            }),
+      ]);
+
+      const orderItems = Array.isArray(ordersRes?.items) ? ordersRes.items : [];
+      const proposalItemsRaw = Array.isArray(proposalsRes?.data)
+        ? proposalsRes.data
+        : Array.isArray(proposalsRes?.items)
+          ? proposalsRes.items
+          : Array.isArray(proposalsRes)
+            ? proposalsRes
+            : [];
+      setProposalCount(Number(proposalsRes?.total || proposalItemsRaw.length || 0));
+
+      if (ordersRes?.summary) {
+        setSummary(ordersRes.summary);
+      }
+
+      if (viewMode === 'ORDERS') {
+        setOrders(orderItems);
+        setTotalPages(Number(ordersRes?.totalPages || 1));
+      } else if (viewMode === 'PROPOSALS') {
+        setOrders(proposalItemsRaw.map(mapProposalToRow));
+        setTotalPages(Number(proposalsRes?.totalPages || 1));
+      } else {
+        const unconvertedProposals = proposalItemsRaw
+          .filter((p) => !p.invoiceId)
+          .map(mapProposalToRow);
+        const merged = [...orderItems, ...unconvertedProposals].sort((a, b) => {
+          const da = new Date(a.createdAt || a.issueDate || 0).getTime();
+          const db = new Date(b.createdAt || b.issueDate || 0).getTime();
+          return sortDir === 'asc' ? da - db : db - da;
+        });
+        setOrders(merged);
+        setTotalPages(
+          Math.max(Number(ordersRes?.totalPages || 1), Number(proposalsRes?.totalPages || 1)),
+        );
+      }
     } catch (err) {
       toast.error(crmError(err) || 'Failed to load POS orders.');
     } finally {
       setLoading(false);
     }
-  }, [page, search, datePreset, fromDate, toDate, customerId, paymentStatus, orderStatus, sortBy, sortDir]);
+  }, [viewMode, page, search, datePreset, fromDate, toDate, customerId, paymentStatus, orderStatus, sortBy, sortDir, mapProposalToRow]);
 
   React.useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  const openProposalDetail = async (proposalId) => {
+    setProposalDetailLoading(true);
+    try {
+      const detail = await getPosProposalById(proposalId);
+      setSelectedProposal(detail);
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to load proposal details.');
+    } finally {
+      setProposalDetailLoading(false);
+    }
+  };
+
+  const handleConvertProposalToInvoice = async (proposal) => {
+    if (!proposal?.id || convertingProposalId) return;
+    setConvertingProposalId(proposal.id);
+    try {
+      const res = await generateInvoiceFromPosProposal(proposal.id);
+      toast.success(`Invoice ${res?.invoice?.invoiceNo || ''} created from proposal.`);
+      setSelectedProposal(null);
+      await fetchOrders();
+      if (res?.invoice?.id) {
+        openOrderDetail(res.invoice.id);
+      }
+    } catch (err) {
+      toast.error(crmError(err) || 'Failed to convert proposal to invoice.');
+    } finally {
+      setConvertingProposalId(null);
+    }
+  };
 
   const openOrderDetail = async (id) => {
     setDetailLoading(true);
@@ -307,7 +424,7 @@ export default function PosOrdersPage() {
     }
     setPayBusy(true);
     try {
-      await recordInvoicePayment(selectedOrder.id, {
+      const payRes = await recordInvoicePayment(selectedOrder.id, {
         amount: numericAmount,
         paymentMode: payMode,
         paymentMethod: payMethod,
@@ -316,7 +433,12 @@ export default function PosOrdersPage() {
         paymentDate: payDate ? new Date(`${payDate}T10:00:00.000Z`).toISOString() : undefined,
         idempotencyKey: payIdempotencyRef.current,
       });
-      toast.success('Payment recorded successfully.');
+      const rcptNo = payRes?.payment?.receiptNo;
+      toast.success(
+        rcptNo
+          ? `Payment recorded • Receipt ${rcptNo} generated.`
+          : 'Payment recorded successfully.',
+      );
       setPayModalOpen(false);
       setPayAmount('');
       setPayRef('');
@@ -490,6 +612,35 @@ export default function PosOrdersPage() {
           <p className="text-[11px] font-semibold text-slate-500">Remaining Amount</p>
           <p className="mt-1 text-lg font-bold text-amber-700">{formatInr(summary.totalDue)}</p>
         </div>
+      </div>
+
+      {/* View Tabs: All / Orders / Proposals */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { key: 'ALL', label: 'All (Orders & Proposals)' },
+          { key: 'ORDERS', label: `Orders (${summary.count})` },
+          { key: 'PROPOSALS', label: `Proposals (${proposalCount})` },
+        ].map((tab) => {
+          const active = viewMode === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => {
+                setPage(1);
+                setSelectedIds([]);
+                setViewMode(tab.key);
+              }}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                active
+                  ? 'bg-[#163A2E] text-white shadow-sm'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Filters */}
@@ -768,26 +919,38 @@ export default function PosOrdersPage() {
               ) : (
                 orders.map((o) => {
                   const custName = resolveOrderCustomerName(o);
+                  const isProp = Boolean(o.__isProposal);
                   return (
                     <tr
                       key={o.id}
-                      onClick={() => openOrderDetail(o.id)}
+                      onClick={() =>
+                        isProp ? openProposalDetail(o.proposalId) : openOrderDetail(o.id)
+                      }
                       className="cursor-pointer hover:bg-emerald-50/40"
                     >
                       <td
                         className="w-9 px-3 py-2.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(o.id)}
-                          onChange={() => toggleSelectOne(o.id)}
-                          aria-label={`Select ${o.invoiceNo}`}
-                        />
+                        {!isProp ? (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(o.id)}
+                            onChange={() => toggleSelectOne(o.id)}
+                            aria-label={`Select ${o.invoiceNo}`}
+                          />
+                        ) : (
+                          <span className="inline-block size-3.5" />
+                        )}
                       </td>
                       {visibleCols.invoiceNo && (
                         <td className="px-3 py-2.5 font-bold text-[#163A2E] whitespace-nowrap">
-                          {o.invoiceNo}
+                          <span>{o.invoiceNo}</span>
+                          {isProp && (
+                            <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                              Proposal
+                            </span>
+                          )}
                         </td>
                       )}
                       {visibleCols.date && (
@@ -850,7 +1013,7 @@ export default function PosOrdersPage() {
                       )}
                       {visibleCols.orderType && (
                         <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
-                          {o.isWalkIn ? 'Walk-In' : 'Registered'}
+                          {isProp ? 'Proposal' : o.isWalkIn ? 'Walk-In' : 'Registered'}
                         </td>
                       )}
                       {visibleCols.createdBy && (
@@ -876,7 +1039,9 @@ export default function PosOrdersPage() {
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => openOrderDetail(o.id)}
+                              onClick={() =>
+                                isProp ? openProposalDetail(o.proposalId) : openOrderDetail(o.id)
+                              }
                               title="View"
                               className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
                             >
@@ -885,24 +1050,27 @@ export default function PosOrdersPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                downloadSalesInvoicePdf(o.id, `${o.invoiceNo}.pdf`).catch((err) =>
-                                  toast.error(err.message),
-                                )
+                                (isProp
+                                  ? downloadPosProposalPdf(o.proposalId, `${o.invoiceNo}.pdf`)
+                                  : downloadSalesInvoicePdf(o.id, `${o.invoiceNo}.pdf`)
+                                ).catch((err) => toast.error(err.message))
                               }
                               title="Download PDF"
                               className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-50"
                             >
                               <Download className="size-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              disabled={deleting}
-                              onClick={() => handleSingleDelete(o)}
-                              title="Delete Order"
-                              className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
+                            {!isProp && (
+                              <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() => handleSingleDelete(o)}
+                                title="Delete Order"
+                                className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       )}
@@ -1253,34 +1421,96 @@ export default function PosOrdersPage() {
                   <div className="overflow-hidden rounded-xl border border-slate-200">
                     <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2">
                       <span className="font-bold uppercase text-[11px] text-slate-500">
-                        Payment Breakdown ({selectedOrder.paymentModeDisplay || '—'})
+                        Payment History & Receipts ({selectedOrder.paymentModeDisplay || '—'})
+                      </span>
+                      <span className="text-[10.5px] font-semibold text-slate-500">
+                        {selectedOrder.payments.length} transaction(s)
                       </span>
                     </div>
                     <div className="divide-y divide-slate-100">
-                      {selectedOrder.payments.map((p) => (
-                        <div key={p.id} className="flex items-center justify-between px-3.5 py-2 text-xs">
-                          <div>
-                            <div className="font-semibold text-slate-900">
-                              {p.paymentMethod || '—'}{' '}
-                              <span className="text-[10px] font-normal text-slate-500">
-                                ({p.paymentMode || 'OFFLINE'})
-                              </span>
+                      {selectedOrder.payments.map((p) => {
+                        const isConfirmed = ['CONFIRMED', 'SUCCESS', 'PAID'].includes(
+                          String(p.status || '').toUpperCase(),
+                        );
+                        const rcptLabel =
+                          p.receiptNo ||
+                          (isConfirmed
+                            ? `QUIKBOOM-RECEIPT-${new Date(p.paymentDate || p.createdAt).getFullYear()}-${String(p.id).padStart(6, '0')}`
+                            : null);
+                        return (
+                          <div key={p.id} className="flex flex-col gap-2 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                                <span>{p.paymentMethod || '—'}</span>
+                                <span className="text-[10px] font-normal text-slate-500">
+                                  ({p.paymentMode || 'OFFLINE'})
+                                </span>
+                                {rcptLabel && (
+                                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                                    {rcptLabel}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 mt-0.5">
+                                {formatDateTime(p.paymentDate || p.createdAt)}
+                                {p.transactionRef ? ` • Ref: ${p.transactionRef}` : ''}
+                              </div>
                             </div>
-                            <div className="text-[10.5px] text-slate-500">
-                              {formatDateTime(p.paymentDate || p.createdAt)}
-                              {p.transactionRef ? ` • Ref: ${p.transactionRef}` : ''}
+                            <div className="flex items-center justify-between gap-3 sm:justify-end">
+                              <div className="text-right">
+                                <div className="font-bold text-slate-900 tabular-nums">
+                                  {formatInr(p.amount)}
+                                </div>
+                                <span className="text-[10px] font-semibold uppercase text-slate-500">
+                                  {p.status}
+                                </span>
+                              </div>
+                              {isConfirmed && (
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={async () => {
+                                      try {
+                                        const blob = await fetchInvoicePaymentReceiptBlob(
+                                          selectedOrder.id,
+                                          p.id,
+                                        );
+                                        const url = window.URL.createObjectURL(blob);
+                                        window.open(url, '_blank', 'noopener,noreferrer');
+                                        setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+                                      } catch (err) {
+                                        toast.error(crmError(err) || err.message || 'Failed to open receipt.');
+                                      }
+                                    }}
+                                    className="h-7 px-2 text-[11px]"
+                                  >
+                                    <Eye className="mr-1 size-3" />
+                                    View Receipt
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() =>
+                                      downloadInvoicePaymentReceiptPdf(
+                                        selectedOrder.id,
+                                        p.id,
+                                        `${rcptLabel || `Receipt-${p.id}`}.pdf`,
+                                      ).catch((err) =>
+                                        toast.error(crmError(err) || err.message || 'Failed to download receipt.'),
+                                      )
+                                    }
+                                    className="h-7 px-2 text-[11px] text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                                  >
+                                    <Download className="mr-1 size-3" />
+                                    PDF
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                           </div>
-                          <div className="text-right">
-                            <div className="font-bold text-slate-900 tabular-nums">
-                              {formatInr(p.amount)}
-                            </div>
-                            <span className="text-[10px] font-semibold uppercase text-slate-500">
-                              {p.status}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1333,6 +1563,156 @@ export default function PosOrdersPage() {
               <Button type="submit" disabled={returnBusy} className="h-9 bg-rose-600 text-xs text-white hover:bg-rose-700">{returnBusy ? 'Processing...' : 'Confirm'}</Button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Proposal Detail Drawer */}
+      {(selectedProposal || proposalDetailLoading) && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]">
+          <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 className="text-base font-bold text-[#163A2E]">
+                  {selectedProposal?.proposalNumber || 'POS Proposal Details'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {selectedProposal ? formatDateTime(selectedProposal.posDate || selectedProposal.createdAt) : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedProposal(null)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            {proposalDetailLoading || !selectedProposal ? (
+              <div className="flex-1 p-8 text-center text-xs text-slate-500">
+                Loading proposal details...
+              </div>
+            ) : (
+              <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      downloadPosProposalPdf(
+                        selectedProposal.id,
+                        `${selectedProposal.proposalNumber}.pdf`,
+                      ).catch((err) => toast.error(err.message))
+                    }
+                    className="h-8 text-xs"
+                  >
+                    <Download className="mr-1.5 size-3.5" />
+                    Download PDF
+                  </Button>
+                  {!selectedProposal.invoiceId && (
+                    <Button
+                      type="button"
+                      disabled={convertingProposalId === selectedProposal.id}
+                      onClick={() => handleConvertProposalToInvoice(selectedProposal)}
+                      className="h-8 bg-[#16A34A] text-xs text-white hover:bg-[#15803D]"
+                    >
+                      <FileText className="mr-1.5 size-3.5" />
+                      {convertingProposalId === selectedProposal.id
+                        ? 'Converting...'
+                        : 'Convert to Invoice'}
+                    </Button>
+                  )}
+                  {selectedProposal.invoiceId && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const invId = selectedProposal.invoiceId;
+                        setSelectedProposal(null);
+                        openOrderDetail(invId);
+                      }}
+                      className="h-8 text-xs"
+                    >
+                      <Eye className="mr-1.5 size-3.5" />
+                      View Linked Invoice ({selectedProposal.invoiceNo || `#${selectedProposal.invoiceId}`})
+                    </Button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-500">Customer</p>
+                    <p className="mt-0.5 font-bold text-slate-900">
+                      {selectedProposal.customerName || 'Customer'}
+                    </p>
+                    <p className="text-slate-600">{selectedProposal.customerPhone || '—'}</p>
+                    <p className="text-slate-600">{selectedProposal.customerEmail || '—'}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      Proposal Status: <StatusPill value={selectedProposal.status || 'SENT'} />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      Payment Status: <StatusPill value={selectedProposal.paymentStatus || 'UNPAID'} />
+                    </div>
+                    <p className="text-slate-600">
+                      Created By: <span className="font-semibold text-slate-900">{selectedProposal.createdByName || 'Admin'}</span>
+                    </p>
+                    <p className="text-slate-600">
+                      Telecaller: <span className="font-semibold text-slate-900">{selectedProposal.telecallerName || '—'}</span>
+                    </p>
+                    <p className="text-slate-600">
+                      Branch: <span className="font-semibold text-slate-900">{selectedProposal.branchName || '—'}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] font-bold uppercase text-slate-600">
+                      <tr>
+                        <th className="px-3 py-2">Item / Plan</th>
+                        <th className="px-3 py-2">Cycle</th>
+                        <th className="px-3 py-2 text-right">Qty</th>
+                        <th className="px-3 py-2 text-right">Price</th>
+                        <th className="px-3 py-2 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(selectedProposal.items || []).map((it) => (
+                        <tr key={it.id}>
+                          <td className="px-3 py-2 font-semibold text-slate-800">{it.planName}</td>
+                          <td className="px-3 py-2 text-slate-600">{it.planType || '—'}</td>
+                          <td className="px-3 py-2 text-right">{it.quantity}</td>
+                          <td className="px-3 py-2 text-right">{formatInr(it.unitPrice)}</td>
+                          <td className="px-3 py-2 text-right font-bold">{formatInr(it.lineTotal)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 p-4 space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Subtotal</span>
+                    <span className="font-semibold">{formatInr(selectedProposal.subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Discount</span>
+                    <span className="font-semibold">{formatInr(selectedProposal.discountAmount)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">GST</span>
+                    <span className="font-semibold">{formatInr(selectedProposal.gstAmount)}</span>
+                  </div>
+                  <div className="flex justify-between border-t border-slate-100 pt-1.5 text-sm font-bold text-[#163A2E]">
+                    <span>Proposal Total</span>
+                    <span>{formatInr(selectedProposal.netTotal)}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

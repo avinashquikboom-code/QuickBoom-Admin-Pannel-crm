@@ -34,7 +34,15 @@ export const generatePosProposal = (payload) =>
   api.post('/admin/pos/proposals/generate', payload).then(unwrap);
 
 export const listPosProposals = (params = {}) =>
-  api.get('/admin/pos/proposals', { params }).then((res) => res.data?.data ? res.data : unwrap(res));
+  api.get('/admin/pos/proposals', { params }).then((res) => {
+    if (res && typeof res === 'object' && !Array.isArray(res)) {
+      if (Array.isArray(res.data)) return res;
+      if (res.data && typeof res.data === 'object' && Array.isArray(res.data.data)) {
+        return res.data;
+      }
+    }
+    return unwrap(res);
+  });
 
 export const getPosProposalById = (id) =>
   api.get(`/admin/pos/proposals/${id}`).then(unwrap);
@@ -168,6 +176,41 @@ export const recordInvoicePayment = (invoiceId, payload = {}) => {
     paymentMethod: String(payload?.paymentMethod || 'CASH').toUpperCase(),
   };
   return api.post(`/invoices/${invoiceId}/record-payment`, normalizedPayload).then(unwrap);
+};
+
+export const fetchInvoicePaymentReceiptBlob = async (invoiceId, paymentId) => {
+  const res = await api.get(`/invoices/${invoiceId}/payments/${paymentId}/receipt`, {
+    responseType: 'blob',
+  });
+  const candidate = res instanceof Blob ? res : res?.data;
+  if (!(candidate instanceof Blob) || candidate.size === 0) {
+    throw new Error('Failed to fetch payment receipt PDF.');
+  }
+  const header = await candidate.slice(0, 5).text();
+  if (header !== '%PDF-') {
+    const rawText = await candidate.text().catch(() => '');
+    let parsedMsg = 'Invalid PDF returned by server.';
+    try {
+      const j = JSON.parse(rawText);
+      if (j?.message) parsedMsg = Array.isArray(j.message) ? j.message.join(', ') : String(j.message);
+    } catch {
+      if (rawText) parsedMsg = rawText.slice(0, 180);
+    }
+    throw new Error(parsedMsg);
+  }
+  return new Blob([candidate], { type: 'application/pdf' });
+};
+
+export const downloadInvoicePaymentReceiptPdf = async (invoiceId, paymentId, filename) => {
+  const blob = await fetchInvoicePaymentReceiptBlob(invoiceId, paymentId);
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || `Payment-Receipt-${paymentId}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 };
 
 export const downloadSalesInvoicePdf = async (invoiceId, filename) => {
