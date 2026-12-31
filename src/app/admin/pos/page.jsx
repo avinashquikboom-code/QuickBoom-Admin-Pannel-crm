@@ -21,6 +21,7 @@ import {
   User,
   UserPlus,
   Wallet,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
@@ -2336,18 +2337,28 @@ function PosTerminalInner() {
       {completedInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="flex size-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                <CheckCircle2 className="size-6" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex size-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                  <CheckCircle2 className="size-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    POS Invoice Generated
+                  </h3>
+                  <p className="text-xs font-semibold text-emerald-700">
+                    {completedInvoice.invoiceNo}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  POS Invoice Generated
-                </h3>
-                <p className="text-xs font-semibold text-emerald-700">
-                  {completedInvoice.invoiceNo}
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => setCompletedInvoice(null)}
+                aria-label="Close invoice modal"
+                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="size-4" />
+              </button>
             </div>
             <div className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3.5 text-xs">
               <div className="flex justify-between">
@@ -2404,12 +2415,14 @@ function PosTerminalInner() {
                 <Download className="mr-1.5 size-3.5" />
                 Download PDF
               </Button>
-              <Link
-                href="/admin/pos/orders"
-                className="inline-flex h-9 items-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                View POS Orders
-              </Link>
+              {!(posSessionCtx && !posSessionCtx.isAdmin) && (
+                <Link
+                  href="/admin/pos/orders"
+                  className="inline-flex h-9 items-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  View POS Orders
+                </Link>
+              )}
               <Button
                 type="button"
                 onClick={() => setCompletedInvoice(null)}

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { BadgePercent, ChevronDown, Search, UserCheck, X } from 'lucide-react';
+import { ChevronDown, Search, UserCheck, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 
 function EmployeeAvatar({ name, profileImage }) {
@@ -128,7 +128,7 @@ export function PosTelecallerCard({
             <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <div className="px-2 py-3 text-center text-xs text-slate-500">
-                  No active eligible telecallers found.
+                  No telecallers found
                 </div>
               ) : (
                 filtered.map((emp) => {
@@ -158,9 +158,6 @@ export function PosTelecallerCard({
                           </div>
                         </div>
                       </div>
-                      <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-[#107569]">
-                        {emp.commission?.label || 'Configured'}
-                      </span>
                     </button>
                   );
                 })
@@ -223,15 +220,6 @@ export function PosTelecallerCard({
               Change
             </button>
           </div>
-          <div className="flex items-center justify-between gap-2 border-t border-emerald-200/60 pt-1.5 text-[10.5px]">
-            <span className="inline-flex items-center gap-1 text-slate-600">
-              <BadgePercent className="size-3.5 text-[#107569]" />
-              Commission Rule
-            </span>
-            <span className="font-semibold text-[#107569]">
-              {selectedTelecaller.commission?.label || 'Standard role rule'}
-            </span>
-          </div>
         </div>
       ) : (
         <button
@@ -263,7 +251,7 @@ export function PosTelecallerCard({
           <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
             {filtered.length === 0 ? (
               <div className="px-2 py-3 text-center text-xs text-slate-500">
-                No active eligible telecallers found.
+                No telecallers found
               </div>
             ) : (
               filtered.map((emp) => {
@@ -293,9 +281,6 @@ export function PosTelecallerCard({
                         </div>
                       </div>
                     </div>
-                    <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-[#107569]">
-                      {emp.commission?.label || 'Configured'}
-                    </span>
                   </button>
                 );
               })
