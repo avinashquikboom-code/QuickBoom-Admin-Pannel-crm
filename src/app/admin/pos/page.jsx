@@ -2401,20 +2401,27 @@ function PosTerminalInner() {
               </div>
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  downloadSalesInvoicePdf(
-                    completedInvoice.id,
-                    `${completedInvoice.invoiceNo}.pdf`,
-                  ).catch((e) => toast.error(e.message))
-                }
-                className="h-9 rounded-lg text-xs font-semibold"
-              >
-                <Download className="mr-1.5 size-3.5" />
-                Download PDF
-              </Button>
+              {String(completedInvoice.status || '').toUpperCase() === 'PAID' &&
+              Number(completedInvoice.balanceAmount ?? 0) <= 0.01 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    downloadSalesInvoicePdf(
+                      completedInvoice.id,
+                      `${completedInvoice.invoiceNo}.pdf`,
+                    ).catch((e) => toast.error(e.message))
+                  }
+                  className="h-9 rounded-lg text-xs font-semibold"
+                >
+                  <Download className="mr-1.5 size-3.5" />
+                  Download Tax Invoice PDF
+                </Button>
+              ) : (
+                <span className="mr-auto text-[11px] font-medium text-amber-700">
+                  Tax Invoice unlocks after full payment.
+                </span>
+              )}
               {!(posSessionCtx && !posSessionCtx.isAdmin) && (
                 <Link
                   href="/admin/pos/orders"

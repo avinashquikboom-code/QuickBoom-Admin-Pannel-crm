@@ -1047,19 +1047,24 @@ export default function PosOrdersPage() {
                             >
                               <Eye className="size-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                (isProp
-                                  ? downloadPosProposalPdf(o.proposalId, `${o.invoiceNo}.pdf`)
-                                  : downloadSalesInvoicePdf(o.id, `${o.invoiceNo}.pdf`)
-                                ).catch((err) => toast.error(err.message))
-                              }
-                              title="Download PDF"
-                              className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-50"
-                            >
-                              <Download className="size-3.5" />
-                            </button>
+                            {(isProp ||
+                              o.finalInvoiceAvailable ||
+                              (String(o.status || '').toUpperCase() === 'PAID' &&
+                                Number(o.remainingAmount ?? o.balanceAmount ?? 1) <= 0.01)) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  (isProp
+                                    ? downloadPosProposalPdf(o.proposalId, `${o.invoiceNo}.pdf`)
+                                    : downloadSalesInvoicePdf(o.id, `${o.invoiceNo}.pdf`)
+                                  ).catch((err) => toast.error(err.message))
+                                }
+                                title={isProp ? 'Download Proposal PDF' : 'Download Final Tax Invoice PDF'}
+                                className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-50"
+                              >
+                                <Download className="size-3.5" />
+                              </button>
+                            )}
                             {!isProp && (
                               <button
                                 type="button"
@@ -1141,29 +1146,39 @@ export default function PosOrdersPage() {
             ) : (
               <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      downloadSalesInvoicePdf(
-                        selectedOrder.id,
-                        `${selectedOrder.invoiceNo}.pdf`,
-                      ).catch((err) => toast.error(err.message))
-                    }
-                    className="h-8 text-xs"
-                  >
-                    <Download className="mr-1.5 size-3.5" />
-                    Download PDF
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => window.print()}
-                    className="h-8 text-xs"
-                  >
-                    <Printer className="mr-1.5 size-3.5" />
-                    Print
-                  </Button>
+                  {(selectedOrder.finalInvoiceAvailable ||
+                    (String(selectedOrder.status || '').toUpperCase() === 'PAID' &&
+                      Number(selectedOrder.remainingAmount ?? selectedOrder.balanceAmount ?? 1) <= 0.01)) ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          downloadSalesInvoicePdf(
+                            selectedOrder.id,
+                            `${selectedOrder.invoiceNo}.pdf`,
+                          ).catch((err) => toast.error(err.message))
+                        }
+                        className="h-8 text-xs"
+                      >
+                        <Download className="mr-1.5 size-3.5" />
+                        Download Tax Invoice PDF
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => window.print()}
+                        className="h-8 text-xs"
+                      >
+                        <Printer className="mr-1.5 size-3.5" />
+                        Print
+                      </Button>
+                    </>
+                  ) : (
+                    <div className="w-full rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] font-medium text-amber-800">
+                      Final Tax Invoice unlocks automatically once full payment is received. Use Payment Receipts below for partial payments.
+                    </div>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
