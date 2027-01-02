@@ -90,9 +90,55 @@ export default function CommissionsPage() {
   // Navigation Tabs: 'ledger' | 'configurations' | 'settings' | 'rules' | 'wallet'
   const [activeTab, setActiveTab] = React.useState('ledger');
   const [commissionRoles, setCommissionRoles] = React.useState([]);
+  const [rolesLoading, setRolesLoading] = React.useState(false);
+  const [rolesError, setRolesError] = React.useState('');
+  const [previewRoles, setPreviewRoles] = React.useState([]);
+  const [previewRolesLoading, setPreviewRolesLoading] = React.useState(false);
+  const [previewRolesError, setPreviewRolesError] = React.useState('');
 
   const handleCommissionRolesLoaded = React.useCallback((loaded) => {
     setCommissionRoles(Array.isArray(loaded) ? loaded : []);
+    setRolesError('');
+  }, []);
+
+  const loadCommissionRoles = React.useCallback(async () => {
+    setRolesLoading(true);
+    setRolesError('');
+    try {
+      const res = await api.get('/commissions/configs/roles');
+      const data = res?.data ?? res;
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.items)
+          ? data.items
+          : [];
+      setCommissionRoles(list);
+    } catch (err) {
+      setRolesError(hrmError(err) || 'Failed to load employee roles.');
+    } finally {
+      setRolesLoading(false);
+    }
+  }, []);
+
+  const loadPreviewRoles = React.useCallback(async () => {
+    setPreviewRolesLoading(true);
+    setPreviewRolesError('');
+    try {
+      const res = await api.get('/commissions/configs/roles', {
+        params: { department: 'BPO,Sales' },
+      });
+      const data = res?.data ?? res;
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.items)
+          ? data.items
+          : [];
+      setPreviewRoles(list);
+    } catch (err) {
+      setPreviewRolesError(hrmError(err) || 'Failed to load BPO & Sales department roles.');
+    } finally {
+      setPreviewRolesLoading(false);
+    }
   }, []);
 
   React.useEffect(() => {
@@ -104,21 +150,12 @@ export default function CommissionsPage() {
   }, []);
 
   React.useEffect(() => {
-    if (activeTab !== 'settings' || commissionRoles.length > 0) return;
-    let mounted = true;
-    api
-      .get('/commissions/configs/roles')
-      .then((res) => {
-        if (mounted) {
-          const data = res?.data ?? res;
-          setCommissionRoles(Array.isArray(data) ? data : []);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, [activeTab, commissionRoles.length]);
+    if (activeTab !== 'settings' && activeTab !== 'configurations') return;
+    if (commissionRoles.length === 0) {
+      loadCommissionRoles();
+    }
+    loadPreviewRoles();
+  }, [activeTab, commissionRoles.length, loadCommissionRoles, loadPreviewRoles]);
 
   // Commissions Data State
   const [rows, setRows] = React.useState([]);
@@ -748,14 +785,24 @@ export default function CommissionsPage() {
             roles={commissionRoles}
             onRolesLoaded={handleCommissionRolesLoaded}
           />
-          <PreviewCommissionCard roles={commissionRoles} />
+          <PreviewCommissionCard
+            roles={previewRoles}
+            rolesLoading={previewRolesLoading}
+            rolesError={previewRolesError}
+            onRetryRoles={loadPreviewRoles}
+          />
         </div>
       )}
 
       {activeTab === 'settings' && (
         <div className="space-y-5 sm:space-y-6 min-w-0">
           <DesignationCommissionSettingsCard />
-          <PreviewCommissionCard roles={commissionRoles} />
+          <PreviewCommissionCard
+            roles={previewRoles}
+            rolesLoading={previewRolesLoading}
+            rolesError={previewRolesError}
+            onRetryRoles={loadPreviewRoles}
+          />
         </div>
       )}
 

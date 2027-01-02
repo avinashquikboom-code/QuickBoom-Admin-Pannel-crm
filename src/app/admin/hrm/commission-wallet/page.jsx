@@ -49,6 +49,7 @@ import {
 import { toast } from '@/hooks/use-toast';
 import {
   decideWithdrawal,
+  fetchEmployeeCommissionTransactions,
   hrmError,
   loadCommissionWallet,
   sessionCan,
@@ -108,6 +109,74 @@ export default function CommissionWalletPage() {
   const [rejectRow, setRejectRow] = React.useState(null);
   const [rejectReason, setRejectReason] = React.useState('');
   const [rejectBusy, setRejectBusy] = React.useState(false);
+
+  // Employee Commission Details Drawer
+  const [selectedEmp, setSelectedEmp] = React.useState(null);
+  const [drawerData, setDrawerData] = React.useState(null);
+  const [drawerLoading, setDrawerLoading] = React.useState(false);
+  const [txSearch, setTxSearch] = React.useState('');
+  const [txInvoiceNo, setTxInvoiceNo] = React.useState('');
+  const [txPlanId, setTxPlanId] = React.useState('ALL');
+  const [txStatus, setTxStatus] = React.useState('ALL');
+  const [txFromDate, setTxFromDate] = React.useState('');
+  const [txToDate, setTxToDate] = React.useState('');
+  const [txPage, setTxPage] = React.useState(1);
+
+  const loadDrawerTransactions = React.useCallback(
+    async (empId, opts = {}) => {
+      if (!empId) return;
+      setDrawerLoading(true);
+      try {
+        const res = await fetchEmployeeCommissionTransactions(empId, {
+          search: (opts.search ?? txSearch).trim() || undefined,
+          invoiceNo: (opts.invoiceNo ?? txInvoiceNo).trim() || undefined,
+          planId: (opts.planId ?? txPlanId) !== 'ALL' ? (opts.planId ?? txPlanId) : undefined,
+          status: (opts.status ?? txStatus) !== 'ALL' ? (opts.status ?? txStatus) : undefined,
+          fromDate: (opts.fromDate ?? txFromDate) || undefined,
+          toDate: (opts.toDate ?? txToDate) || undefined,
+          page: opts.page ?? txPage,
+          limit: 15,
+        });
+        setDrawerData(res);
+      } catch (err) {
+        toast.error(hrmError(err) || 'Failed to load employee commission transactions.');
+      } finally {
+        setDrawerLoading(false);
+      }
+    },
+    [txSearch, txInvoiceNo, txPlanId, txStatus, txFromDate, txToDate, txPage],
+  );
+
+  const openEmployeeDrawer = (emp) => {
+    const empId = emp?.employeeId || emp?.id;
+    if (!empId) return;
+    setSelectedEmp(emp);
+    setTxSearch('');
+    setTxInvoiceNo('');
+    setTxPlanId('ALL');
+    setTxStatus('ALL');
+    setTxFromDate('');
+    setTxToDate('');
+    setTxPage(1);
+    loadDrawerTransactions(empId, {
+      search: '',
+      invoiceNo: '',
+      planId: 'ALL',
+      status: 'ALL',
+      fromDate: '',
+      toDate: '',
+      page: 1,
+    });
+  };
+
+  React.useEffect(() => {
+    const empId = selectedEmp?.employeeId || selectedEmp?.id;
+    if (!empId) return;
+    const t = setTimeout(() => {
+      loadDrawerTransactions(empId);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [selectedEmp, txSearch, txInvoiceNo, txPlanId, txStatus, txFromDate, txToDate, txPage, loadDrawerTransactions]);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -571,7 +640,8 @@ export default function CommissionWalletPage() {
                     {paginatedEmployees.map((emp) => (
                       <tr
                         key={emp.employeeId || emp.id}
-                        className="transition-colors hover:bg-slate-50/70"
+                        onClick={() => openEmployeeDrawer(emp)}
+                        className="cursor-pointer transition-colors hover:bg-emerald-50/40"
                       >
                         {/* Employee Name */}
                         <td className="py-3.5 pl-6 pr-4">
@@ -1128,6 +1198,308 @@ export default function CommissionWalletPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* ── Employee Commission Details Drawer ──────────────────────────────── */}
+      {selectedEmp && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
+          onClick={() => setSelectedEmp(null)}
+        >
+          <div
+            className="flex h-full w-full max-w-5xl flex-col bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between border-b border-slate-200 px-6 py-4 bg-[#F4F9F6]">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#163A2E]">
+                  Employee Commission Details
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  <span className="font-bold text-slate-900">
+                    {drawerData?.employee?.name || selectedEmp.name}
+                  </span>{' '}
+                  •{' '}
+                  <span className="font-mono">
+                    {drawerData?.employee?.employeeCode ||
+                      selectedEmp.employeeCode ||
+                      `EMP-${selectedEmp.employeeId || selectedEmp.id}`}
+                  </span>{' '}
+                  •{' '}
+                  <span>
+                    {drawerData?.employee?.department || selectedEmp.department || 'General'}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedEmp(null)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-800"
+                aria-label="Close Employee Commission Details"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {/* Wallet Summary Strip */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Total Commission Earned
+                  </p>
+                  <p className="mt-1 text-lg font-extrabold text-[#163A2E]">
+                    {inr(drawerData?.wallet?.totalEarned ?? selectedEmp.totalEarned)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Total Withdrawn
+                  </p>
+                  <p className="mt-1 text-lg font-extrabold text-slate-800">
+                    {inr(drawerData?.wallet?.totalWithdrawn ?? selectedEmp.totalWithdrawn)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                    Available Balance
+                  </p>
+                  <p className="mt-1 text-lg font-extrabold text-[#107569]">
+                    {inr(drawerData?.wallet?.availableBalance ?? selectedEmp.availableBalance)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">
+                    Pending Commission
+                  </p>
+                  <p className="mt-1 text-lg font-extrabold text-amber-700">
+                    {inr(drawerData?.wallet?.pendingCommission ?? 0)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Filters */}
+              <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:grid-cols-2 lg:grid-cols-6">
+                <div className="relative lg:col-span-2">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    value={txSearch}
+                    onChange={(e) => {
+                      setTxPage(1);
+                      setTxSearch(e.target.value);
+                    }}
+                    placeholder="Search customer, ID, lead ID..."
+                    className="h-9 bg-white pl-8 text-xs"
+                  />
+                </div>
+                <Input
+                  value={txInvoiceNo}
+                  onChange={(e) => {
+                    setTxPage(1);
+                    setTxInvoiceNo(e.target.value);
+                  }}
+                  placeholder="Invoice #..."
+                  className="h-9 bg-white text-xs"
+                />
+                <select
+                  value={txPlanId}
+                  onChange={(e) => {
+                    setTxPage(1);
+                    setTxPlanId(e.target.value);
+                  }}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium"
+                  aria-label="Filter by package"
+                >
+                  <option value="ALL">All Packages</option>
+                  {(drawerData?.packages || []).map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={txStatus}
+                  onChange={(e) => {
+                    setTxPage(1);
+                    setTxStatus(e.target.value);
+                  }}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium"
+                  aria-label="Filter by commission status"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="PAID">Disbursed</option>
+                  <option value="CANCELLED">Reversed</option>
+                </select>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="date"
+                    value={txFromDate}
+                    onChange={(e) => {
+                      setTxPage(1);
+                      setTxFromDate(e.target.value);
+                    }}
+                    className="h-9 bg-white text-[11px]"
+                    title="From date"
+                  />
+                  <Input
+                    type="date"
+                    value={txToDate}
+                    onChange={(e) => {
+                      setTxPage(1);
+                      setTxToDate(e.target.value);
+                    }}
+                    className="h-9 bg-white text-[11px]"
+                    title="To date"
+                  />
+                </div>
+              </div>
+
+              {/* Customer-wise Commission History Table */}
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-[#F4F9F6] text-[11px] font-bold uppercase tracking-wider text-[#163A2E]">
+                        <th className="px-3 py-2.5 whitespace-nowrap">Customer Name</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Customer ID</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Lead ID</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Subscription Package</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Subscription ID</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Invoice Number</th>
+                        <th className="px-3 py-2.5 text-right whitespace-nowrap">Sale Amount</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Commission Rule</th>
+                        <th className="px-3 py-2.5 text-right whitespace-nowrap">Rate</th>
+                        <th className="px-3 py-2.5 text-right whitespace-nowrap">Commission Earned</th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Commission Date</th>
+                        <th className="px-3 py-2.5 text-right whitespace-nowrap">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {drawerLoading ? (
+                        <tr>
+                          <td colSpan={12} className="py-10 text-center text-slate-400">
+                            Loading commission transactions...
+                          </td>
+                        </tr>
+                      ) : (drawerData?.transactions || []).length === 0 ? (
+                        <tr>
+                          <td colSpan={12} className="py-10 text-center text-slate-400">
+                            No commission transactions found for the selected filters.
+                          </td>
+                        </tr>
+                      ) : (
+                        (drawerData?.transactions || []).map((tx) => {
+                          const rateDisplay =
+                            tx.commissionType === 'FIXED'
+                              ? inr(tx.commissionRate)
+                              : `${Number(tx.commissionRate || 0)}%`;
+                          const statusCls =
+                            tx.displayStatus === 'Disbursed' || tx.displayStatus === 'Approved'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : tx.displayStatus === 'Reversed'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200';
+                          return (
+                            <tr key={tx.id} className="hover:bg-slate-50/70">
+                              <td className="px-3 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                                <div>{tx.customerName}</div>
+                                <div className="text-[10px] font-normal text-slate-500">
+                                  {inr(tx.saleAmount)} × {rateDisplay} = {inr(tx.commissionEarned)}
+                                  {tx.isSplit && (
+                                    <span className="ml-1.5 rounded bg-indigo-50 px-1 py-0.5 text-[9.5px] font-semibold text-indigo-700">
+                                      Split Share
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 font-mono text-slate-600 whitespace-nowrap">
+                                {tx.customerId ? `#${tx.customerId}` : '—'}
+                              </td>
+                              <td className="px-3 py-2.5 font-mono text-slate-600 whitespace-nowrap">
+                                {tx.leadId ? `#${tx.leadId}` : '—'}
+                              </td>
+                              <td className="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">
+                                {tx.subscriptionPackage}
+                              </td>
+                              <td className="px-3 py-2.5 font-mono text-slate-600 whitespace-nowrap">
+                                {tx.subscriptionId ? `#${tx.subscriptionId}` : '—'}
+                              </td>
+                              <td className="px-3 py-2.5 font-mono text-[#163A2E] whitespace-nowrap">
+                                {tx.invoiceNumber || '—'}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap">
+                                {inr(tx.saleAmount)}
+                              </td>
+                              <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                                {tx.commissionRule}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-semibold text-slate-700 whitespace-nowrap">
+                                {rateDisplay}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-bold text-[#107569] tabular-nums whitespace-nowrap">
+                                {inr(tx.commissionEarned)}
+                              </td>
+                              <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                                {formatDate(tx.commissionDate)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                <span
+                                  className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${statusCls}`}
+                                >
+                                  {tx.displayStatus}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pagination */}
+                {drawerData?.pagination && (
+                  <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs text-slate-600">
+                    <span>
+                      Total: <strong>{drawerData.pagination.total}</strong> transaction(s)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={txPage <= 1 || drawerLoading}
+                        onClick={() => setTxPage((p) => Math.max(1, p - 1))}
+                        className="h-7 px-2.5 text-xs"
+                      >
+                        Previous
+                      </Button>
+                      <span>
+                        Page {drawerData.pagination.page} of {drawerData.pagination.totalPages}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={txPage >= drawerData.pagination.totalPages || drawerLoading}
+                        onClick={() =>
+                          setTxPage((p) => Math.min(drawerData.pagination.totalPages, p + 1))
+                        }
+                        className="h-7 px-2.5 text-xs"
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

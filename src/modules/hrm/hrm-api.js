@@ -1001,6 +1001,13 @@ export async function hrmReportDownload(id) {
   return objectFrom(await api.get(`/admin/hrm/reports/download/${id}`));
 }
 
+export async function fetchEmployeeCommissionTransactions(employeeId, params = {}) {
+  const res = await api.get(`/commissions/admin/wallet/employees/${employeeId}/transactions`, {
+    params,
+  });
+  return res?.data ?? res ?? {};
+}
+
 export async function loadCommissionWallet() {
   const [dashboard, employees, withdrawals, rules] = await Promise.all([
     api.get('/commissions/admin/wallet/dashboard'),
