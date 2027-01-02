@@ -19,14 +19,13 @@ export function RoleCommissionSettings() {
     setRolesLoading(true);
     setRolesError('');
     try {
-      const [allRes, bpoRes] = await Promise.all([
-        api.get('/commissions/configs/roles'),
-        api.get('/commissions/configs/roles', { params: { department: 'BPO,Sales' } }),
+      const [bpoSalesRes] = await Promise.all([
+        api.get('/commissions/configs/roles', { params: { department: 'Sales,BPO' } }),
       ]);
-      const allData = unwrap(allRes);
-      const bpoData = unwrap(bpoRes);
-      setRoles(Array.isArray(allData) ? allData : Array.isArray(allData?.items) ? allData.items : []);
-      setPreviewRoles(Array.isArray(bpoData) ? bpoData : Array.isArray(bpoData?.items) ? bpoData.items : []);
+      const data = unwrap(bpoSalesRes);
+      const list = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
+      setRoles(list);
+      setPreviewRoles(list);
     } catch (err) {
       setRolesError(hrmError(err) || 'Failed to load BPO department roles.');
     } finally {

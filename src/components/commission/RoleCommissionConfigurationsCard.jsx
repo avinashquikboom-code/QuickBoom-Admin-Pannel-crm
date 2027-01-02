@@ -87,6 +87,8 @@ export function RoleCommissionConfigurationsCard({
   const [rows, setRows] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
+  const [rolesLoading, setRolesLoading] = React.useState(false);
+  const [rolesError, setRolesError] = React.useState('');
   const [manage, setManage] = React.useState(false);
 
   // Filters & Search
@@ -118,6 +120,20 @@ export function RoleCommissionConfigurationsCard({
   const [selectedIds, setSelectedIds] = React.useState([]);
   const [deleting, setDeleting] = React.useState(false);
 
+  const groupedRoles = React.useMemo(() => {
+    const sales = [];
+    const bpo = [];
+    for (const r of roles) {
+      const deptText = `${r.department?.name || ''} ${r.department?.code || ''}`.toUpperCase();
+      if (deptText.includes('SALES')) {
+        sales.push(r);
+      } else if (deptText.includes('BPO')) {
+        bpo.push(r);
+      }
+    }
+    return { sales, bpo };
+  }, [roles]);
+
   const periodConflicts = activePeriodConflicts(rows, form);
   const onRolesLoadedRef = React.useRef(onRolesLoaded);
   React.useEffect(() => {
@@ -135,37 +151,55 @@ export function RoleCommissionConfigurationsCard({
     abortRef.current = controller;
 
     setLoading(true);
+    setRolesLoading(true);
     setError('');
+    setRolesError('');
     try {
-      const [configs, roleRows] = await Promise.all([
+      const [configsResult, rolesResult] = await Promise.allSettled([
         api.get('/commissions/configs/rules', { signal: controller.signal }),
-        api.get('/commissions/configs/roles', { signal: controller.signal }),
+        api.get('/commissions/configs/roles', {
+          params: { department: 'Sales,BPO' },
+          signal: controller.signal,
+        }),
       ]);
       if (controller.signal.aborted) return;
-      const rawRows = unwrap(configs);
-      const loadedRows = Array.isArray(rawRows)
-        ? rawRows
-        : Array.isArray(rawRows?.items)
-          ? rawRows.items
-          : [];
-      const rawRoles = unwrap(roleRows);
-      const loadedRoles = Array.isArray(rawRoles)
-        ? rawRoles
-        : Array.isArray(rawRoles?.items)
-          ? rawRoles.items
-          : [];
-      setRows(loadedRows);
-      if (onRolesLoadedRef.current) {
-        onRolesLoadedRef.current(loadedRoles);
+
+      if (configsResult.status === 'fulfilled') {
+        const rawRows = unwrap(configsResult.value);
+        const loadedRows = Array.isArray(rawRows)
+          ? rawRows
+          : Array.isArray(rawRows?.items)
+            ? rawRows.items
+            : [];
+        setRows(loadedRows);
+      } else {
+        const e = configsResult.reason;
+        if (e?.name !== 'CanceledError' && e?.code !== 'ERR_CANCELED') {
+          setError(hrmError(e));
+        }
       }
-    } catch (e) {
-      if (!controller.signal.aborted && e?.name !== 'CanceledError' && e?.code !== 'ERR_CANCELED') {
-        setError(hrmError(e));
+
+      if (rolesResult.status === 'fulfilled') {
+        const rawRoles = unwrap(rolesResult.value);
+        const loadedRoles = Array.isArray(rawRoles)
+          ? rawRoles
+          : Array.isArray(rawRoles?.items)
+            ? rawRoles.items
+            : [];
+        if (onRolesLoadedRef.current) {
+          onRolesLoadedRef.current(loadedRoles);
+        }
+      } else {
+        const e = rolesResult.reason;
+        if (e?.name !== 'CanceledError' && e?.code !== 'ERR_CANCELED') {
+          setRolesError(hrmError(e) || 'Failed to load Sales & BPO roles.');
+        }
       }
     } finally {
       inFlightRef.current = false;
       if (!controller.signal.aborted) {
         setLoading(false);
+        setRolesLoading(false);
       }
     }
   }, []);
@@ -375,11 +409,24 @@ export function RoleCommissionConfigurationsCard({
             className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#163A2E] cursor-pointer"
           >
             <option value="">All Roles</option>
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
+            {groupedRoles.sales.length > 0 && (
+              <optgroup label="Sales Department">
+                {groupedRoles.sales.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {groupedRoles.bpo.length > 0 && (
+              <optgroup label="BPO Department">
+                {groupedRoles.bpo.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
 
@@ -857,19 +904,60 @@ export function RoleCommissionConfigurationsCard({
               </Field>
 
               <Field label="Eligible Role" required>
-                <select
-                  required
-                  className="h-10 rounded-xl border border-slate-200 px-3 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#163A2E] cursor-pointer"
-                  value={form.roleId}
-                  onChange={(e) => set('roleId', e.target.value)}
-                >
-                  <option value="">Select eligible role...</option>
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
+                <div className="space-y-1.5">
+                  <select
+                    required
+                    disabled={rolesLoading}
+                    className="h-10 w-full rounded-xl border border-slate-200 px-3 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#163A2E] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                    value={form.roleId}
+                    onChange={(e) => set('roleId', e.target.value)}
+                  >
+                    <option value="">
+                      {rolesLoading
+                        ? 'Loading Sales & BPO roles...'
+                        : rolesError
+                          ? 'Failed to load Sales & BPO roles'
+                          : groupedRoles.sales.length === 0 && groupedRoles.bpo.length === 0
+                            ? 'No active Sales or BPO designations found'
+                            : 'Select eligible role...'}
                     </option>
-                  ))}
-                </select>
+                    {groupedRoles.sales.length > 0 && (
+                      <optgroup label="Sales Department">
+                        {groupedRoles.sales.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {groupedRoles.bpo.length > 0 && (
+                      <optgroup label="BPO Department">
+                        {groupedRoles.bpo.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {form.roleId &&
+                      !roles.some((r) => String(r.id) === String(form.roleId)) &&
+                      form.role?.name && (
+                        <option value={form.roleId}>{form.role.name}</option>
+                      )}
+                  </select>
+                  {rolesError && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-rose-600">
+                      <span className="truncate">{rolesError}</span>
+                      <button
+                        type="button"
+                        onClick={load}
+                        className="shrink-0 font-semibold text-[#163A2E] hover:underline cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                </div>
               </Field>
 
               <Field label="Description">

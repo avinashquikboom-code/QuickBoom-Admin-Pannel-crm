@@ -105,7 +105,9 @@ export default function CommissionsPage() {
     setRolesLoading(true);
     setRolesError('');
     try {
-      const res = await api.get('/commissions/configs/roles');
+      const res = await api.get('/commissions/configs/roles', {
+        params: { department: 'Sales,BPO' },
+      });
       const data = res?.data ?? res;
       const list = Array.isArray(data)
         ? data
@@ -114,7 +116,7 @@ export default function CommissionsPage() {
           : [];
       setCommissionRoles(list);
     } catch (err) {
-      setRolesError(hrmError(err) || 'Failed to load employee roles.');
+      setRolesError(hrmError(err) || 'Failed to load Sales & BPO roles.');
     } finally {
       setRolesLoading(false);
     }
