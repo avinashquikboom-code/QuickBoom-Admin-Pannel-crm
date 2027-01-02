@@ -51,17 +51,31 @@ import { toast } from '@/hooks/use-toast';
 import PartialPaymentPolicyCard from '@/components/crm/PartialPaymentPolicyCard';
 import { TruncatedText } from '@/components/common/TruncatedText';
 
+const round2 = (v) => Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
+
+const calcDurationFromMonthly = (monthly, months, discountPct = 0) => {
+  const m = Number(monthly);
+  if (!Number.isFinite(m) || m < 0) return '';
+  const pct = Math.min(100, Math.max(0, Number(discountPct || 0)));
+  const base = round2(m * months);
+  return String(round2(base * (1 - pct / 100)));
+};
+
 const initialForm = {
   name: '',
   code: '',
+  planType: 'CUSTOMIZED',
   description: '',
   monthlyPrice: '',
   quarterlyPrice: '',
   halfYearlyPrice: '',
   yearlyPrice: '',
-  userLimit: '',
-  leadLimit: '',
-  storageLimitBytes: '',
+  quarterlyMode: 'AUTO',
+  halfYearlyMode: 'AUTO',
+  yearlyMode: 'AUTO',
+  quarterlyDiscountPct: '0',
+  halfYearlyDiscountPct: '0',
+  yearlyDiscountPct: '0',
   features: '',
   isActive: true,
 };
@@ -94,6 +108,7 @@ export function SubscriptionPlans() {
   const [query, setQuery] = React.useState('');
   const [status, setStatus] = React.useState('all');
   const [visibility, setVisibility] = React.useState('all');
+  const [planType, setPlanType] = React.useState('all');
   const [sort, setSort] = React.useState('name');
   const [viewMode, setViewMode] = React.useState('grid'); // 'grid' | 'table'
   const [page, setPage] = React.useState(1);
@@ -134,6 +149,7 @@ export function SubscriptionPlans() {
           search: query,
           status,
           visibility,
+          planType,
           sort,
           page,
           limit,
@@ -165,34 +181,90 @@ export function SubscriptionPlans() {
     return () => {
       active = false;
     };
-  }, [query, status, visibility, sort, page, limit, revision]);
+  }, [query, status, visibility, planType, sort, page, limit, revision]);
 
   const refresh = () => setRevision((n) => n + 1);
 
-  const updateField = (key, value) => setForm((old) => ({ ...old, [key]: value }));
+  const updateField = (key, value) =>
+    setForm((old) => {
+      if (!old) return old;
+      const next = { ...old, [key]: value };
+      const monthlyNum = Number(next.monthlyPrice);
+      const validMonthly = next.monthlyPrice !== '' && Number.isFinite(monthlyNum) && monthlyNum >= 0;
+
+      if (key === 'monthlyPrice' || key === 'quarterlyMode' || key === 'quarterlyDiscountPct') {
+        if (next.quarterlyMode === 'AUTO') {
+          next.quarterlyPrice = validMonthly
+            ? calcDurationFromMonthly(monthlyNum, 3, next.quarterlyDiscountPct)
+            : '';
+        }
+      }
+      if (key === 'monthlyPrice' || key === 'halfYearlyMode' || key === 'halfYearlyDiscountPct') {
+        if (next.halfYearlyMode === 'AUTO') {
+          next.halfYearlyPrice = validMonthly
+            ? calcDurationFromMonthly(monthlyNum, 6, next.halfYearlyDiscountPct)
+            : '';
+        }
+      }
+      if (key === 'monthlyPrice' || key === 'yearlyMode' || key === 'yearlyDiscountPct') {
+        if (next.yearlyMode === 'AUTO') {
+          next.yearlyPrice = validMonthly
+            ? calcDurationFromMonthly(monthlyNum, 12, next.yearlyDiscountPct)
+            : '';
+        }
+      }
+      return next;
+    });
 
   const openForm = (plan) => {
     setEditing(plan || null);
-    setForm(
-      plan
-        ? {
-            ...initialForm,
-            ...plan,
-            features: featuresOf(plan).join('\n'),
-            isActive: plan.isActive !== false,
-            showOnCustomerApp: plan.showOnCustomerApp !== false,
-            showOnWebsite: plan.showOnWebsite !== false,
-            isDefaultCustomerApp: Boolean(plan.isDefaultCustomerApp),
-            isDefaultWebsite: Boolean(plan.isDefaultWebsite),
-          }
-        : {
-            ...initialForm,
-            showOnCustomerApp: true,
-            showOnWebsite: true,
-            isDefaultCustomerApp: false,
-            isDefaultWebsite: false,
-          }
-    );
+    if (!plan) {
+      setForm({
+        ...initialForm,
+        planType: 'CUSTOMIZED',
+        showOnCustomerApp: true,
+        showOnWebsite: true,
+        isDefaultCustomerApp: false,
+        isDefaultWebsite: false,
+      });
+      return;
+    }
+    const m = Number(plan.monthlyPrice || 0);
+    const qMatchesAuto =
+      plan.quarterlyPrice == null || Math.abs(Number(plan.quarterlyPrice) - round2(m * 3)) <= 0.01;
+    const hMatchesAuto =
+      plan.halfYearlyPrice == null || Math.abs(Number(plan.halfYearlyPrice) - round2(m * 6)) <= 0.01;
+    const yMatchesAuto =
+      plan.yearlyPrice == null || Math.abs(Number(plan.yearlyPrice) - round2(m * 12)) <= 0.01;
+    setForm({
+      ...initialForm,
+      ...plan,
+      planType:
+        String(plan.planType || 'STANDARD').toUpperCase() === 'CUSTOMIZED'
+          ? 'CUSTOMIZED'
+          : 'STANDARD',
+      quarterlyMode: qMatchesAuto ? 'AUTO' : 'MANUAL',
+      halfYearlyMode: hMatchesAuto ? 'AUTO' : 'MANUAL',
+      yearlyMode: yMatchesAuto ? 'AUTO' : 'MANUAL',
+      quarterlyPrice:
+        plan.quarterlyPrice != null
+          ? String(plan.quarterlyPrice)
+          : calcDurationFromMonthly(m, 3, 0),
+      halfYearlyPrice:
+        plan.halfYearlyPrice != null
+          ? String(plan.halfYearlyPrice)
+          : calcDurationFromMonthly(m, 6, 0),
+      yearlyPrice:
+        plan.yearlyPrice != null
+          ? String(plan.yearlyPrice)
+          : calcDurationFromMonthly(m, 12, 0),
+      features: featuresOf(plan).join('\n'),
+      isActive: plan.isActive !== false,
+      showOnCustomerApp: plan.showOnCustomerApp !== false,
+      showOnWebsite: plan.showOnWebsite !== false,
+      isDefaultCustomerApp: Boolean(plan.isDefaultCustomerApp),
+      isDefaultWebsite: Boolean(plan.isDefaultWebsite),
+    });
   };
 
   const save = async (e) => {
@@ -219,28 +291,23 @@ export function SubscriptionPlans() {
         return;
       }
     }
-    for (const key of ['userLimit', 'leadLimit', 'storageLimitBytes']) {
-      const rawVal = form[key];
-      if (rawVal === '' || rawVal === null || rawVal === undefined) continue;
-      if (!Number.isFinite(Number(rawVal)) || !Number.isSafeInteger(Number(rawVal)) || Number(rawVal) < 0) {
-        toast.error('Limits must be non-negative whole numbers (or leave blank if not applicable).');
-        return;
-      }
-    }
-
     const parseOptionalNumber = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 
     const payload = {
       name: form.name.trim(),
       ...(form.code.trim() ? { code: form.code.trim().toUpperCase() } : {}),
+      planType: form.planType === 'STANDARD' ? 'STANDARD' : 'CUSTOMIZED',
       description: form.description.trim(),
-      monthlyPrice: Number(form.monthlyPrice),
+      monthlyPrice: round2(Number(form.monthlyPrice)),
+      quarterlyMode: form.quarterlyMode,
+      halfYearlyMode: form.halfYearlyMode,
+      yearlyMode: form.yearlyMode,
+      quarterlyDiscountPct: Number(form.quarterlyDiscountPct || 0),
+      halfYearlyDiscountPct: Number(form.halfYearlyDiscountPct || 0),
+      yearlyDiscountPct: Number(form.yearlyDiscountPct || 0),
       quarterlyPrice: parseOptionalNumber(form.quarterlyPrice),
       halfYearlyPrice: parseOptionalNumber(form.halfYearlyPrice),
-      yearlyPrice: Number(form.yearlyPrice),
-      userLimit: parseOptionalNumber(form.userLimit),
-      leadLimit: parseOptionalNumber(form.leadLimit),
-      storageLimitBytes: parseOptionalNumber(form.storageLimitBytes),
+      yearlyPrice: round2(Number(form.yearlyPrice)),
       features: form.features
         .split('\n')
         .map((x) => x.trim())
@@ -567,8 +634,21 @@ export function SubscriptionPlans() {
             })}
           </div>
 
-          {/* Visibility Filter + View Mode Toggle */}
+          {/* Plan Type + Visibility Filter + View Mode Toggle */}
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={planType}
+              onChange={(e) => {
+                setPlanType(e.target.value);
+                setPage(1);
+              }}
+              className="h-8 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              aria-label="Filter by plan type"
+            >
+              <option value="all">All Plans ({summary?.totalPlans ?? 0})</option>
+              <option value="default">Default Plans ({summary?.defaultPlans ?? 0})</option>
+              <option value="customized">Customized Plans ({summary?.customizedPlans ?? 0})</option>
+            </select>
             <select
               value={visibility}
               onChange={(e) => {
@@ -963,15 +1043,11 @@ export function SubscriptionPlans() {
                         </Button>
 
                         <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 w-8 p-0 rounded-xl border-slate-200 text-slate-600 hover:bg-slate-50"
-                              aria-label="More options"
-                            >
-                              <FontAwesomeIcon icon={faEllipsisVertical} className="size-3.5" />
-                            </Button>
+                          <DropdownMenuTrigger
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white p-0 text-slate-600 hover:bg-slate-50 transition-colors"
+                            aria-label="More options"
+                          >
+                            <FontAwesomeIcon icon={faEllipsisVertical} className="size-3.5" />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-44 rounded-xl shadow-lg border-slate-200">
                             <DropdownMenuItem
@@ -1237,9 +1313,22 @@ export function SubscriptionPlans() {
           <div className="space-y-6">
             {/* Section 1: Basic Information */}
             <section className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 border-b border-emerald-100 pb-1">
-                Basic Information
-              </h4>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-1">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                  Basic Information
+                </h4>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                    form.isDefaultCustomerApp || form.isDefaultWebsite
+                      ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  }`}
+                >
+                  {form.isDefaultCustomerApp || form.isDefaultWebsite
+                    ? 'Default Plan'
+                    : 'Customized Plan'}
+                </span>
+              </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">
@@ -1289,125 +1378,139 @@ export function SubscriptionPlans() {
               <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 border-b border-emerald-100 pb-1">
                 Billing Configuration (INR ₹)
               </h4>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Monthly Price (₹) <span className="text-rose-500">*</span>
-                  </Label>
-                  <Input
-                    required
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={form.monthlyPrice}
-                    onChange={(e) => updateField('monthlyPrice', e.target.value)}
-                    placeholder="9999"
-                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Quarterly Price (₹) <span className="text-[10px] font-normal text-slate-400">(3 months)</span>
-                  </Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={form.quarterlyPrice ?? ''}
-                    onChange={(e) => updateField('quarterlyPrice', e.target.value)}
-                    placeholder="Optional"
-                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Half-Yearly Price (₹) <span className="text-[10px] font-normal text-slate-400">(6 months)</span>
-                  </Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={form.halfYearlyPrice ?? ''}
-                    onChange={(e) => updateField('halfYearlyPrice', e.target.value)}
-                    placeholder="Optional"
-                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Yearly Price (₹) <span className="text-rose-500">*</span>
-                  </Label>
-                  <Input
-                    required
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={form.yearlyPrice}
-                    onChange={(e) => updateField('yearlyPrice', e.target.value)}
-                    placeholder="99990"
-                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
-                  />
-                </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Monthly Price (₹) <span className="text-rose-500">*</span>
+                </Label>
+                <Input
+                  required
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={form.monthlyPrice}
+                  onChange={(e) => updateField('monthlyPrice', e.target.value)}
+                  placeholder="9999"
+                  className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
+                />
               </div>
-            </section>
 
-            {/* Section 3: Quotas & Capacity Limits */}
-            <section className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 border-b border-emerald-100 pb-1">
-                Quotas and Limits
-              </h4>
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Seat Capacity <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
-                  </Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={form.userLimit ?? ''}
-                    onChange={(e) => updateField('userLimit', e.target.value)}
-                    placeholder="Optional"
-                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Lead Limit <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
-                  </Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={form.leadLimit ?? ''}
-                    onChange={(e) => updateField('leadLimit', e.target.value)}
-                    placeholder="Optional"
-                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Storage (Bytes) <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
-                  </Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={form.storageLimitBytes ?? ''}
-                    onChange={(e) => updateField('storageLimitBytes', e.target.value)}
-                    placeholder="Optional"
-                    className="h-9 text-xs border-slate-200 focus-visible:ring-emerald-500"
-                  />
-                  {form.storageLimitBytes !== '' && form.storageLimitBytes != null && (
-                    <p className="text-[10px] text-slate-400">
-                      {formatStorage(form.storageLimitBytes)}
-                    </p>
-                  )}
-                </div>
+                {[
+                  {
+                    label: '3 Months (Quarterly)',
+                    months: 3,
+                    priceKey: 'quarterlyPrice',
+                    modeKey: 'quarterlyMode',
+                    discKey: 'quarterlyDiscountPct',
+                    required: false,
+                  },
+                  {
+                    label: '6 Months (Half-Yearly)',
+                    months: 6,
+                    priceKey: 'halfYearlyPrice',
+                    modeKey: 'halfYearlyMode',
+                    discKey: 'halfYearlyDiscountPct',
+                    required: false,
+                  },
+                  {
+                    label: '12 Months (Yearly)',
+                    months: 12,
+                    priceKey: 'yearlyPrice',
+                    modeKey: 'yearlyMode',
+                    discKey: 'yearlyDiscountPct',
+                    required: true,
+                  },
+                ].map((dur) => {
+                  const isAuto = form[dur.modeKey] === 'AUTO';
+                  const mNum = Number(form.monthlyPrice);
+                  const hasMonthly = form.monthlyPrice !== '' && Number.isFinite(mNum) && mNum >= 0;
+                  const baseAmt = hasMonthly ? round2(mNum * dur.months) : 0;
+                  const discPct = Math.min(100, Math.max(0, Number(form[dur.discKey] || 0)));
+                  const finalNum = Number(form[dur.priceKey] || 0);
+                  return (
+                    <div
+                      key={dur.priceKey}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold text-slate-800">
+                          {dur.label}
+                          {dur.required && <span className="text-rose-500 ml-0.5">*</span>}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateField(dur.modeKey, isAuto ? 'MANUAL' : 'AUTO')
+                          }
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                            isAuto
+                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                              : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                          }`}
+                          title={isAuto ? 'Switch to manual price override' : 'Return to automatic calculation'}
+                        >
+                          {isAuto ? 'Auto' : 'Manual'}
+                        </button>
+                      </div>
+
+                      {isAuto ? (
+                        <>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500">
+                            <span>Base ({dur.months}×):</span>
+                            <span className="font-semibold text-slate-700 tabular-nums">
+                              {hasMonthly ? money(baseAmt) : '—'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Label className="text-[10px] font-semibold text-slate-500 shrink-0">
+                              Discount %
+                            </Label>
+                            <Input
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="0.5"
+                              value={form[dur.discKey] ?? '0'}
+                              onChange={(e) => updateField(dur.discKey, e.target.value)}
+                              className="h-7 text-xs bg-white border-slate-200"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 text-xs">
+                            <span className="font-semibold text-slate-600">Final:</span>
+                            <span className="font-extrabold text-emerald-800 tabular-nums">
+                              {form[dur.priceKey] !== '' ? money(finalNum) : '—'}
+                            </span>
+                          </div>
+                          {discPct > 0 && hasMonthly && (
+                            <p className="text-[10px] text-emerald-700">
+                              Saves {money(round2(baseAmt - finalNum))} ({discPct}% off)
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <Input
+                            required={dur.required}
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={form[dur.priceKey] ?? ''}
+                            onChange={(e) => updateField(dur.priceKey, e.target.value)}
+                            placeholder="Custom price"
+                            className="h-8 text-xs bg-white border-amber-300 focus-visible:ring-emerald-500"
+                          />
+                          <p className="text-[10px] text-amber-700">
+                            Manual override • Auto base: {hasMonthly ? money(baseAmt) : '—'}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
 
-            {/* Section 4: Platform Visibility & Default Plan */}
+            {/* Section 3: Platform Visibility & Default Plan */}
             <section className="space-y-2.5">
               <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 border-b border-emerald-100 pb-1">
                 Visibility &amp; Default Plan
