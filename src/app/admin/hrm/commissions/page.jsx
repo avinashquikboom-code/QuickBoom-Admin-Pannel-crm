@@ -153,11 +153,9 @@ export default function CommissionsPage() {
 
   React.useEffect(() => {
     if (activeTab !== 'settings' && activeTab !== 'configurations') return;
-    if (commissionRoles.length === 0) {
-      loadCommissionRoles();
-    }
+    loadCommissionRoles();
     loadPreviewRoles();
-  }, [activeTab, commissionRoles.length, loadCommissionRoles, loadPreviewRoles]);
+  }, [activeTab, loadCommissionRoles, loadPreviewRoles]);
 
   // Commissions Data State
   const [rows, setRows] = React.useState([]);
