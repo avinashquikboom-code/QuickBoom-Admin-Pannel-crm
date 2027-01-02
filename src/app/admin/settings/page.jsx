@@ -26,12 +26,17 @@ import {
   faEyeSlash,
   faKey,
   faGauge,
+  faBuilding,
 } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { Input } from '@/components/common/Input';
+import {
+  fetchCompanyGstSettings,
+  saveCompanyGstSettings,
+} from '@/modules/pos/pos-api';
 import {
   loadGeneralSettings,
   updateGeneralSettings,
@@ -54,9 +59,23 @@ const TABS = [
   { id: 'datetime', label: 'Date & Time', icon: faClock },
   { id: 'currency', label: 'Currency', icon: faCoins },
   { id: 'branding', label: 'Branding', icon: faPalette },
+  { id: 'company_gst', label: 'Company GST & Tax', icon: faBuilding },
   { id: 'advanced', label: 'Advanced', icon: faServer },
   { id: 'security', label: 'Password & Security', icon: faLock },
 ];
+
+const GST_STATES = {
+  '01': 'Jammu & Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh',
+  '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan',
+  '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim', '12': 'Arunachal Pradesh',
+  '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura',
+  '17': 'Meghalaya', '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand',
+  '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat',
+  '25': 'Daman & Diu', '26': 'Dadra & Nagar Haveli', '27': 'Maharashtra', '29': 'Karnataka',
+  '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu',
+  '34': 'Puducherry', '35': 'Andaman & Nicobar Islands', '36': 'Telangana',
+  '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other Territory',
+};
 
 const LANGUAGE_CATALOG = [
   { code: 'en', label: 'English', native: 'English' },
@@ -237,6 +256,118 @@ export default function GeneralSettingsPage() {
   // File upload input refs
   const fileInputRef = React.useRef(null);
   const faviconInputRef = React.useRef(null);
+
+  // Company GST & Tax state
+  const [gstForm, setGstForm] = React.useState({
+    companyLegalName: '',
+    companyTradeName: '',
+    gstRegistrationStatus: 'REGISTERED',
+    companyGstin: '',
+    companyPan: '',
+    companyAddress: '',
+    companyState: '',
+    companyStateCode: '',
+    companyPincode: '',
+    gstRegistrationType: 'REGULAR',
+    defaultSacCode: '998311',
+    defaultGstRate: 18,
+    invoicePrefix: 'INV',
+    companyEmail: '',
+    companyPhone: '',
+  });
+  const [savingGst, setSavingGst] = React.useState(false);
+  const [gstError, setGstError] = React.useState('');
+
+  React.useEffect(() => {
+    fetchCompanyGstSettings()
+      .then((res) => {
+        if (!res) return;
+        setGstForm({
+          companyLegalName: res.companyLegalName || '',
+          companyTradeName: res.companyTradeName || '',
+          gstRegistrationStatus: res.gstRegistrationStatus || 'REGISTERED',
+          companyGstin: res.companyGstin || '',
+          companyPan: res.companyPan || '',
+          companyAddress: res.companyAddress || '',
+          companyState: res.companyState || '',
+          companyStateCode: res.companyStateCode || '',
+          companyPincode: res.companyPincode || '',
+          gstRegistrationType: res.gstRegistrationType || 'REGULAR',
+          defaultSacCode: res.defaultSacCode || '998311',
+          defaultGstRate: res.defaultGstRate ?? 18,
+          invoicePrefix: res.invoicePrefix || 'INV',
+          companyEmail: res.companyEmail || '',
+          companyPhone: res.companyPhone || '',
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSaveCompanyGst = async (e) => {
+    e.preventDefault();
+    setGstError('');
+    const isReg = gstForm.gstRegistrationStatus !== 'UNREGISTERED';
+    const gstin = String(gstForm.companyGstin || '').trim().toUpperCase();
+    const pan = String(gstForm.companyPan || '').trim().toUpperCase();
+    if (!gstForm.companyLegalName.trim() || !gstForm.companyAddress.trim() || !gstForm.companyState.trim()) {
+      setGstError('Company Legal Name, Registered Business Address, and State are required.');
+      return;
+    }
+    if (isReg && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(gstin)) {
+      setGstError('Enter a valid 15-character GSTIN (e.g., 24AABCU9603R1ZM).');
+      return;
+    }
+    if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(pan)) {
+      setGstError('Enter a valid 10-character PAN (e.g., AABCU9603R).');
+      return;
+    }
+    setSavingGst(true);
+    try {
+      const payload = {
+        companyLegalName: gstForm.companyLegalName.trim(),
+        companyTradeName: gstForm.companyTradeName?.trim() || undefined,
+        gstRegistrationStatus: gstForm.gstRegistrationStatus || 'REGISTERED',
+        companyGstin: isReg ? gstin : '',
+        companyPan: pan || undefined,
+        companyState: gstForm.companyState.trim(),
+        companyStateCode: gstForm.companyStateCode?.trim() || undefined,
+        companyAddress: gstForm.companyAddress.trim(),
+        companyPincode: gstForm.companyPincode?.trim() || undefined,
+        gstRegistrationType: gstForm.gstRegistrationType || (isReg ? 'REGULAR' : 'UNREGISTERED'),
+        companyEmail: gstForm.companyEmail?.trim() || undefined,
+        companyPhone: gstForm.companyPhone?.trim() || undefined,
+        invoicePrefix: gstForm.invoicePrefix?.trim() || 'INV',
+        defaultSacCode: gstForm.defaultSacCode?.trim() || undefined,
+        defaultGstRate: Number(gstForm.defaultGstRate ?? 18),
+      };
+      const saved = await saveCompanyGstSettings(payload);
+      if (saved) {
+        setGstForm({
+          companyLegalName: saved.companyLegalName || '',
+          companyTradeName: saved.companyTradeName || '',
+          gstRegistrationStatus: saved.gstRegistrationStatus || 'REGISTERED',
+          companyGstin: saved.companyGstin || '',
+          companyPan: saved.companyPan || '',
+          companyAddress: saved.companyAddress || '',
+          companyState: saved.companyState || '',
+          companyStateCode: saved.companyStateCode || '',
+          companyPincode: saved.companyPincode || '',
+          gstRegistrationType: saved.gstRegistrationType || 'REGULAR',
+          defaultSacCode: saved.defaultSacCode || '998311',
+          defaultGstRate: saved.defaultGstRate ?? 18,
+          invoicePrefix: saved.invoicePrefix || 'INV',
+          companyEmail: saved.companyEmail || '',
+          companyPhone: saved.companyPhone || '',
+        });
+      }
+      toast.success('Company GST & Tax settings saved.');
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to save Company GST settings.';
+      setGstError(Array.isArray(msg) ? msg.join(', ') : String(msg));
+    } finally {
+      setSavingGst(false);
+    }
+  };
 
   // Load initial settings and options
   const fetchData = React.useCallback(async () => {
@@ -1615,6 +1746,234 @@ export default function GeneralSettingsPage() {
                   </div>
                 </div>
               </div>
+            </Card>
+          )}
+
+          {/* TAB: COMPANY GST & TAX */}
+          {activeTab === 'company_gst' && (
+            <Card className="p-5 sm:p-6 space-y-5 border-[#E2E8E5]">
+              <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-xl bg-[#E8F1EC] text-[#163A2E] flex items-center justify-center shrink-0">
+                    <FontAwesomeIcon icon={faBuilding} className="size-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">Company GST & Tax Configuration</h3>
+                    <p className="text-xs text-slate-500">
+                      Configure legal entity, GSTIN, PAN, and default tax rules used for Final Tax Invoices. Historical invoices keep their original snapshot.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <form onSubmit={handleSaveCompanyGst} className="space-y-4">
+                {gstError && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                    {gstError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Company Legal Name <span className="text-rose-500">*</span>
+                    </label>
+                    <Input
+                      required
+                      value={gstForm.companyLegalName}
+                      onChange={(e) => setGstForm((p) => ({ ...p, companyLegalName: e.target.value }))}
+                      placeholder="e.g., QUIK BOOM MARKETING AGENCY"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Trade / Brand Name
+                    </label>
+                    <Input
+                      value={gstForm.companyTradeName}
+                      onChange={(e) => setGstForm((p) => ({ ...p, companyTradeName: e.target.value }))}
+                      placeholder="e.g., QB SUITE"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      GST Registration Status
+                    </label>
+                    <select
+                      value={gstForm.gstRegistrationStatus}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setGstForm((p) => ({
+                          ...p,
+                          gstRegistrationStatus: val,
+                          gstRegistrationType: val === 'UNREGISTERED' ? 'UNREGISTERED' : (p.gstRegistrationType === 'UNREGISTERED' ? 'REGULAR' : p.gstRegistrationType),
+                        }));
+                      }}
+                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium"
+                    >
+                      <option value="REGISTERED">Registered (GST Applicable)</option>
+                      <option value="UNREGISTERED">Unregistered (Non-GST)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      GST Registration Type
+                    </label>
+                    <select
+                      disabled={gstForm.gstRegistrationStatus === 'UNREGISTERED'}
+                      value={gstForm.gstRegistrationType}
+                      onChange={(e) => setGstForm((p) => ({ ...p, gstRegistrationType: e.target.value }))}
+                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium disabled:bg-slate-50"
+                    >
+                      <option value="REGULAR">Regular</option>
+                      <option value="COMPOSITION">Composition</option>
+                      <option value="SEZ">SEZ</option>
+                      <option value="UNREGISTERED">Unregistered</option>
+                    </select>
+                  </div>
+
+                  {gstForm.gstRegistrationStatus !== 'UNREGISTERED' && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">
+                        GSTIN <span className="text-rose-500">*</span>
+                      </label>
+                      <Input
+                        required
+                        maxLength={15}
+                        value={gstForm.companyGstin}
+                        onChange={(e) => {
+                          const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                          const code = v.slice(0, 2);
+                          const mappedState = GST_STATES[code];
+                          const derivedPan = v.length >= 12 ? v.slice(2, 12) : null;
+                          setGstForm((p) => ({
+                            ...p,
+                            companyGstin: v,
+                            ...(mappedState ? { companyStateCode: code, companyState: mappedState } : {}),
+                            ...(derivedPan && !p.companyPan ? { companyPan: derivedPan } : {}),
+                          }));
+                        }}
+                        placeholder="24AABCU9603R1ZM"
+                        className="font-mono uppercase"
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      PAN
+                    </label>
+                    <Input
+                      maxLength={10}
+                      value={gstForm.companyPan}
+                      onChange={(e) =>
+                        setGstForm((p) => ({
+                          ...p,
+                          companyPan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                        }))
+                      }
+                      placeholder="AABCU9603R"
+                      className="font-mono uppercase"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      State <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      required
+                      value={gstForm.companyStateCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setGstForm((p) => ({
+                          ...p,
+                          companyStateCode: code,
+                          companyState: GST_STATES[code] || p.companyState,
+                        }));
+                      }}
+                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium"
+                    >
+                      <option value="">Select State</option>
+                      {Object.entries(GST_STATES).map(([code, name]) => (
+                        <option key={code} value={code}>
+                          {code} - {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Pincode
+                    </label>
+                    <Input
+                      maxLength={6}
+                      value={gstForm.companyPincode}
+                      onChange={(e) =>
+                        setGstForm((p) => ({
+                          ...p,
+                          companyPincode: e.target.value.replace(/[^0-9]/g, ''),
+                        }))
+                      }
+                      placeholder="391330"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Registered Business Address <span className="text-rose-500">*</span>
+                    </label>
+                    <Input
+                      required
+                      value={gstForm.companyAddress}
+                      onChange={(e) => setGstForm((p) => ({ ...p, companyAddress: e.target.value }))}
+                      placeholder="FP 68, Gorwa Ankodia, 30MTRS, Canal Ring Road, Vadodara"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Default GST Rate (%)
+                    </label>
+                    <select
+                      value={String(gstForm.defaultGstRate ?? 18)}
+                      onChange={(e) => setGstForm((p) => ({ ...p, defaultGstRate: Number(e.target.value) }))}
+                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium"
+                    >
+                      {[0, 5, 12, 18, 28].map((r) => (
+                        <option key={r} value={String(r)}>
+                          {r}%
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Default SAC / HSN Code
+                    </label>
+                    <Input
+                      value={gstForm.defaultSacCode}
+                      onChange={(e) => setGstForm((p) => ({ ...p, defaultSacCode: e.target.value }))}
+                      placeholder="998311"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <Button
+                    type="submit"
+                    disabled={savingGst}
+                    className="bg-[#163A2E] text-white hover:bg-[#204C3D] text-xs"
+                  >
+                    <FontAwesomeIcon icon={faFloppyDisk} className="size-3.5 mr-1.5" />
+                    {savingGst ? 'Saving...' : 'Save Company GST Settings'}
+                  </Button>
+                </div>
+              </form>
             </Card>
           )}
 

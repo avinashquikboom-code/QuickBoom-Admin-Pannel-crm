@@ -388,7 +388,7 @@ export default function IntegrationsPage() {
           : row,
       )
     : [
-        ...withElevenLabs,
+        ...withFallbackProviders,
         {
           provider: 'GSTINAPI',
           displayName: PRESENTATION.GSTINAPI.name,

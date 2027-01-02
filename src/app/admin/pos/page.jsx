@@ -1884,6 +1884,12 @@ function PosTerminalInner() {
                   </div>
                 </div>
 
+                {taxConfig && !taxConfig?.supplier?.companyGstin && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+                    Quick Boom Supplier GSTIN is not configured in General Settings. Final Tax Invoices will display <span className="font-bold">—</span> until configured.
+                  </div>
+                )}
+
                 <PosGstinVerificationBox
                   customGstin={customGstin}
                   setCustomGstin={setCustomGstin}

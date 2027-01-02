@@ -945,7 +945,12 @@ export default function PosOrdersPage() {
                       </td>
                       {visibleCols.invoiceNo && (
                         <td className="px-3 py-2.5 font-bold text-[#163A2E] whitespace-nowrap">
-                          <span>{o.invoiceNo}</span>
+                          <span>{o.taxInvoiceNo || o.invoiceNo}</span>
+                          {o.taxInvoiceNo && o.invoiceNo && o.taxInvoiceNo !== o.invoiceNo && (
+                            <span className="block text-[10px] font-normal text-slate-500">
+                              POS Ref: {o.invoiceNo}
+                            </span>
+                          )}
                           {isProp && (
                             <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
                               Proposal
@@ -1056,7 +1061,10 @@ export default function PosOrdersPage() {
                                 onClick={() =>
                                   (isProp
                                     ? downloadPosProposalPdf(o.proposalId, `${o.invoiceNo}.pdf`)
-                                    : downloadSalesInvoicePdf(o.id, `${o.invoiceNo}.pdf`)
+                                    : downloadSalesInvoicePdf(
+                                        o.id,
+                                        `${(o.taxInvoiceNo || o.invoiceNo).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+                                      )
                                   ).catch((err) => toast.error(err.message))
                                 }
                                 title={isProp ? 'Download Proposal PDF' : 'Download Final Tax Invoice PDF'}
@@ -1156,7 +1164,7 @@ export default function PosOrdersPage() {
                         onClick={() =>
                           downloadSalesInvoicePdf(
                             selectedOrder.id,
-                            `${selectedOrder.invoiceNo}.pdf`,
+                            `${(selectedOrder.taxInvoiceNo || selectedOrder.invoiceNo).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
                           ).catch((err) => toast.error(err.message))
                         }
                         className="h-8 text-xs"
