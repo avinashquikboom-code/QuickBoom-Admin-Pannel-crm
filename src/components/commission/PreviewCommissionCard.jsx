@@ -70,23 +70,25 @@ export function PreviewCommissionCard({
   const groupedRoles = React.useMemo(() => {
     const bpo = [];
     const sales = [];
-    const other = [];
     for (const r of filteredRoles) {
       const deptText = `${r.department?.name || ''} ${r.department?.code || ''}`.toUpperCase();
-      if (deptText.includes('BPO')) {
-        bpo.push(r);
-      } else if (deptText.includes('SALES')) {
+      if (deptText.includes('SALES')) {
         sales.push(r);
-      } else {
-        other.push(r);
+      } else if (deptText.includes('BPO')) {
+        bpo.push(r);
       }
     }
     return [
-      { key: 'bpo', label: 'BPO Department', items: bpo },
       { key: 'sales', label: 'Sales Department', items: sales },
-      { key: 'other', label: 'Other', items: other },
+      { key: 'bpo', label: 'BPO Department', items: bpo },
     ].filter((g) => g.items.length > 0);
   }, [filteredRoles]);
+
+  React.useEffect(() => {
+    if (query.roleId && !roles.some((r) => String(r.id) === String(query.roleId))) {
+      setQuery((curr) => ({ ...curr, roleId: '' }));
+    }
+  }, [roles, query.roleId]);
 
   const handlePreview = async (e) => {
     e.preventDefault();
