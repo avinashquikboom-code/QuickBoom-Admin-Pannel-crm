@@ -852,46 +852,14 @@ export function SubscriptionPlans() {
                     />
                   </div>
 
-                  {/* Quotas & Capacity Grid */}
-                  <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-50/90 p-3 border border-slate-100">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Subscribers
-                      </span>
-                      <p className="mt-0.5 text-sm font-extrabold text-slate-800">
-                        {plan.subscriberCount ?? 0}
-                      </p>
-                    </div>
-                    {plan.userLimit != null && (
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                          Seat capacity
-                        </span>
-                        <p className="mt-0.5 text-sm font-extrabold text-slate-800">
-                          {plan.userLimit}
-                        </p>
-                      </div>
-                    )}
-                    {plan.leadLimit != null && (
-                      <div className="pt-2 border-t border-slate-200/60">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                          Lead limit
-                        </span>
-                        <p className="mt-0.5 text-xs font-bold text-slate-700">
-                          {Number(plan.leadLimit).toLocaleString('en-IN')}
-                        </p>
-                      </div>
-                    )}
-                    {plan.storageLimitBytes != null && (
-                      <div className="pt-2 border-t border-slate-200/60">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                          Storage
-                        </span>
-                        <p className="mt-0.5 text-xs font-bold text-slate-700">
-                          {formatStorage(plan.storageLimitBytes)}
-                        </p>
-                      </div>
-                    )}
+                  {/* Subscribers Summary */}
+                  <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-50/90 px-3 py-2.5 border border-slate-100">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Subscribers
+                    </span>
+                    <p className="text-sm font-extrabold text-slate-800">
+                      {plan.subscriberCount ?? 0}
+                    </p>
                   </div>
 
                   {/* Included Features Section */}
@@ -1662,30 +1630,6 @@ export function SubscriptionPlans() {
                     {money(detail.yearlyPrice)}
                   </span>
                 </div>
-                {detail.userLimit != null && (
-                  <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
-                    <span className="text-[10px] text-slate-400 block font-semibold">Seat Capacity</span>
-                    <span className="font-bold text-slate-800 text-xs mt-0.5 block">
-                      {detail.userLimit} Seats
-                    </span>
-                  </div>
-                )}
-                {detail.leadLimit != null && (
-                  <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
-                    <span className="text-[10px] text-slate-400 block font-semibold">Lead Limit</span>
-                    <span className="font-bold text-slate-800 text-xs mt-0.5 block">
-                      {Number(detail.leadLimit).toLocaleString()}
-                    </span>
-                  </div>
-                )}
-                {detail.storageLimitBytes != null && (
-                  <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
-                    <span className="text-[10px] text-slate-400 block font-semibold">Storage</span>
-                    <span className="font-bold text-slate-800 text-xs mt-0.5 block">
-                      {formatStorage(detail.storageLimitBytes)}
-                    </span>
-                  </div>
-                )}
                 <div className="p-2.5 rounded-xl border border-slate-100 bg-slate-50">
                   <span className="text-[10px] text-slate-400 block font-semibold">Created On</span>
                   <span className="font-medium text-slate-700 text-xs mt-0.5 block">
